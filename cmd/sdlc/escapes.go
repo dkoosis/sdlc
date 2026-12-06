@@ -501,7 +501,7 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 	// widened is whether a keeps old whole but for "|| x" or "&& x"
 	// inserted, where x calls a function the fix adds.
 	widened := func(old, a string) bool {
-		if a == "" || a[0] != old[0] {
+		if len(a) <= len(old) || a[0] != old[0] {
 			return false
 		}
 		p := 0
@@ -512,15 +512,27 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		for q < len(old)-p && old[len(old)-1-q] == a[len(a)-1-q] {
 			q++
 		}
-		if p+q != len(old) || len(a) <= len(old) {
+		if p+q != len(old) {
 			return false
 		}
-		in := strings.TrimSpace(a[p : len(a)-q])
-		x, ok := strings.CutPrefix(in, "||")
-		if !ok {
-			x, ok = strings.CutPrefix(in, "&&")
+		// An insertion before text it ends with reads as one later: "x && !"
+		// put in after "&& !" is "&& !x" put in before it, as sdlc's fix
+		// #851 put "&& !split(…)" before #843's "&& !moved(…)". Slide the
+		// insertion back until it opens with "||" or "&&" outside a string.
+		for s, e := p, len(a)-q; ; s, e = s-1, e-1 {
+			in := strings.TrimSpace(a[s:e])
+			x, ok := strings.CutPrefix(in, "||")
+			if !ok {
+				x, ok = strings.CutPrefix(in, "&&")
+			}
+			ok = ok && !inLiteral(a[:s])
+			if ok {
+				return slices.ContainsFunc(called.FindAllStringSubmatch(x, -1), func(m []string) bool { return funcs[m[1]] })
+			}
+			if s == 0 || a[s-1] != a[e-1] {
+				return false
+			}
 		}
-		return ok && slices.ContainsFunc(called.FindAllStringSubmatch(x, -1), func(m []string) bool { return funcs[m[1]] })
 	}
 	// moved is whether old, a Go line of path, is one a line in a new
 	// function keeps, whole or behind defer, and spends that line so it
@@ -684,6 +696,22 @@ func split(runs [][]string, old string, is func(old, a string) bool) bool {
 		}
 	}
 	return false
+}
+
+// inLiteral is whether Go code ends inside a string or rune literal.
+func inLiteral(code string) bool {
+	var open byte // the quote that opened the literal it is in, or 0
+	for i := 0; i < len(code); i++ {
+		switch c := code[i]; {
+		case open == 0 && (c == '"' || c == '\'' || c == '`'):
+			open = c
+		case open != 0 && open != '`' && c == '\\':
+			i++
+		case c == open:
+			open = 0
+		}
+	}
+	return open != 0
 }
 
 // newFunc finds the name of a Go function an added line declares, at the

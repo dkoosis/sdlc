@@ -18,8 +18,11 @@ import (
 
 // Ship pushes the branch and opens its PR from its bead (SPEC.md, R15).
 // Run again on a branch whose PR is open, it pushes and, given a body,
-// checks it and replaces the PR's; given none, it replaces the body's
-// Pre-push review section. It pushes nothing while make check fails
+// checks it and replaces the PR's, first dropping the Pre-push review
+// section and Closes lines it wrote, so the PR's own body may be given back
+// (sdlc-ofbz); given none, it replaces the body's
+// Pre-push review section and, when --closes names beads other than
+// those it closes, its Closes lines. It pushes nothing while make check fails
 // or a test a ticked clause names fails (clauseTests), or passes on
 // origin/main though the branch adds or changes it (redFirst), or a line it
 // adds holds a phrase the project's terms avoid (vocabulary), or a pre-push review
@@ -91,6 +94,10 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		return fmt.Errorf("read the PR body from stdin: %w", err)
 	}
 	fresh := len(open) == 0 || strings.TrimSpace(string(text)) != "" // the session wrote the body
+	// the PR's own body, piped back, holds what ship wrote
+	if fresh && len(open) > 0 {
+		text = []byte(withoutShipped(string(text), closes))
+	}
 	if fresh {
 		err = checkBody(string(text), closes)
 	}
@@ -168,6 +175,9 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		body = withCloses(strings.TrimSpace(string(text))+"\n\n## Pre-push review\n\n"+section, closes)
 	} else {
 		body = withSection(open[0].Body, section)
+		if named := beadIDs(closes); len(named) > 0 && !sameBeads(named, onPR) { // the beads named stand for the PR's Closes lines (sdlc-os4o)
+			body = withCloses(closesLine.ReplaceAllString(cmp.Or(body, open[0].Body), ""), closes)
+		}
 	}
 	if len(open) > 0 { // #689 on mnemd merged while its ship ran
 		if p, _ := finished(ctx, branch, open[0].Number); p.State == prMerged { // a gh error here stops nothing: the push goes
@@ -254,6 +264,25 @@ func withSection(body, section string) string {
 		rest = after[i+1:]
 	}
 	return before + head + section + rest
+}
+
+// withoutShipped is a body a re-run is given without what ship wrote into it
+// earlier: its Pre-push review section, up to the blank line that ends it,
+// and, when this run names the beads it closes, every Closes line, which
+// ship writes again from them.
+func withoutShipped(text string, closes []bead) string {
+	if before, after, ok := strings.Cut("\n"+text, "\n## Pre-push review\n"); ok {
+		after = strings.TrimLeft(after, "\n")
+		rest := "" // what follows the section
+		if i := strings.Index(after, "\n\n"); i >= 0 {
+			rest = after[i+1:]
+		}
+		text = strings.TrimRight(strings.TrimPrefix(before, "\n"), "\n") + "\n" + rest
+	}
+	if len(closes) == 0 { // --closes none: the writer's Closes lines stand
+		return text
+	}
+	return closesLine.ReplaceAllString(text, "")
 }
 
 // bumpPlugins readies each plugin the branch changes, in the checkout at
@@ -356,6 +385,23 @@ func checkBody(text string, closes []bead) error {
 		}
 	}
 	return errors.Join(faults...)
+}
+
+// beadIDs is the id of each bead in bs.
+func beadIDs(bs []bead) []string {
+	ids := make([]string, len(bs))
+	for i := range bs {
+		ids[i] = bs[i].ID
+	}
+	return ids
+}
+
+// sameBeads is whether a and b hold the same strings, in any order.
+func sameBeads(a, b []string) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(slices.Compact(a), slices.Compact(b))
 }
 
 // withCloses is text with a Closes line for each bead under it.

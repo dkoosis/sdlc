@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -385,6 +386,35 @@ func launcher(exe, home string) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// keepPluginFolder stamps the .orphaned_at marker in root, the plugin
+// folder a session's hook runs from (bin/sdlc runs root's .bin/sdlc), with now, so Claude Code keeps that
+// folder while the session runs. Claude Code runs a plugin's hook only while
+// the folder the session loaded is there; an update marks the old folder
+// .orphaned_at, and Claude Code deletes it once the marker's mtime is 14 days
+// old (Claude Code 2.1.337). A session left open past that lost every sdlc
+// hook. Each hook run stamps the marker anew, so the folder goes only 14 days
+// after the last hook run from it: a session left open with no turn for 14
+// days still loses its folder, as no hook runs to stamp it. A root outside the plugin cache under
+// home, or one with no marker, the copy installed now, is left alone; a
+// failure is ignored, as the hook must still run.
+func keepPluginFolder(root, home string, now time.Time) {
+	if root == "" || home == "" {
+		return
+	}
+	cache := filepath.Join(home, ".claude", "plugins", "cache")
+	if resolved, err := filepath.EvalSymlinks(cache); err == nil {
+		cache = resolved // root comes from selfPath, symlinks resolved
+	}
+	if !strings.HasPrefix(filepath.Clean(root), cache+string(filepath.Separator)) {
+		return
+	}
+	marker := filepath.Join(root, ".orphaned_at")
+	if fi, err := os.Stat(marker); err != nil || !fi.Mode().IsRegular() || now.Sub(fi.ModTime()) < time.Hour {
+		return
+	}
+	_ = os.WriteFile(marker, []byte(strconv.FormatInt(now.UnixMilli(), 10)), 0o644) //nolint:gosec // Claude Code's own marker, in sdlc's own plugin folder
 }
 
 // selfOutdated is outdated for the running sdlc.

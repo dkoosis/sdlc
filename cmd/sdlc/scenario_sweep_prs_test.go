@@ -23,7 +23,7 @@ import (
 // query was checked by hand against it.
 func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	w := newWorld(t)
-	_, bead := w.epic()
+	epic, bead := w.epic()
 	foreign := `[{"data":{"search":{"nodes":[{"number":12,"title":"fix: x","url":"https://github.com/o/plugins/pull/12","headRefName":"fix","baseRefName":"main","body":"Did it.\n\nCloses: ` + bead + `\n"}]}}}]`
 	w.write("foreign", foreign)
 	w.script("claude", noPlugins+"cat > /dev/null\ncp \"$WORLD/foreign\" \"$WORLD/gh/elsewhere\"\n")
@@ -34,20 +34,33 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	w.script("claude", noPlugins+"touch \"$WORLD/built\"\n")
 	if got, _ := w.sdlc("", "sweep"); !strings.HasSuffix(got, "no bead left to build") || exists(w.dir+"/built") {
 		t.Errorf("the next sweep built a bead whose PR is open in another repo:\n%s", got)
+	} else if !strings.Contains(got, "plugins#12 fix: x: not merged: no checkout of its repo beside this one\n") {
+		t.Errorf("the sweep does not say why it left the PR in another repo:\n%s", got)
 	}
 	if got, err := w.start(); err != nil || !strings.Contains(got, "1 in review · 0 to build") || !strings.Contains(strings.Join(strings.Fields(got), " "), "wait for plugins#12: fix: x") { // the ▶ line wraps under its facts
 		t.Errorf("the banner would build a bead whose PR is open in another repo: %v\n%s", err, got)
 	}
 
-	// merged from a checkout of plugins, the PR closes the bead in this repo
+	// with a checkout of plugins beside this repo, the sweep merges the PR
+	// from it, which closes the bead in this repo, and goes on to the epic's
+	// next bead, which the open PR held (sdlc-paeb)
 	plugins := w.dir + "/plugins"
 	w.must(w.dir, "git", "init", "-q", "--bare", "plugins.git")
 	w.must(w.dir, "git", "clone", "-q", w.dir+"/plugins.git", plugins)
 	w.must(plugins, "git", "commit", "-q", "--allow-empty", "-m", "one")
 	w.must(plugins, "git", "push", "-q", "origin", "main")
 	w.write("gh/pr-view-12", strings.Replace(pull(12, "Did it.\n\nCloses: "+bead+"\n"), `"number":12,`, `"number":12,"url":"https://github.com/o/plugins/pull/12",`, 1))
-	if got, err := w.run(plugins, "", sdlcBin, "merge", "12"); err != nil || !strings.Contains(got, "closed "+bead+"\n") {
-		t.Fatalf("merge did not close the bead in its own repo: %v\n%s", err, got)
+	next := w.bd("create", "Build more", "--parent", epic, "--silent")
+	w.script("claude", noPlugins+"cat > /dev/null\ntouch \"$WORLD/built\"\n")
+	// a PR the search matched that closes no bead of this repo is not merged
+	other := `{"number":13,"title":"fix: y","url":"https://github.com/o/plugins/pull/13","headRefName":"y","baseRefName":"main","body":"Closes: zz-1\n"}`
+	w.write("gh/elsewhere", strings.Replace(foreign, `"nodes":[`, `"nodes":[`+other+`,`, 1))
+	got, err = w.sdlc("", "sweep")
+	if err != nil || !strings.Contains(got, "plugins#12 fix: x: ") || !strings.Contains(got, "closed "+bead+"\n") || !strings.Contains(got, next+" Build more: building") {
+		t.Fatalf("the sweep did not merge the PR in plugins and build the epic's next bead: %v\n%s", err, got)
+	}
+	if strings.Contains(got, "plugins#13") {
+		t.Errorf("the sweep saw to a PR that closes no bead of this repo:\n%s", got)
 	}
 	if got := w.bd("show", bead, "--json"); !strings.Contains(got, `"status": "closed"`) || !strings.Contains(got, "Merged as plugins#12: feat: x") {
 		t.Errorf("the bead is open, or its close reason does not name the merge: %s", got)
@@ -604,6 +617,46 @@ func TestScenarioSweepUpdateFailsCI(t *testing.T) {
 	}
 }
 
+// A PR GitHub cannot bring up to main, for a conflict it had not yet
+// marked, goes to the builder to bring up to main; once it has pushed, the
+// sweep merges the PR as any other. One the builder cannot resolve is left
+// open with the files in conflict named (sdlc-viza).
+func TestScenarioSweepConflictGoesToBuilder(t *testing.T) {
+	for name, c := range map[string]struct{ builder, want string }{
+		"resolved": {
+			builder: `rm "$WORLD/gh/update-fails" "$WORLD/gh/behind"`,
+			want:    "#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: rebasing it onto main\n#5 feat: x: merged\n",
+		},
+		"not resolved": {
+			builder: "exit 0",
+			want:    "#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: rebasing it onto main\n#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: rebasing it onto main\n#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: left for dk after 2 rounds of fixes: conflicts with main: rebase feat onto main and push; files in conflict: cmd/x.go\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch()
+			// main changes the line feat changed, so the two conflict
+			w.write("work/cmd/x.go", "package main\n// main\n")
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "main")
+			w.git("push", "-q", "origin", "main")
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+			w.write("gh/pr-view-5", pull(5, ""))
+			w.write("gh/behind", "1\n")
+			w.write("gh/update-fails", "")
+			w.script("claude", noPlugins+"cat > /dev/null\n"+c.builder+"\n")
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			if err != nil || !strings.HasPrefix(got+"\n", c.want) {
+				t.Fatalf("got %v\n%s\nwant\n%s", err, got, c.want)
+			}
+			if merged := strings.Contains(w.calls(), "pr merge"); merged != (name == "resolved") {
+				t.Errorf("merged #5: %v; calls:\n%s", merged, w.calls())
+			}
+		})
+	}
+}
+
 // A PR brought up to main may show no check at first: gh pr checks says so
 // and exits, and the sweep waits for the check to show and finish, then
 // merges the PR, not leaves it waiting (sdlc-bxi).
@@ -837,7 +890,7 @@ func TestScenarioSweepFixWaitsForSlot(t *testing.T) {
 		built bool
 		want  string
 	}{
-		"a slot frees":    {free: 3 * time.Second, t: "30s", built: true, want: "#5 feat: x: answering its review\n#5 feat: x: merged\n"},
+		"a slot frees":    {free: 3 * time.Second, t: "30s", built: true, want: "#5 feat: x: answering its review\n#5 feat: x: waiting: its fix is pushed"},
 		"no slot by then": {t: "3s", want: "#5 feat: x: waiting: all 5 builder slots on this machine are held, by other sweeps or sdlc health, until the sweep's time was up; its next pass answers it\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -893,6 +946,48 @@ func TestScenarioSweepFixWaitsAfterOtherPRs(t *testing.T) {
 	if merged < 0 || waiting < merged {
 		t.Errorf("want #6 merged, then #5 waiting for a slot:\n%s", got)
 	}
+}
+
+// A PR whose CI keeps failing holds up neither the green PRs after it nor
+// the beads: its fix waits until every other PR has had its step, and a
+// timed sweep gives it one round before it builds, then comes back to it,
+// even when main's red builds nothing (sdlc-vejz).
+func TestScenarioSweepFailingCIHoldsUpNothing(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false},{"number":6,"isDraft":false}]`)
+	w.write("gh/pr-view-5", strings.Replace(pull(5, ""), "SUCCESS", "FAILURE", 1))
+	w.write("gh/pr-view-6", pull(6, ""))
+	w.script("claude", noPlugins+"cat > /dev/null\n") // its fixes never turn #5 green
+	got, _ := w.sdlc("", "sweep", "-t", "60s")
+	merged, fixing, building := strings.Index(got, "#6 feat: x: merged"), strings.Index(got, "#5 feat: x: fixing its CI"), strings.Index(got, ": building, limit")
+	if merged < 0 || fixing < merged || building < fixing {
+		t.Fatalf("want #6 merged, then #5's fix, then a bead built:\n%s", got)
+	}
+	if n := strings.Count(got[:building], "#5 feat: x: fixing its CI"); n != 1 {
+		t.Errorf("#5 had %d rounds of fixes before the bead built, want 1:\n%s", n, got)
+	}
+
+	t.Run("main is red", func(t *testing.T) {
+		w := newWorld(t)
+		w.epic()
+		w.branch()
+		w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+		w.write("gh/pr-view-5", strings.Replace(pull(5, ""), "SUCCESS", "FAILURE", 1))
+		w.write("gh/run-list", `[{"databaseId":41,"conclusion":"failure"}]`)
+		w.write("gh/run-view-41", `{"jobs":[{"name":"test","conclusion":"failure"}]}`)
+		// the fix's CI is still running when the build halts, and passes
+		// on the sweep's second read of its checks
+		w.write("gh/pr-view-5-green", pull(5, ""))
+		w.script("claude", noPlugins+"cat > /dev/null\n"+`printf '%s' '`+strings.Replace(pull(5, ""), green, `[{"status":"IN_PROGRESS","conclusion":""}]`, 1)+`' > "$WORLD/gh/pr-view-5"`+"\n")
+		w.script("gh", strings.Replace(fakes["gh"], `"pr comment")`, `"pr checks") if [ -e "$WORLD/ci-read" ]; then cp "$WORLD/gh/pr-view-5-green" "$WORLD/gh/pr-view-5"; echo '[{"name":"check","bucket":"pass"}]'; else touch "$WORLD/ci-read"; echo '[{"name":"check","bucket":"pending"}]'; fi; exit 0;;
+"pr comment")`, 1))
+		got, _ := w.sdlc("", "sweep", "-t", "60s")
+		if !strings.Contains(got, "#5 feat: x: merged\n") || !strings.HasSuffix(got, "no bead built: main is red: test fails") {
+			t.Fatalf("want #5 merged once its fix is green, though main's red builds nothing:\n%s", got)
+		}
+	})
 }
 
 // The builder works on the PR's branch as GitHub holds it: a commit pushed
@@ -1074,7 +1169,7 @@ kill -`+sig+` $PPID; sleep 10
 func TestScenarioSweepStopsOnChangesAfterFix(t *testing.T) {
 	for name, tt := range map[string]struct{ builder, want, on string }{
 		"changes left": {"echo '// unsaved' >> main.go\n", "#5 feat: x: stopped: the builder left uncommitted changes\n", "feat"},
-		"clean":        {"echo '{}' > \"$WORLD/gh/threads\"\n", "#5 feat: x: answering its review\n#5 feat: x: merged\n", "main"},
+		"clean":        {"echo '{}' > \"$WORLD/gh/threads\"\n", "#5 feat: x: merged\n", "main"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)

@@ -220,16 +220,27 @@ func TestScenarioWrapTidyKeepsWorktreesWithoutLoto(t *testing.T) {
 // touched in the last day, and removes it once a day has passed. It keeps a
 // locked worktree, as a review reads (sdlc-8okz.5), and one whose branch
 // has an open PR, named with the PR's number, or whose open PRs gh cannot
-// list (sdlc-3wz6). It forgets
+// list (sdlc-3wz6), even when its lock names a session that has stopped, as
+// Claude Code leaves it (sdlc-v2y3.39). It forgets
 // a worktree whose folder is gone.
 func TestScenarioWrapTidyRemovesFreeWorktrees(t *testing.T) {
 	w := newWorld(t)
 	w.shippedWorktree("free", "free")
 	held := w.work + "/.claude/worktrees/held"
-	w.git("worktree", "add", "-q", held, "-b", "held", "main")
+	stopped := exec.Command("true")
+	must(t, stopped.Run())
+	w.git("worktree", "add", "-q", "--lock", "--reason", fmt.Sprintf("claude agent x (pid %d start Tue Nov 10 11:53:41 2026)", stopped.Process.Pid), held, "-b", "held", "main")
 	w.must(held, "git", "commit", "-q", "--allow-empty", "-m", "built")
 	w.git("push", "-q", "origin", "held")
 	w.write("gh/open-held", "1248")
+	// #731 let tidy remove a worktree whose branch has no commit of its own
+	// once its bead closed, and no check then asked about its open PR
+	_, bead := w.epic()
+	w.bd("close", bead)
+	unstarted := w.work + "/.claude/worktrees/unstarted"
+	w.git("worktree", "add", "-q", unstarted, "-b", bead+"-unstarted", "main")
+	w.git("push", "-q", "origin", bead+"-unstarted")
+	w.write("gh/open-"+bead+"-unstarted", "1249")
 	w.shippedWorktree("agent", "worktree-agent-a1")
 	w.git("worktree", "add", "-q", "--lock", "--detach", w.dir+"/sdlc-review-1", "main") // a review reads it
 	w.script("loto", `[ "$1" = status ] && [ ! -e "$WORLD/repaired" ] && echo '✓ target=a.go owner=dead epoch=1 mode=exclusive'
@@ -247,6 +258,9 @@ func TestScenarioWrapTidyRemovesFreeWorktrees(t *testing.T) {
 	}
 	if !exists(held) || !strings.Contains(got, "kept: worktree "+held+": branch held has open PR #1248") {
 		t.Errorf("wrap removed the worktree of an open PR, or did not name it: got\n%s", got)
+	}
+	if !exists(unstarted) || !strings.Contains(got, "kept: worktree "+unstarted+": branch "+bead+"-unstarted has open PR #1249") {
+		t.Errorf("wrap removed the worktree of a closed bead's open PR with no commit of its own, or did not name it: got\n%s", got)
 	}
 	w.git("worktree", "add", "-q", w.dir+"/gone", "-b", "gone", "main")
 	must(t, os.RemoveAll(w.dir+"/gone"))

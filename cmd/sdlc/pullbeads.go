@@ -12,17 +12,19 @@ import (
 const pullTimeout = time.Minute
 
 // pullNotesFile is the banner's notes file for the pull: one line naming the
-// repos it could not pull, or no file when it pulled them all.
+// repos it could not pull or push, or no file when it synced them all.
 func pullNotesFile() string { return filepath.Join(repoNotesDir(), "beads.txt") }
 
-// pullBeads pulls each repo's beads from its Dolt remote, so a bead filed on
-// another machine, as trixi's nightly learn pass files and pushes them, shows
-// here within 15 minutes: bd pushes on its own but never pulls. A pull that
-// stomps on a stale remote pushes, then pulls again. The 15-minute
-// job runs it, outside any session, so no session waits on it and an offline
-// Mac fails none; a dry run does not pull. A repo with no bd database, no remote or nothing pushed to
-// it has nothing to pull. The repos it could not pull are one banner line
-// until a later run pulls them.
+// pullBeads pulls each repo's beads from its Dolt remote, then pushes them,
+// so a bead filed on another machine, as trixi's nightly learn pass files
+// and pushes them, shows here within 15 minutes, and a bead closed here
+// reaches trixi as soon: bd neither pulls nor pushes on its own. A push with
+// nothing ahead of the remote changes nothing. A pull that stomps on a stale
+// remote pushes, then pulls again. The 15-minute job runs it, outside any
+// session, so no session waits on it and an offline Mac fails none; a dry
+// run does not pull. A repo with no bd database or no remote has nothing to
+// sync; one whose remote nothing was pushed to is pushed. The repos it could
+// not pull or push are one banner line until a later run syncs them.
 func (h Health) pullBeads(ctx context.Context) error {
 	repos, _ := h.repos()
 	if len(repos) == 0 { // Root unread: nothing ran, so the last line stands
@@ -35,14 +37,27 @@ func (h Health) pullBeads(ctx context.Context) error {
 		if !exists(filepath.Join(dir, ".beads", "embeddeddolt")) {
 			continue
 		}
+		pushed := false
 		err := doltPull(ctx, dir)
 		if err != nil && stompedByMerge(err.Error()) && doltPush(ctx, dir) == nil {
+			pushed = true
 			err = doltPull(ctx, dir)
+		}
+		if err != nil && unpushedRemote(err.Error()) {
+			err = nil // nothing to pull, but this repo's beads still go up
+		}
+		pushFailed := false
+		if err == nil && !pushed {
+			err = doltPush(ctx, dir)
+			pushFailed = err != nil
 		}
 		if err == nil || nothingToPull(err.Error()) {
 			continue
 		}
 		why := pullWhy(err.Error())
+		if pushFailed {
+			why = "push: " + why
+		}
 		if byWhy[why] == nil {
 			whys = append(whys, why)
 		}
@@ -56,7 +71,7 @@ func (h Health) pullBeads(ctx context.Context) error {
 	for _, why := range whys {
 		each = append(each, strings.Join(byWhy[why], ", ")+": "+why)
 	}
-	line := fmt.Sprintf("beads not pulled in %s, so a bead filed on trixi may be missing here: %s. Ask Claude to look into it.",
+	line := fmt.Sprintf("beads not synced in %s, so a bead filed or closed on trixi or this Mac may not show on the other: %s. Ask Claude to look into it.",
 		plural(failed, "repo"), strings.Join(each, "; "))
 	return writeLines(pullNotesFile(), [][]string{{line}})
 }
@@ -87,8 +102,12 @@ func stompedByMerge(msg string) bool { return strings.Contains(msg, "stomped by 
 // nothingToPull is whether bd's error says the repo has no Dolt remote, or
 // one nothing was ever pushed to.
 func nothingToPull(msg string) bool {
-	return strings.Contains(msg, "no remote") || strings.Contains(msg, "No remotes configured") || strings.Contains(msg, "no branches found in remote")
+	return strings.Contains(msg, "no remote") || strings.Contains(msg, "No remotes configured") || unpushedRemote(msg)
 }
+
+// unpushedRemote is whether bd's error says the repo's Dolt remote has had
+// nothing pushed to it.
+func unpushedRemote(msg string) bool { return strings.Contains(msg, "no branches found in remote") }
 
 // pullWhy is bd's reason a pull failed, after its last "error: ", on one line.
 func pullWhy(msg string) string {

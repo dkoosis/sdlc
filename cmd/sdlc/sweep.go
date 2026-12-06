@@ -65,7 +65,8 @@ type Sweep struct {
 	reserved bool      // a running builder's copy: its cap is among those overTotal counts
 	busy     bool      // builders still run: a newer sdlc waits to take over (handOn)
 	triage   bool      // a triage run's builder (builder)
-	noWait   bool      // a PR pass's first round: a fix with no slot free is put off, not waited for
+	fixLater bool      // a PR pass's first round: a fix is put off until every other PR has had its step (sdlc-vcgj, sdlc-vejz)
+	oneFix   bool      // a timed sweep's opening PR pass: a PR gets one round of fixes, its CI not waited for, and the build comes back to it (sdlc-vejz)
 	ciLater  bool      // a -t 0 PR pass's first round: a PR whose CI runs is put off, and its CI waited for (sdlc-5rqp)
 	waited   bool      // a -t 0 sweep's wait for this PR's CI is over: one whose CI still runs is skipped
 	ciEnd    time.Time // when a -t 0 sweep's one wait for its PRs' CI ends; zero, not yet begun
@@ -76,6 +77,7 @@ type Sweep struct {
 	// was up, so none is waited for twice
 	lateWaits map[string]bool
 	shipped   map[int]bool // the PRs this sweep's builders shipped
+	fixed     map[int]bool // the PRs the opening pass fixed without waiting for their CI (oneFix)
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
@@ -100,7 +102,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	s.status = newProgress(ctx)
 	s.status.ledger = s.Spent
 	s.end, s.full = time.Now().Add(s.T), min(s.Minutes, max(s.T, s.Least).Minutes())
-	s.lateWaits, s.shipped = map[string]bool{}, map[int]bool{}
+	s.lateWaits, s.shipped, s.fixed = map[string]bool{}, map[int]bool{}, map[int]bool{}
 	rounds := s.status.Rounds
 	var only map[int]bool // every PR, for a sweep with no id
 	if s.ID != "" {
@@ -108,7 +110,12 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 			return s.stop(out, "", "build stopped: "+err.Error())
 		}
 	}
-	err = s.sweepPRs(ctx, out, only, rounds)
+	// one PR whose CI keeps failing holds up the beads by one round of
+	// fixes at most; the build's own passes over what it shipped see to
+	// the rest (sdlc-vejz)
+	opening := s
+	opening.oneFix = s.T > 0
+	err = opening.sweepPRs(ctx, out, only, rounds)
 	if err == nil {
 		err = s.build(ctx, out, rounds)
 	}
@@ -187,15 +194,21 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 	}
 	slices.Sort(nums)
 	bench := benched(time.Now())
-	// a fix with no builder slot free waits for one only once every other
-	// PR has had its step, so one busy machine holds up no merge (sdlc-vcgj)
+	// a fix runs only once every other PR has had its step, so neither a
+	// busy machine nor a PR whose CI keeps failing holds up a green PR's
+	// merge (sdlc-vcgj, sdlc-vejz)
 	first, later, ciLater := s, []int{}, []item{}
-	first.noWait = true
+	first.fixLater = true
 	// a sweep of -t 0 builds nothing, so it has no later pass to merge a PR
 	// whose CI still runs: it waits for that CI once the others are seen to
 	first.ciLater = s.T == 0
+	// the PRs it would merge anyway land on one CI run, not one each
+	landed, err := s.batch(ctx, out, nums, only, bench)
+	if err != nil {
+		return err
+	}
 	for _, n := range nums {
-		if only != nil && !only[n] {
+		if only != nil && !only[n] || landed[n] {
 			continue
 		}
 		if err := s.handOn(); err != nil {
@@ -251,8 +264,8 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 	return nil
 }
 
-// putOff is the outcome of a PR whose fix found no builder slot free in a
-// PR pass's first round; it is not printed, and the pass comes back to it.
+// putOff is the outcome of a PR that needs a fix in a PR pass's first
+// round; it is not printed, and the pass comes back to it.
 const putOff = "put off"
 
 // ciPutOff is the outcome of a PR whose CI runs in a -t 0 sweep's first
@@ -420,6 +433,12 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			end(<-ended)
 			return
 		}
+		// said, so a sweep that waits is not taken for one that hangs; a
+		// waiting line, which the watch does not relay as a milestone
+		if err := write(out, "next bead: waiting: no builder slot free on this machine until "+s.end.Format("15:04:05")+"\n"); err != nil {
+			fail(err)
+			return
+		}
 		f, err := s.awaitSlot(ctx)
 		switch {
 		case err == nil:
@@ -556,6 +575,15 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			} else if acted {
 				continue
 			}
+			// a bead whose fix shipped to another repo holds its epic until
+			// that PR merges; the sweep merges it there (sdlc-paeb)
+			landed, held, err := s.landElsewhere(ctx, out, waited)
+			if err != nil {
+				return err
+			} else if landed {
+				continue
+			}
+			stuck = append(stuck, held...)
 			for _, d := range skipped {
 				if err := write(out, d.ID+" "+d.Title+": skipped, "+d.Why+"\n"); err != nil {
 					return err
@@ -659,6 +687,17 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		starting.Unlock()
 	}
 	if halt != nil {
+		// a PR the opening pass fixed has its CI read before the sweep
+		// stops, as main went red or the cap ran out; not once a builder
+		// left changes, when no builder runs
+		if len(s.fixed) > 0 && !left && !leftEnded.Load() {
+			for n := range s.fixed { // as a fix's own wait, which oneFix skipped
+				s.watchCI(ctx, strconv.Itoa(n))
+			}
+			if err := s.sweepPRs(ctx, out, s.fixed, rounds); err != nil {
+				return err
+			}
+		}
 		return halt()
 	}
 	if s.T > 0 {
@@ -911,6 +950,108 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 	return acted, stuck, nil
 }
 
+// landElsewhere merges each open PR in another of dk's repos that closes a
+// bead this sweep covers, from that repo's checkout beside this one, where
+// dk keeps his repos (beadHome): it waits for the PR's CI, then runs sdlc
+// merge there, which closes the bead here. Without it the bead held its
+// epic's other beads until someone merged the PR by hand and started the
+// sweep again (sdlc-paeb). It tries each PR once a head, and says whether
+// it merged any and why each other one is not merged. A failed read of the
+// other repos merges none, and is named.
+func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string]string) (landed bool, stuck []string, err error) {
+	prs, rerr := elsewherePRs(ctx)
+	if rerr != nil { // none to merge; a later pass or sweep reads them again
+		stuck = append(stuck, rerr.Error())
+		if _, said := seen[rerr.Error()]; !said { // once, not each pass
+			seen[rerr.Error()] = ""
+			if err := write(out, rerr.Error()+"\n"); err != nil {
+				return false, stuck, err
+			}
+		}
+	}
+	// a PR merged here closes an open bead this repo holds: the search
+	// matches words, not ids; a sweep of one id merges only its own
+	// beads' (R50)
+	all, in, err := scope(ctx, s.ID)
+	if err != nil {
+		return false, nil, err
+	}
+	open := map[string]bool{}
+	for k := range all {
+		if b := &all[k]; b.Status != statusClosed && (s.ID == "" || in[b.ID]) {
+			open[b.ID] = true
+		}
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return false, nil, err
+	}
+	for i := range prs {
+		p := &prs[i]
+		if !slices.ContainsFunc(closes(p.Body), func(id string) bool { return open[id] }) {
+			continue
+		}
+		head := p.ref() + " " + p.Title + ": "
+		key := p.URL + " " + p.Head + " " + sweepMerge
+		if said, ok := seen[key]; ok {
+			stuck = append(stuck, head+said)
+			continue
+		}
+		dir := repoBeside(ctx, *p)
+		if dir == "" {
+			seen[key] = "not merged: no checkout of its repo beside this one"
+			stuck = append(stuck, head+seen[key])
+			if err := write(out, head+seen[key]+"\n"); err != nil {
+				return landed, stuck, err
+			}
+			continue
+		}
+		if limit := s.ciLimit(); limit > 0 {
+			if err := write(out, head+"waiting for its CI, limit "+limitText(limit)+"\n"); err != nil {
+				return landed, stuck, err
+			}
+			s.watchCI(ctx, p.URL)
+		}
+		said, err := commandIn(ctx, dir, self, "merge", strconv.Itoa(p.Number))
+		// merge fails after GitHub merged it when a later step of settle
+		// fails; the bead it closed holds nothing then
+		var now pr
+		switch {
+		case err == nil:
+			landed = true
+		case ghJSON(ctx, &now, "pr", "view", p.URL, "--json", "state") == nil && now.State == prMerged:
+			said, landed = "merged, but: "+err.Error(), true
+		default:
+			said = "not merged: " + err.Error()
+			stuck = append(stuck, head+said)
+		}
+		seen[key] = said
+		if err := write(out, head+strings.TrimSpace(said)+"\n"); err != nil {
+			return landed, stuck, err
+		}
+	}
+	return landed, stuck, nil
+}
+
+// repoBeside is the checkout of p's repo beside this one, named as the repo
+// is, or "" when there is none.
+func repoBeside(ctx context.Context, p pr) string {
+	common, err := commonDir(ctx)
+	if err != nil {
+		return ""
+	}
+	repo, _, _ := strings.Cut(strings.TrimPrefix(p.URL, "https://github.com/"), "/pull/")
+	_, name, ok := strings.Cut(repo, "/")
+	if !ok || name == "" || strings.Contains(name, "/") {
+		return ""
+	}
+	dir := filepath.Join(filepath.Dir(filepath.Dir(common)), name)
+	if !exists(filepath.Join(dir, ".git")) {
+		return ""
+	}
+	return dir
+}
+
 // errLeft stops the sweep when a builder leaves uncommitted changes, so dk
 // finds them in its worktree before a later builder, with
 // bypassPermissions, stashes, discards or commits them (sdlc-8okz.4).
@@ -944,9 +1085,9 @@ func (s Sweep) stop(out io.Writer, head, why string) error {
 
 // fix runs the builder on p's branch, in its worktree, to take fixPrompt's
 // task, and waits for CI on what was pushed; it prints doing once the
-// builder has its slot. It returns why it could not; errLeft's text when
-// the builder left changes, and errNoSlot's when no slot was free (s.noWait)
-// or none freed by the sweep's end.
+// builder has its slot, unless s.oneFix leaves that CI to the build's later
+// passes. It returns why it could not; errLeft's text when the builder left
+// changes, and errNoSlot's when no slot freed by the sweep's end.
 func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) string {
 	n := strconv.Itoa(p.Number)
 	// the lock is the one build takes for this branch's worktree, so two
@@ -958,12 +1099,7 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) strin
 	defer func() { _ = held.Close() }()
 	// a fix's builder is one of the machine's, and waits for one as build's
 	// do, unless its pass has other PRs to step first
-	var slot *os.File
-	if s.noWait {
-		slot, err = takeSlot()
-	} else {
-		slot, err = s.awaitSlot(ctx)
-	}
+	slot, err := s.awaitSlot(ctx)
 	if errors.Is(err, errNoSlot) {
 		return errNoSlot.Error()
 	} else if err != nil {
@@ -1031,7 +1167,9 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) strin
 	if _, onTop := fixStops(back, dir); why != "" && onTop {
 		fail += "; a wip commit on " + p.Branch + " marks where it stopped"
 	}
-	s.watchCI(ctx, n) // the next round reads what CI said
+	if !s.oneFix {
+		s.watchCI(ctx, n) // the next round reads what CI said
+	}
 	return fail
 }
 
@@ -1070,7 +1208,8 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	if p := prFor(prs, b.ID); p != nil {
 		return fmt.Sprintf("shipped as #%d", p.Number) + took, p.Number, true
 	}
-	// shipped from another repo, the PR is that repo's to review and merge
+	// shipped from another repo, the PR is merged there once nothing is
+	// left to build here (landElsewhere)
 	elsewhere, err := elsewherePRs(ctx)
 	if p := prFor(elsewhere, b.ID); p != nil {
 		return "shipped as " + p.ref() + took, 0, true
@@ -1225,6 +1364,9 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	head += headSb1279.String()
 	// said is the PR's line and its entry in the status
 	said := func(outcome, why string) (string, item) {
+		if outcome == "left" && p.Mergeable == conflicting {
+			why += conflictFiles(ctx, p.Branch)
+		}
 		return head + why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcome, Why: why, PR: p.Number}
 	}
 	do, b, why := sweepStep(p, threads, bench)
@@ -1268,7 +1410,9 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		}
 	}
 	stuck()
-	for updated := false; do == "fix" || do == "update" || do == "restart"; {
+	// conflicted: update-branch found the conflict, so the rebase runs now;
+	// put off, the later pass would bring it up to main again
+	for updated, conflicted := false, false; do == "fix" || do == "update" || do == "restart"; {
 		s.waited = true // each step here waits for CI: a -t 0 sweep does not wait for it again
 		switch {
 		case do == "restart":
@@ -1290,7 +1434,13 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			if err := write(out, head+"bringing it up to main and waiting for its CI\n"); err != nil {
 				return said("failed", err.Error())
 			}
-			if _, err := command(ctx, "gh", "pr", "update-branch", n); err != nil {
+			if _, err := command(ctx, "gh", "pr", "update-branch", n); isConflict(err) {
+				// GitHub had not yet marked it CONFLICTING: the builder
+				// brings it up to main, as for one it had (sdlc-viza)
+				p.Mergeable, conflicted = conflicting, true
+				do, b, why = sweepStep(p, threads, bench)
+				continue
+			} else if err != nil {
 				return said("failed", "not brought up to main: "+err.Error())
 			}
 			// GitHub moves the head after update-branch returns: the old
@@ -1311,6 +1461,8 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 				s.watchCI(ctx, n)
 			}
 			updated = true
+		case s.fixLater && !conflicted:
+			return said(putOff, why)
 		case rounds[p.Number] >= fixRounds:
 			left := fmt.Sprintf("left for dk after %d rounds of fixes: %s", fixRounds, why)
 			b, ok := s.prBead(ctx, p)
@@ -1327,16 +1479,22 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			s.status.set(func() { rounds[p.Number]-- }) // one more round
 		default:
 			doing, _ := fixPrompt(p)
-			if fail := s.fix(ctx, out, p, head+doing+"\n"); fail == errLeft.Error() {
+			// the build comes back only to a PR with a round left, so a
+			// PR's last round waits for its CI here
+			f := s
+			f.oneFix = s.oneFix && rounds[p.Number]+1 < fixRounds
+			if fail := f.fix(ctx, out, p, head+doing+"\n"); fail == errLeft.Error() {
 				return said("left", "stopped: "+fail)
-			} else if fail == errNoSlot.Error() && s.noWait {
-				return said(putOff, fail)
 			} else if fail == errNoSlot.Error() { // not dk's call (sdlc-vcgj)
 				return said("waiting", "waiting: "+fail+", until the sweep's time was up; its next pass answers it")
 			} else if fail != "" {
 				return said("left", "left for dk: "+fail)
 			}
 			s.status.set(func() { rounds[p.Number]++ })
+			if f.oneFix { // its CI runs while the beads build
+				s.shipped[p.Number], s.fixed[p.Number] = true, true
+				return said("waiting", "waiting: its fix is pushed; the sweep builds and comes back to it once its CI has run")
+			}
 		}
 		if p, threads, err = readPR(ctx, n); err != nil {
 			return said("failed", "not read: "+err.Error())
@@ -1396,6 +1554,28 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return said("skipped", "skipped: "+why)
 	}
 	return said("left", "left for dk: "+why)
+}
+
+// isConflict says whether err is gh pr update-branch's refusal of a PR
+// that conflicts with main.
+func isConflict(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "conflict")
+}
+
+// conflictFiles is "; files in conflict: a, b" for the files in which
+// branch, on origin, conflicts with origin's main, so a PR left for dk
+// names them; "" when git cannot say.
+func conflictFiles(ctx context.Context, branch string) string {
+	if _, err := command(ctx, "git", "fetch", "-q", "origin", "main", branch); err != nil {
+		return ""
+	}
+	// merge-tree exits 1 on a conflict, so its output is read either way
+	out, _ := exec.CommandContext(ctx, "git", "merge-tree", "--write-tree", "--name-only", "--no-messages", "origin/main", "origin/"+branch).Output() // #nosec G204 -- git, with argv never given to a shell
+	files := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(files) < 2 { // the first is the merged tree
+		return ""
+	}
+	return "; files in conflict: " + strings.Join(files[1:], ", ")
 }
 
 // triaged labels a bead a triage run has had: when it stops again it is
@@ -1690,7 +1870,7 @@ func lines(ss []string) [][]string {
 // commit's own date says nothing of when it was pushed. A head whose age is
 // not read is not stuck.
 func stuckCI(ctx context.Context, p pr) bool {
-	if p.hasCI() || p.Behind > 0 || p.Mergeable == "CONFLICTING" || p.Head == "" || !ciOnPRs(ctx) {
+	if p.hasCI() || p.Behind > 0 || p.Mergeable == conflicting || p.Head == "" || !ciOnPRs(ctx) {
 		return false
 	}
 	raw, err := command(ctx, "gh", "api", "repos/{owner}/{repo}/commits/"+p.Head+"/statuses", "--jq", ".[-1].created_at // empty")
