@@ -37,6 +37,8 @@ func batchWorld(t *testing.T, batchCI string) (*world, []string) {
 	w.write("gh/behind", "1\n")
 	w.write("gh/batch-ci", batchCI)
 	g := strings.Replace(fakes["gh"], `"api graphql") f=threads;`, `"api graphql") f=threads; case "$*" in *" n=11 "*) [ -e "$WORLD/gh/threads-11" ] && f=threads-11;; esac;`, 1)
+	// gh/moves-main-N moves origin's main as GitHub merges #N: someone else pushed
+	g = strings.Replace(g, `"pr merge") `, `"pr merge") [ -e "$WORLD/gh/moves-main-$3" ] && { o="$WORLD/origin.git"; c=$(git -C "$o" commit-tree -p main -m moved "$(git -C "$o" rev-parse 'main^{tree}')") && git -C "$o" update-ref refs/heads/main "$c"; }; `, 1)
 	w.script("gh", strings.Replace(g, `"pr create") `, `"pr create") case "$*" in *sdlc-batch*) printf '{"number":9,"headRefOid":"%s","statusCheckRollup":%s}' "$(git -C "$WORLD/origin.git" rev-parse sdlc-batch)" "$(cat "$WORLD/gh/batch-ci")" > "$WORLD/gh/pr-view-9";; esac; `, 1))
 	return w, beads
 }
@@ -127,5 +129,24 @@ func TestScenarioSweepBatchFails(t *testing.T) {
 	}
 	if got := w.bd("show", beads[2], "--json"); strings.Contains(got, `"status": "closed"`) {
 		t.Errorf("#7's bead closed: %s", got)
+	}
+}
+
+// A batch stops landing once main moves under it: a push to main as #5
+// merged means CI never ran on the main #6 and #7 would land on, so they go
+// the one-at-a-time way.
+func TestScenarioSweepBatchStopsWhenMainMoves(t *testing.T) {
+	w, _ := batchWorld(t, green)
+	w.write("gh/moves-main-5", "")
+	w.env = append(w.env, "SDLC_CHECKS_WAIT=1s")
+	got, err := w.sdlc("", "sweep", "-t", "0")
+	want := "batch of #5, #6 and #7: testing them together on main in #9, waiting for its CI, limit 1h0m0s\n" +
+		"#5 feat: feat5: merged, on its batch's one CI run in #9\n" +
+		"batch of #5, #6 and #7: main moved under it: the rest land one at a time\n"
+	if err != nil || !strings.HasPrefix(got+"\n", want) {
+		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
+	}
+	if c := w.calls(); !strings.Contains(c, "pr update-branch 6") {
+		t.Errorf("#6 did not go the one-at-a-time way; calls:\n%s", c)
 	}
 }

@@ -25,8 +25,9 @@ const batchRef = "refs/sdlc-batch/"
 // leaves out one that conflicts there, pushes the result to batchBranch and
 // opens it as a draft PR. When CI on it is green and main has not moved, it
 // lands each PR as sdlc merge does (land), so each merges under its own
-// title and closes its beads, and reads each again first, so a PR that
-// changed since is not landed, nor any after it. When the batch's CI fails
+// title and closes its beads. It reads each again first, and main too, so
+// a PR that changed since, or one main moved under, is not landed, nor any
+// after it. When the batch's CI fails
 // or does not finish, it lands none, and the sweep's own pass takes each in
 // turn, which finds the failing one. A repo whose CI does not run on every
 // PR has no run to share, and fewer than two ready PRs nothing to batch.
@@ -82,17 +83,22 @@ func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[in
 		why = "#" + bn + "'s head is " + shortSHA(b.Head) + ", not the batch's " + shortSHA(head)
 	case b.ci() != "green":
 		why = "its CI in #" + bn + " is " + b.ci()
-	default:
-		if now, err := command(ctx, "git", "ls-remote", "origin", "refs/heads/"+branchMain); err != nil {
-			why = "main is not read: " + err.Error()
-		} else if f := strings.Fields(now); len(f) == 0 || f[0] != base {
-			why = "main moved while its CI ran"
-		}
 	}
 	if why != "" {
 		return landed, write(out, head0+why+": landing them one at a time\n")
 	}
+	// main must be what the batch ran on, then each landing's own merge
+	// commit: a push or merge by anyone else between them means CI never
+	// ran on the main the next PR would land on
+	want := base
 	for i := range in {
+		if now, err := mainOnOrigin(ctx); err != nil || now != want {
+			said := "main moved under it"
+			if err != nil {
+				said = "main is not read: " + oneLine(err.Error())
+			}
+			return landed, write(out, head0+said+": the rest land one at a time\n")
+		}
 		n := strconv.Itoa(in[i].Number)
 		p, ok := batchable(ctx, n, bench)
 		if !ok || p.Head != in[i].Head {
@@ -104,6 +110,14 @@ func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[in
 			return landed, write(out, at+"not merged in its batch: "+oneLine(err.Error())+"; the rest land one at a time\n")
 		}
 		landed[p.Number] = true
+		var merged struct {
+			Commit struct {
+				Oid string `json:"oid"`
+			} `json:"mergeCommit"`
+		}
+		if ghJSON(ctx, &merged, "pr", "view", n, "--json", "mergeCommit") == nil && merged.Commit.Oid != "" {
+			want = merged.Commit.Oid
+		}
 		why := "merged, on its batch's one CI run in #" + bn
 		if err != nil { // merged, but a step after it failed
 			why += "; " + oneLine(err.Error())
@@ -188,6 +202,18 @@ func buildBatch(ctx context.Context, ready []pr) (in []pr, base, head, why strin
 		return nil, "", "", "not pushed: " + oneLine(err.Error())
 	}
 	return in, base, head, ""
+}
+
+// mainOnOrigin is main's commit on origin.
+func mainOnOrigin(ctx context.Context) (string, error) {
+	out, err := command(ctx, "git", "ls-remote", "origin", "refs/heads/"+branchMain)
+	if f := strings.Fields(out); err == nil && len(f) > 0 {
+		return f[0], nil
+	}
+	if err == nil {
+		err = fmt.Errorf("origin has no %s", branchMain)
+	}
+	return "", err
 }
 
 // openBatch opens batchBranch as a draft PR into main and returns its
