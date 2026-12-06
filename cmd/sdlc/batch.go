@@ -35,8 +35,14 @@ const batchRef = "refs/sdlc-batch/"
 // It returns the PRs it landed; its error is a write's.
 func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[int]bool, bench map[string]bool) (map[int]bool, error) {
 	landed := map[int]bool{}
+	// a sweep that handed over to a newer sdlc mid-batch left its batch
+	// pushed: the newer copy lands even the one PR left on its run
+	need := 2
+	if left, err := command(ctx, "git", "ls-remote", "origin", "refs/heads/"+batchBranch); err == nil && left != "" {
+		need = 1
+	}
 	// a sweep with no time left to wait for CI pushes no batch it cannot wait on
-	if len(nums) < 2 || s.ciLimit() <= 0 || !ciOnPRs(ctx) {
+	if len(nums) < need || s.ciLimit() <= 0 || !ciOnPRs(ctx) {
 		return landed, nil
 	}
 	var ready []pr
@@ -48,7 +54,7 @@ func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[in
 			ready = append(ready, p)
 		}
 	}
-	if len(ready) < 2 {
+	if len(ready) < need {
 		return landed, nil
 	}
 	in, base, head, why := buildBatch(ctx, ready)
@@ -56,7 +62,10 @@ func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[in
 	if why != "" {
 		return landed, write(out, head0+"not tested together: "+why+"; landing them one at a time\n")
 	}
-	if len(in) < 2 {
+	if head == "" {
+		if need == 1 { // a batch left by a sweep that handed over, which no run of it can land
+			_, _ = command(ctx, "gh", "pr", "close", batchBranch, "--delete-branch")
+		}
 		return landed, nil
 	}
 	head0 = "batch of " + prList(in) + ": "
@@ -212,7 +221,8 @@ func pushedBatch(ctx context.Context, head string) string {
 // one that conflicts, and pushes the result to batchBranch, unless the
 // commit there already has its tree (pushedBatch). It returns the
 // PRs in the batch, main's commit under it, the batch's commit, and why
-// it could not be built.
+// it could not be built. The commit is "" when there is no batch to test:
+// fewer than two PRs merge, and the one left is not on a pushed batch.
 func buildBatch(ctx context.Context, ready []pr) (in []pr, base, head, why string) {
 	specs := make([]string, 0, 4+len(ready))
 	specs = append(specs, "fetch", "-q", "origin", "+refs/heads/"+branchMain+":"+batchRef+branchMain)
@@ -248,7 +258,7 @@ func buildBatch(ctx context.Context, ready []pr) (in []pr, base, head, why strin
 		}
 		in = append(in, *p)
 	}
-	if len(in) < 2 {
+	if len(in) == 0 {
 		return in, base, "", ""
 	}
 	if head, err = command(ctx, "git", "-C", dir, "rev-parse", "HEAD"); err != nil {
@@ -256,6 +266,9 @@ func buildBatch(ctx context.Context, ready []pr) (in []pr, base, head, why strin
 	}
 	if pushed := pushedBatch(ctx, head); pushed != "" {
 		return in, base, pushed, ""
+	}
+	if len(in) < 2 { // one PR is a batch only on a run already pushed
+		return in, base, "", ""
 	}
 	if _, err := command(ctx, "git", "-C", dir, "push", "-q", "-f", "origin", "HEAD:refs/heads/"+batchBranch); err != nil {
 		return nil, "", "", "not pushed: " + oneLine(err.Error())

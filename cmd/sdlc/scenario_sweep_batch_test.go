@@ -42,10 +42,13 @@ func batchWorld(t *testing.T, batchCI string) (*world, []string) {
 	g := strings.Replace(fakes["gh"], `"api graphql") f=threads;`, `"api graphql") f=threads; case "$*" in *" n=11 "*) [ -e "$WORLD/gh/threads-11" ] && f=threads-11;; esac;`, 1)
 	// gh/moves-main-N moves origin's main as GitHub merges #N: someone else pushed
 	// gh/installs-N is installed_plugins.json once #N merges: a newer sdlc is installed
+	// a merge commit's parent is read from origin
+	g = strings.Replace(g, `"api graphql") `, `"api repos/{owner}/{repo}/commits/"*) git -C "$WORLD/origin.git" rev-parse "${2##*/}^1"; exit 0;;
+"api graphql") `, 1)
 	// gh/installs-checks is installed_plugins.json once the batch's checks are read: a newer sdlc is installed while it waits
 	g = strings.Replace(g, `"pr checks") `, `"pr checks") [ -e "$WORLD/gh/installs-checks" ] && cp "$WORLD/gh/installs-checks" "$WORLD/.claude/plugins/installed_plugins.json"; `, 1)
 	// gh/merges-N merges #N's branch into origin's main, as GitHub does
-	g = strings.Replace(g, `"pr merge") `, `"pr merge") [ -e "$WORLD/gh/merges-$3" ] && { o="$WORLD/origin.git"; c=$(git -C "$o" commit-tree -p main -p "feat$3" -m "#$3" "$(git -C "$o" merge-tree --write-tree main "feat$3")") && git -C "$o" update-ref refs/heads/main "$c"; }; [ -e "$WORLD/gh/installs-$3" ] && cp "$WORLD/gh/installs-$3" "$WORLD/.claude/plugins/installed_plugins.json"; [ -e "$WORLD/gh/moves-main-$3" ] && { o="$WORLD/origin.git"; c=$(git -C "$o" commit-tree -p main -m moved "$(git -C "$o" rev-parse 'main^{tree}')") && git -C "$o" update-ref refs/heads/main "$c"; }; `, 1)
+	g = strings.Replace(g, `"pr merge") `, `"pr merge") [ -e "$WORLD/gh/merges-$3" ] && { o="$WORLD/origin.git"; c=$(git -C "$o" commit-tree -p main -p "feat$3" -m "#$3" "$(git -C "$o" merge-tree --write-tree main "feat$3")") && git -C "$o" update-ref refs/heads/main "$c" && jq -c --arg c "$c" '.mergeCommit={oid:$c}' "$WORLD/gh/pr-view-$3" > "$WORLD/gh/mc" && mv "$WORLD/gh/mc" "$WORLD/gh/pr-view-$3"; }; [ -e "$WORLD/gh/installs-$3" ] && cp "$WORLD/gh/installs-$3" "$WORLD/.claude/plugins/installed_plugins.json"; [ -e "$WORLD/gh/moves-main-$3" ] && { o="$WORLD/origin.git"; c=$(git -C "$o" commit-tree -p main -m moved "$(git -C "$o" rev-parse 'main^{tree}')") && git -C "$o" update-ref refs/heads/main "$c"; }; `, 1)
 	w.script("gh", strings.Replace(g, `"pr create") `, `"pr create") case "$*" in *sdlc-batch*) git -C "$WORLD/origin.git" rev-parse sdlc-batch >> "$WORLD/gh/batch-heads"; printf '{"number":9,"headRefOid":"%s","statusCheckRollup":%s}' "$(git -C "$WORLD/origin.git" rev-parse sdlc-batch)" "$(cat "$WORLD/gh/batch-ci")" > "$WORLD/gh/pr-view-9";; esac; `, 1))
 	return w, beads
 }
@@ -208,7 +211,7 @@ func TestScenarioSweepBatchHandsOn(t *testing.T) {
 // on main as it is now, whose tree is the one CI passed, and lands them on
 // that run, pushing no new head.
 func TestScenarioSweepBatchHandsOnWithoutASecondRun(t *testing.T) {
-	for name, at := range map[string]string{"while it waits": "checks", "after #5 lands": "5"} {
+	for name, at := range map[string]string{"while it waits": "checks", "after #5 lands": "5", "with one PR left": "6"} {
 		t.Run(name, func(t *testing.T) {
 			w, beads := batchWorld(t, green)
 			root := w.dir + "/.claude/plugins/cache/sdlc/sdlc/"
@@ -221,8 +224,9 @@ func TestScenarioSweepBatchHandsOnWithoutASecondRun(t *testing.T) {
 			}
 			w.write(".claude/plugins/installed_plugins.json", installed("old"))
 			w.write("gh/installs-"+at, installed("new"))
-			if at == "5" { // the new copy builds the rest on the main #5 merged into
+			if at != "checks" { // the new copy builds the rest on the main they merged into
 				w.write("gh/merges-5", "")
+				w.write("gh/merges-6", "")
 			}
 			w.env = append(w.env, "SDLC_CHECKS_WAIT=1s")
 			got, _ := w.run(w.work, "", root+"old/bin/sdlc", "sweep", "-t", "0")
