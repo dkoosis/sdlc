@@ -30,9 +30,13 @@ const batchRef = "refs/sdlc-batch/"
 // a PR that changed since, or one main moved under, is not landed, nor any
 // after it. When the batch's CI fails
 // or does not finish, it lands none, and the sweep's own pass takes each in
-// turn, which finds the failing one. A repo whose CI does not run on every
-// PR has no run to share, and fewer than two ready PRs nothing to batch.
-// It returns the PRs it landed; its error is a write's.
+// turn, which finds the failing one. The opening pass of a timed sweep does
+// not wait for its CI: it leaves the batch open and its PRs to the build's
+// later passes, as it does a PR whose fix it pushed, and builds meanwhile;
+// those passes find the same batch pushed and wait for its CI (sdlc-neyr).
+// A repo whose CI does not run on every PR has no run to share, and fewer
+// than two ready PRs nothing to batch. It returns the PRs it landed or left
+// to its CI; its error is a write's.
 func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[int]bool, bench map[string]bool) (map[int]bool, error) {
 	landed := map[int]bool{}
 	// a sweep that handed over to a newer sdlc mid-batch left its batch
@@ -70,9 +74,18 @@ func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[in
 	if err != nil {
 		return landed, write(out, head0+"not opened as a PR: "+err.Error()+"; landing them one at a time\n")
 	}
-	defer func() { _, _ = command(context.WithoutCancel(ctx), "gh", "pr", "close", bn, "--delete-branch") }()
+	keep := false // left open for a later pass
+	defer func() {
+		if !keep {
+			_, _ = command(context.WithoutCancel(ctx), "gh", "pr", "close", bn, "--delete-branch")
+		}
+	}()
 	limit := s.ciLimit()
-	if err := write(out, head0+"testing them together on main in #"+bn+", waiting for its CI, limit "+limitText(limit)+"\n"); err != nil {
+	waiting := ", waiting for its CI, limit " + limitText(limit)
+	if s.oneFix {
+		waiting = ""
+	}
+	if err := write(out, head0+"testing them together on main in #"+bn+waiting+"\n"); err != nil {
 		return landed, err
 	}
 	// a batch PR a stopped sweep left open shows its old head's checks
@@ -91,13 +104,21 @@ func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[in
 			break
 		}
 	}
-	watchChecks(wctx, bn)
+	if !s.oneFix {
+		watchChecks(wctx, bn)
+	}
 	cancel()
 	if err := ctx.Err(); err != nil {
 		return landed, err
 	}
 	var b pr
 	switch err := ghJSON(ctx, &b, "pr", "view", bn, "--json", "headRefOid,statusCheckRollup"); {
+	case err == nil && s.oneFix && b.Head == head && b.ci() == ciRunning:
+		keep = true
+		for i := range in {
+			s.shipped[in[i].Number], s.fixed[in[i].Number], landed[in[i].Number] = true, true, true
+		}
+		return landed, write(out, head0+"waiting: the sweep builds and comes back to them once its CI has run\n")
 	case err != nil:
 		why = "its CI is not read: " + err.Error()
 	case b.Head != head:
@@ -227,7 +248,7 @@ func buildBatch(ctx context.Context, ready []pr) (in []pr, base, head, why strin
 		specs = append(specs, "+refs/heads/"+ready[i].Branch+":"+batchRef+strconv.Itoa(ready[i].Number))
 	}
 	defer func() {
-		for _, r := range append([]string{branchMain}, prNums(ready)...) {
+		for _, r := range append([]string{branchMain, batchBranch}, prNums(ready)...) {
 			_, _ = command(context.WithoutCancel(ctx), "git", "update-ref", "-d", batchRef+r)
 		}
 	}()

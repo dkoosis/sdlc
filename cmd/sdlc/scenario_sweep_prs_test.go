@@ -495,6 +495,38 @@ func TestScenarioSweepUpdatesBehind(t *testing.T) {
 	}
 }
 
+// ciEndsOnBuild is gh, the fake, with CI on every PR that runs until a
+// bead's builder has started, which touches $WORLD/built.
+func ciEndsOnBuild(gh string) string {
+	return strings.Replace(gh, `"pr comment")`, `"pr checks") if [ -e "$WORLD/built" ]; then echo '[{"name":"check","bucket":"pass"}]'; else echo '[{"name":"check","bucket":"pending"}]'; fi; exit 0;;
+"pr comment")`, 1)
+}
+
+// A timed sweep builds while a PR it brought up to main waits for its CI,
+// and comes back and merges it once that CI has run, as it does after a
+// pushed fix (sdlc-neyr). #5's CI ends only once the bead's builder has
+// started: a sweep that waits for it first builds nothing before its time
+// is up.
+func TestScenarioSweepBuildsWhileBringUpCIRuns(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	green5 := strings.Replace(pull(5, ""), `"number":5`, `"number":5,"headRefOid":"h5u","mergeable":"MERGEABLE"`, 1)
+	w.write("gh/pr-view-5", strings.Replace(green5, "h5u", "h5", 1))
+	w.write("gh/pr-view-5.updated", strings.Replace(green5, green, `[{"status":"IN_PROGRESS","conclusion":""}]`, 1))
+	w.write("gh/pr-view-5-green", green5)
+	w.write("gh/behind", "1\n")
+	w.write("gh/behind-h5u", "0\n")
+	w.script("gh", ciEndsOnBuild(fakes["gh"]))
+	w.script("claude", noPlugins+`case "$(cat)" in *"Build bead"*) cp "$WORLD/gh/pr-view-5-green" "$WORLD/gh/pr-view-5"; touch "$WORLD/built";; esac`)
+	got, _ := w.sdlc("", "sweep", "-t", "90s")
+	building, merged := strings.Index(got, ": building, limit"), strings.Index(got, "#5 feat: x: merged\n")
+	if !strings.HasPrefix(got, "#5 feat: x: bringing it up to main") || building < 0 || merged < building {
+		t.Fatalf("want #5 brought up to main, then the bead built, then #5 merged:\n%s", got)
+	}
+}
+
 // GitHub moves a PR's head a moment after gh pr update-branch returns. The
 // sweep waits for the head to move before it watches checks, so the old
 // head's green checks and its place behind main do not leave the PR waiting
