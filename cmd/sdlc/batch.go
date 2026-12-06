@@ -62,10 +62,7 @@ func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[in
 	if why != "" {
 		return landed, write(out, head0+"not tested together: "+why+"; landing them one at a time\n")
 	}
-	if head == "" {
-		if need == 1 { // a batch left by a sweep that handed over, which no run of it can land
-			_, _ = command(ctx, "gh", "pr", "close", batchBranch, "--delete-branch")
-		}
+	if head == "" { // a batch on origin that is not this one may be another sweep's: it is left alone
 		return landed, nil
 	}
 	head0 = "batch of " + prList(in) + ": "
