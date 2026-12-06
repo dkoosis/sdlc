@@ -573,3 +573,19 @@ func TestGolangciLintContract(t *testing.T) {
 		t.Errorf("fault: want an exit other than 0 and 1, its first line an error; exit %d\n%s", code, out)
 	}
 }
+
+// A re-run given its PR's own body drops the Pre-push review section up to
+// the blank line that ends it, keeps the text set off after it, and drops
+// the Closes lines only when the run names beads to close.
+func TestWithoutShipped(t *testing.T) {
+	body := "Why.\n\n## Pre-push review\n\nhaiku, $0.10: 1 findings, 0 fixed, 0 declined\nrated low\n\nNotes stay.\n\nCloses: sdlc-a\n"
+	if got, want := withoutShipped(body, nil), "Why.\n\nNotes stay.\n\nCloses: sdlc-a\n"; got != want {
+		t.Errorf("--closes none: got %q, want %q", got, want)
+	}
+	if got := withoutShipped(body, []bead{{ID: "sdlc-a"}}); strings.Contains(got, "Closes:") || strings.Contains(got, "rated low") || !strings.Contains(got, "Notes stay.") {
+		t.Errorf("with closes: got %q", got)
+	}
+	if got, want := withoutShipped("Why.\n\n## Pre-push review\n\nrated low\n", nil), "Why.\n"; got != want {
+		t.Errorf("section last: got %q, want %q", got, want)
+	}
+}
