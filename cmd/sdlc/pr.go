@@ -587,3 +587,6 @@ func (p pr) name() string {
 	}
 	return "#" + strconv.Itoa(p.Number)
 }
+
+// conflicting is a PR's Mergeable when it conflicts with main.
+const conflicting = "CONFLICTING"

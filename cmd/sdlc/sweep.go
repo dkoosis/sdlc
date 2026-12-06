@@ -202,8 +202,13 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 	// a sweep of -t 0 builds nothing, so it has no later pass to merge a PR
 	// whose CI still runs: it waits for that CI once the others are seen to
 	first.ciLater = s.T == 0
+	// the PRs it would merge anyway land on one CI run, not one each
+	landed, err := s.batch(ctx, out, nums, only, bench)
+	if err != nil {
+		return err
+	}
 	for _, n := range nums {
-		if only != nil && !only[n] {
+		if only != nil && !only[n] || landed[n] {
 			continue
 		}
 		if err := s.handOn(); err != nil {
@@ -1359,6 +1364,9 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	head += headSb1279.String()
 	// said is the PR's line and its entry in the status
 	said := func(outcome, why string) (string, item) {
+		if outcome == "left" && p.Mergeable == conflicting {
+			why += conflictFiles(ctx, p.Branch)
+		}
 		return head + why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcome, Why: why, PR: p.Number}
 	}
 	do, b, why := sweepStep(p, threads, bench)
@@ -1424,7 +1432,13 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			if err := write(out, head+"bringing it up to main and waiting for its CI\n"); err != nil {
 				return said("failed", err.Error())
 			}
-			if _, err := command(ctx, "gh", "pr", "update-branch", n); err != nil {
+			if _, err := command(ctx, "gh", "pr", "update-branch", n); isConflict(err) {
+				// GitHub had not yet marked it CONFLICTING: the builder
+				// brings it up to main, as for one it had (sdlc-viza)
+				p.Mergeable = conflicting
+				do, b, why = sweepStep(p, threads, bench)
+				continue
+			} else if err != nil {
 				return said("failed", "not brought up to main: "+err.Error())
 			}
 			// GitHub moves the head after update-branch returns: the old
@@ -1538,6 +1552,28 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return said("skipped", "skipped: "+why)
 	}
 	return said("left", "left for dk: "+why)
+}
+
+// isConflict says whether err is gh pr update-branch's refusal of a PR
+// that conflicts with main.
+func isConflict(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "conflict")
+}
+
+// conflictFiles is "; files in conflict: a, b" for the files in which
+// branch, on origin, conflicts with origin's main, so a PR left for dk
+// names them; "" when git cannot say.
+func conflictFiles(ctx context.Context, branch string) string {
+	if _, err := command(ctx, "git", "fetch", "-q", "origin", "main", branch); err != nil {
+		return ""
+	}
+	// merge-tree exits 1 on a conflict, so its output is read either way
+	out, _ := exec.CommandContext(ctx, "git", "merge-tree", "--write-tree", "--name-only", "--no-messages", "origin/main", "origin/"+branch).Output() // #nosec G204 -- git, with argv never given to a shell
+	files := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(files) < 2 { // the first is the merged tree
+		return ""
+	}
+	return "; files in conflict: " + strings.Join(files[1:], ", ")
 }
 
 // triaged labels a bead a triage run has had: when it stops again it is
@@ -1832,7 +1868,7 @@ func lines(ss []string) [][]string {
 // commit's own date says nothing of when it was pushed. A head whose age is
 // not read is not stuck.
 func stuckCI(ctx context.Context, p pr) bool {
-	if p.hasCI() || p.Behind > 0 || p.Mergeable == "CONFLICTING" || p.Head == "" || !ciOnPRs(ctx) {
+	if p.hasCI() || p.Behind > 0 || p.Mergeable == conflicting || p.Head == "" || !ciOnPRs(ctx) {
 		return false
 	}
 	raw, err := command(ctx, "gh", "api", "repos/{owner}/{repo}/commits/"+p.Head+"/statuses", "--jq", ".[-1].created_at // empty")
