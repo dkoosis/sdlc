@@ -22,8 +22,8 @@ sdlc watch "<path>"
 ```
 
 It prints only what needs dk or you: a PR held, a bead stopped, failed or
-with no PR, any line it does not know, and `sweep ended:` and `sweep
-exited:`. A bead building, a PR shipped and a PR merged stay in the output
+with no PR, any line it does not know, why the sweep stopped (as
+`time's up`) and `sweep exited:`. A bead building, a PR shipped and a PR merged stay in the output
 file, with the builder's narration (the lines indented two spaces) and the
 `waiting` lines: the board above the prompt shows them in a session with
 the mod, and `sdlc status` anywhere. Every 30 minutes it prints one status
@@ -53,7 +53,7 @@ duration and time limit.
 and `<pr>` is `https://github.com/<owner>/<repo>/pull/<n>`, both in the repo
 the sweep runs in, which may not be the session's.
 
-- `sweep ended: …`, then a line for each PR and bead it did: the closing
-  report, the one place the transcript names what landed. Relay each line,
-  what landed as `✓ **merged** [#1278](<pr>) <title>` and the rest in the
-  forms above: these are the questions left for him.
+When `sweep exited:` comes, read the output file once and tell dk what
+landed, one line, as `✓ **merged** [#1278](<pr>), [#1279](<pr>)`, then
+each line still held or failed in the forms above: these are the
+questions left for him.
