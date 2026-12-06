@@ -271,9 +271,9 @@ func withoutShipped(text string, closes []bead) string {
 		after = strings.TrimLeft(after, "\n")
 		rest := "" // what follows the section
 		if i := strings.Index(after, "\n\n"); i >= 0 {
-			rest = after[i:]
+			rest = after[i+1:]
 		}
-		text = before + rest
+		text = strings.TrimRight(strings.TrimPrefix(before, "\n"), "\n") + "\n" + rest
 	}
 	if len(closes) == 0 { // --closes none: the writer's Closes lines stand
 		return text
