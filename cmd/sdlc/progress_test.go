@@ -4,8 +4,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 )
 
 // A sweep handed on to a newer sdlc is the same process, and keeps what
@@ -52,6 +55,70 @@ func TestSweepStatusPerRepo(t *testing.T) {
 	var p progress
 	if readJSON(sweepStatus("/c/.git"), &p) == nil {
 		t.Error("a repo that never swept read another's")
+	}
+}
+
+// The board is the sweep's lines for a person, most urgent first: what
+// is held or failed, what runs, what waits, the last three done. A PR's
+// later outcome replaces its earlier one, a bead that shipped is its PR,
+// and what runs shows once (sdlc-6ajz).
+func TestSweepBoard(t *testing.T) {
+	now := time.Date(2026, 12, 6, 11, 58, 0, 0, time.UTC)
+	since := func(m int) string { return now.Add(-time.Duration(m) * time.Minute).Format(time.RFC3339) }
+	p := progress{
+		Doing:    &item{Kind: "pr", ID: "900", Title: "fix: a fix that only names a call's arguments blames no PR for them", Since: since(3)},
+		Builders: []item{{Kind: kindBead, ID: "mn-tpf1.6", Title: "the signal file lists RTM tasks due today or overdue, by client", Since: since(65)}},
+		Done: []item{
+			{Kind: "pr", ID: "800", Title: "fix: an old one", Outcome: "merged"},
+			{Kind: "pr", ID: "801", Title: "fix: another", Outcome: "merged"},
+			{Kind: kindBead, ID: "mn-tpf1.5", Title: "mnemd page-lines shows a face page's RTM count again", Outcome: "shipped", PR: 1278},
+			{Kind: "pr", ID: "1278", Title: "fix: mnemd page-lines shows a face page's RTM count again", Outcome: "waiting", Why: "waiting: CI is running: gh pr checks 1278", PR: 1278},
+			{Kind: "pr", ID: "900", Title: "fix: a fix that only names a call's arguments blames no PR for them", Outcome: "waiting", Why: "waiting: CI is running", PR: 900},
+			{Kind: "pr", ID: "1280", Title: "feat: page-lines counts RTM tasks per client", Outcome: "left", Why: "left for dk: it waits for dk: the bead asks for a count the RTM list does not hold", PR: 1280},
+			{Kind: "pr", ID: "1278", Title: "fix: mnemd page-lines shows a face page's RTM count again", Outcome: "merged", Why: "merged", PR: 1278},
+			{Kind: "pr", ID: "1279", Title: "fix: mnemd recall reads the vault once a call", Outcome: "waiting", Why: "waiting: CI is running: gh pr checks 1279", PR: 1279},
+			{Kind: kindBead, ID: "mn-tpf1.7", Title: "the signal file names each client's overdue RTM tasks", Outcome: "failed", Why: "no PR opened, see /Users/dkoosis/.local/state/sdlc/sweep/mn-tpf1.7.log (43s, $0.24)"},
+		},
+	}
+	want := []string{
+		"✗ mn-tpf1.7 the signal file names each client's overdue RTM tasks: no PR opened, see /Users/dkoosis/.local/state/sdlc/sweep/mn-tpf1.7.log (43s, $0.24)",
+		"▲ #1280 feat: page-lines counts RTM tasks per client: left for dk: it waits for dk: the bead asks for a count the RTM list does not hold",
+		"▣ mn-tpf1.6 the signal file lists RTM tasks due today or overdue, by client · 1h 5m",
+		"▣ #900 fix: a fix that only names a call's arguments blames no PR for them · 3m",
+		"☐ #1279 fix: mnemd recall reads the vault once a call: waiting: CI is running: gh pr checks 1279",
+		"✓ #1278 fix: mnemd page-lines shows a face page's RTM count again · merged",
+		"✓ #801 fix: another · merged",
+		"✓ #800 fix: an old one · merged",
+	}
+	if got := boardRows(p, now); !slices.Equal(got, want) {
+		t.Errorf("board rows:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	p.Done = append(p.Done, item{Kind: "pr", ID: "802", Title: "fix: a third", Outcome: "merged"})
+	if got := boardRows(p, now); slices.Contains(got, "✓ #800 fix: an old one · merged") {
+		t.Errorf("the board shows a fourth done item: %q", got)
+	}
+
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	x, _ := filepath.EvalSymlinks(t.TempDir())
+	must(t, exec.Command("git", "init", "-q", x).Run())
+	t.Chdir(x)
+	var out strings.Builder
+	must(t, Status{Sweep: true}.run(t.Context(), &out))
+	if out.String() != "sweep: none running\n" {
+		t.Errorf("with no sweep: %q", out.String())
+	}
+	running := newProgress(t.Context())
+	out.Reset()
+	must(t, Status{Sweep: true}.run(t.Context(), &out))
+	// ps says the test has run 0s in its first second, and the header then leaves its time out.
+	if head := "▌ sweep · " + filepath.Base(x); !strings.HasPrefix(out.String(), head) {
+		t.Errorf("a running sweep's board starts %q, want %q", out.String(), head)
+	}
+	running.end("time's up")
+	out.Reset()
+	must(t, Status{Sweep: true}.run(t.Context(), &out))
+	if out.String() != "sweep: none running\n" {
+		t.Errorf("after the sweep ended: %q", out.String())
 	}
 }
 

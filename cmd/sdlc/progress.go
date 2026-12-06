@@ -41,6 +41,9 @@ type progress struct {
 // kindBead is an item's kind for a bead.
 const kindBead = "bead"
 
+// outcomeLeft is the outcome of an item the sweep left, for dk or for later.
+const outcomeLeft = "left"
+
 // item is a PR or bead the sweep is on, with when it started, or is done
 // with, with its outcome: merged, shipped, checked, waiting, left or failed.
 type item struct {
