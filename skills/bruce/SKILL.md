@@ -64,7 +64,8 @@ happening" runs Status alone.
    Then start `sdlc sweep <epic>` in the background and watch it with a
    Monitor, as `${CLAUDE_PLUGIN_ROOT}/skills/sweep/SKILL.md` runs it. In a
    session, relay each milestone and each status line the watch prints to
-   dk, one line each, as it comes, and nothing between: the watch drops the
+   dk in the sweep skill's form, one line each, as it comes, and nothing
+   between: the watch drops the
    builder's narration and the waiting lines so you do not wake for them;
    headless (`claude -p` from `sdlc health`), no one
    reads the relay, so relay nothing. Act on the sweep only when it exits, from its lines and `sdlc status <epic>`. Every bead landed:
