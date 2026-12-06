@@ -21,7 +21,7 @@ import (
 // checks it and replaces the PR's, first dropping the Pre-push review
 // section and Closes lines it wrote, so the PR's own body may be given back
 // (sdlc-ofbz); given none, it replaces the body's
-// Pre-push review section. It pushes nothing while make check fails
+// Pre-push review section and, when --closes names beads, its Closes lines. It pushes nothing while make check fails
 // or a test a ticked clause names fails (clauseTests), or passes on
 // origin/main though the branch adds or changes it (redFirst), or a line it
 // adds holds a phrase the project's terms avoid (vocabulary), or a pre-push review
@@ -174,6 +174,9 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		body = withCloses(strings.TrimSpace(string(text))+"\n\n## Pre-push review\n\n"+section, closes)
 	} else {
 		body = withSection(open[0].Body, section)
+		if body != "" && len(closes) > 0 { // the beads named stand for the Closes lines ship wrote (sdlc-os4o)
+			body = withCloses(closesLine.ReplaceAllString(body, ""), closes)
+		}
 	}
 	if len(open) > 0 { // #689 on mnemd merged while its ship ran
 		if p, _ := finished(ctx, branch, open[0].Number); p.State == prMerged { // a gh error here stops nothing: the push goes
