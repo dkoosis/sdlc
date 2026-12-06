@@ -530,26 +530,34 @@ func TestScenarioSweepTwoBuildersLeaveChanges(t *testing.T) {
 
 // A builder that leaves changes while the loop picks the next bead stops
 // that bead from starting: the loop checks again before it claims (#863).
-// bd ready, the pick's read, waits for Slow to end dirty before it answers.
+// bd ready, the pick's read once Slow is claimed, waits for Slow's builder
+// to start, end dirty and leave sdlc status before it answers. Later, at a
+// lower priority, is picked after Slow: bd ready breaks a tie either way,
+// and a wait that hung on Slow's start alone, or a sleep for its end, let a
+// loaded runner start Later first (sdlc-f04z).
 func TestScenarioSweepBuilderEndsDuringPick(t *testing.T) {
 	w := newWorld(t)
 	ids := w.epics([]string{"Slow", "Later"}, 1, 1)
+	slow, later := ids[0], ids[1]
+	epic, _, _ := strings.Cut(later, ".")
+	w.bd("update", later, epic, "--priority", "3")
 	realBd, err := exec.LookPath("bd")
 	must(t, err)
-	w.script("bd", `if [ "$1" = ready ] && [ -e "$WORLD/started" ] && [ ! -e "$WORLD/go" ]; then touch "$WORLD/go"
-  i=0; while [ ! -e "$WORLD/done" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; sleep 1; fi
+	w.script("bd", `if [ "$1" = ready ] && [ ! -e "$WORLD/go" ] && `+realBd+` show `+slow+` --json | grep -q '"status": "in_progress"'; then touch "$WORLD/go"
+  i=0; while [ ! -e "$WORLD/done" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+  i=0; while "`+sdlcBin+`" status 2>&1 | grep -q "building `+slow+`" && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; fi
 exec `+realBd+` "$@"`)
 	w.script("claude", noPlugins+`p=$(cat)
-case "$p" in *Slow*) touch "$WORLD/started"
+case "$p" in *Slow*)
   i=0; while [ ! -e "$WORLD/go" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
   echo x >> main.go; touch "$WORLD/done";;
 esac
 `)
 	got, _ := w.sdlc("", "sweep", "--builders", "2")
-	if !strings.Contains(got, ids[0]+" Slow: stopped, the builder left uncommitted changes") {
+	if !strings.Contains(got, slow+" Slow: stopped, the builder left uncommitted changes") {
 		t.Fatalf("Slow did not stop on its changes:\n%s", got)
 	}
-	if strings.Contains(got, ids[1]+" Later: building") {
+	if strings.Contains(got, later+" Later: building") {
 		t.Errorf("Later started after Slow left changes:\n%s", got)
 	}
 }

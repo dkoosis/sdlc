@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -92,7 +93,8 @@ func TestStray(t *testing.T) {
 	for onPath, want := range map[string]string{
 		"/usr/local/bin/sdlc": "a stray sdlc at /usr/local/bin/sdlc runs in place of the plugin's and goes stale: delete it",
 		home + "/.claude/plugins/cache/sdlc/sdlc/ed9671c/bin/sdlc": "",
-		"": "",
+		home + "/.local/bin/sdlc":                                  "", // the launcher
+		"":                                                         "",
 	} {
 		if got := stray(exe, onPath, home); got != want {
 			t.Errorf("%q: got %q, want %q", onPath, got, want)
@@ -100,6 +102,57 @@ func TestStray(t *testing.T) {
 	}
 	if got := stray(home+"/Projects/dk/sdlc/.bin/sdlc", "/usr/local/bin/sdlc", home); got != "" {
 		t.Errorf("a checkout: got %q", got)
+	}
+}
+
+// A session whose plugin copy Claude Code deleted still runs sdlc: the
+// hook's launcher runs the copy installed_plugins.json names now, whichever
+// folder changed last, and with none there says how to install it
+// (sdlc-xduf).
+func TestLauncher(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "J Doe")
+	plugins := filepath.Join(home, ".claude", "plugins")
+	cache := filepath.Join(plugins, "cache", "sdlc", "sdlc")
+	copyAt := func(name string) {
+		bin := filepath.Join(cache, name, "bin", "sdlc")
+		if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\necho "+name+" \"$@\"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := launcher("/Users/dk/Projects/dk/sdlc/.bin/sdlc", home); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(launcherPath(home)); err == nil {
+		t.Fatal("a checkout wrote a launcher")
+	}
+	copyAt("gone")
+	if err := launcher(filepath.Join(cache, "gone", ".bin", "sdlc"), home); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(cache, "gone")); err != nil { // an update deletes the session's copy
+		t.Fatal(err)
+	}
+	copyAt("new")
+	copyAt("old") // changed last, as a first build of .bin/ does, but no longer installed
+	json := "{\n  \"version\": 2,\n  \"plugins\": {\n    \"other@x\": [{\"installPath\": \"/elsewhere/a\"}],\n    \"sdlc@sdlc\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"" + filepath.Join(cache, "new") + "\"\n      }\n    ]\n  }\n}\n"
+	if err := os.WriteFile(filepath.Join(plugins, "installed_plugins.json"), []byte(json), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sdlc := exec.Command(launcherPath(home), "wrap")
+	if out, err := sdlc.CombinedOutput(); err != nil || string(out) != "new wrap\n" {
+		t.Errorf("with a newer copy installed: %q, %v; want the new copy's", out, err)
+	}
+	if err := os.RemoveAll(filepath.Join(cache, "new")); err != nil {
+		t.Fatal(err)
+	}
+	sdlc = exec.Command(launcherPath(home), "wrap")
+	out, err := sdlc.CombinedOutput()
+	want := "sdlc is not installed on this Mac: run claude plugin install sdlc@sdlc, then restart Claude Code\n"
+	if code := sdlc.ProcessState.ExitCode(); string(out) != want || code != 127 {
+		t.Errorf("with no copy: %q, exit %d, %v; want %q, exit 127", out, code, err, want)
 	}
 }
 

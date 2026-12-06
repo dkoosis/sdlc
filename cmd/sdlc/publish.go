@@ -315,13 +315,77 @@ func selfHandOff(args []string) {
 
 // stray says that the sdlc on PATH, onPath, is a copy apart from the
 // plugin, which shadows the plugin's and goes stale, or is "". exe runs
-// from the plugin cache under home; a run from a checkout is never shadowed.
+// from the plugin cache under home; a run from a checkout is never shadowed,
+// and the launcher runs the plugin's copy.
 func stray(exe, onPath, home string) string {
 	cache := filepath.Join(home, ".claude", "plugins", "cache") + string(filepath.Separator)
-	if !strings.HasPrefix(exe, cache) || onPath == "" || strings.HasPrefix(onPath, cache) {
+	if !strings.HasPrefix(exe, cache) || onPath == "" || strings.HasPrefix(onPath, cache) || onPath == launcherPath(home) {
 		return ""
 	}
 	return "a stray sdlc at " + onPath + " runs in place of the plugin's and goes stale: delete it"
+}
+
+// launcherScript runs the copy of the plugin installed now: the first
+// installPath under cache in installed (installed_plugins.json) whose
+// bin/sdlc is there, the file newer and handOff read. Its words name the
+// plugin, as plugin@market, for the install command when there is none.
+const launcherScript = `#!/bin/sh
+# sdlc's launcher, which the sdlc plugin's session hook writes. Claude Code
+# deletes a plugin's old copy while sessions still have its bin/ on PATH, so
+# this runs the copy installed now, whichever session calls it.
+cache=%q
+set -f
+IFS='
+'
+for d in $(grep -o '"installPath": *"[^"]*"' %q 2>/dev/null | sed 's/.*"\([^"]*\)"$/\1/'); do
+	case "$d" in "$cache"/*) [ -x "$d/bin/sdlc" ] && exec "$d/bin/sdlc" "$@" ;; esac
+done
+echo "sdlc is not installed on this Mac: run claude plugin install %s, then restart Claude Code" >&2
+exit 127
+`
+
+// launcherPath is where launcher writes: ~/.local/bin, which dk's PATH
+// names before the plugin's bin/.
+func launcherPath(home string) string {
+	return filepath.Join(home, ".local", "bin", "sdlc")
+}
+
+// launcher writes the launcher (launcherScript) for the plugin copy exe
+// runs from, under home's plugin cache, unless it is there already; an exe
+// run from a checkout writes none. A session whose copy Claude Code deleted
+// still finds sdlc through it (sdlc-xduf).
+func launcher(exe, home string) error {
+	cache := filepath.Join(home, ".claude", "plugins", "cache") + string(filepath.Separator)
+	rel, ok := strings.CutPrefix(exe, cache)
+	parts := strings.Split(rel, string(filepath.Separator))
+	if !ok || len(parts) < 3 {
+		return nil
+	}
+	installed := filepath.Join(home, ".claude", "plugins", "installed_plugins.json")
+	script := fmt.Sprintf(launcherScript, filepath.Join(cache, parts[0], parts[1]), installed, parts[1]+"@"+parts[0])
+	path := launcherPath(home)
+	if old, err := os.ReadFile(path); err == nil && string(old) == script {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".sdlc-*") // one each, as parallel sessions' hooks write at once
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.WriteString(script); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), 0o755); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // keepPluginFolder stamps the .orphaned_at marker in root, the plugin
