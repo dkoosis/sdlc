@@ -1937,22 +1937,45 @@ var reopenPause = 2 * time.Second
 // checkRun is one check as gh pr checks --json gives it.
 type checkRun struct{ Name, Bucket string }
 
+// checksPoll is how often watchChecks asks GitHub for a PR's checks.
+var checksPoll = 10 * time.Second
+
+// checksReadTries is how many failed reads in a row end watchChecks' wait:
+// about a minute of them at checksPoll.
+const checksReadTries = 6
+
 // watchChecks waits for PR n's CI to finish, asking GitHub every 10s, as gh
 // pr checks --watch does. sdlc's own statuses (sdlc/review, sdlc/gate) are not
 // CI, and the watch waits on CI alone. Right after a push GitHub may show no
 // check yet, so it asks again each second until a check shows or checksWait
 // passes. Once checks show, it waits as
-// long as CI runs or ctx lasts. It says none when each read it made worked
-// and no check showed in checksWait: no CI started.
+// long as CI runs or ctx lasts. A gh call that fails, as on a 502 or a TLS
+// timeout, is tried again at the next poll; only checksReadTries failed in a
+// row end the wait, since a batch that quit on one would land its PRs one at
+// a time just as its run passed (sdlc-vd36). It says none when each read it
+// made worked and no check showed in checksWait: no CI started.
 func watchChecks(ctx context.Context, n string) (none bool) {
 	stop := time.Now().Add(checksWait)
+	failed := 0
 	for {
 		var checks []checkRun
-		err := ghJSON(ctx, &checks, "pr", "checks", n, "--json", "name,bucket")
+		raw, err := command(ctx, "gh", "pr", "checks", n, "--json", "name,bucket")
+		switch {
 		//nolint:gocritic // gh reports no checks only as text; it has no typed error
-		if err != nil && !strings.Contains(err.Error(), "no checks reported") {
+		case err != nil && !strings.Contains(err.Error(), "no checks reported"):
+			if failed++; failed >= checksReadTries || ctx.Err() != nil {
+				return false // the read after says what CI said
+			}
+			select {
+			case <-ctx.Done():
+				return false
+			case <-time.After(checksPoll):
+			}
+			continue
+		case err == nil && decode(raw, &checks) != nil:
 			return false // the read after says what CI said
 		}
+		failed = 0
 		checks = slices.DeleteFunc(checks, func(c checkRun) bool { return strings.HasPrefix(c.Name, "sdlc/") })
 		// a bot posts its skip seconds after a head moves, before CI shows,
 		// so a skip alone ends the wait only once checksWait has passed
@@ -1966,7 +1989,7 @@ func watchChecks(ctx context.Context, n string) (none bool) {
 		case len(checks) > 0 && !slices.ContainsFunc(checks, func(c checkRun) bool { return c.Bucket == "pending" }):
 			return false
 		}
-		wait := 10 * time.Second
+		wait := checksPoll
 		if len(checks) == 0 {
 			wait = time.Second
 		}
