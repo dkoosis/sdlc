@@ -71,7 +71,7 @@ func unread() bool {
 
 // hookWait is how long the hook waits for the report: Claude Code kills a
 // SessionStart hook at 30s, and a killed hook shows nothing.
-const hookWait = 25 * time.Second
+var hookWait = envWait(25 * time.Second)
 
 // hook writes the report as SessionStart hook JSON once report returns it,
 // or, past wait, one line saying the banner timed out.
