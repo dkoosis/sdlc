@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -291,7 +292,8 @@ func TestWipHookKeepsOldPluginFolder(t *testing.T) {
 	must(t, err)
 	cmd := exec.Command(old+"/.bin/sdlc", "--hook", "wip")
 	cmd.Stdin = bytes.NewReader(b)
-	cmd.Env = append(os.Environ(), "HOME="+home, "CLAUDE_PLUGIN_ROOT="+old, "SDLC_HEADLESS=")
+	// no CLAUDE_PLUGIN_ROOT: the hook finds its folder from its own path
+	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "CLAUDE_PLUGIN_ROOT=") }), "HOME="+home, "SDLC_HEADLESS=")
 	if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
 		t.Fatalf("sdlc --hook wip from the old copy: %v, %q", err, out)
 	}

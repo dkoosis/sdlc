@@ -325,7 +325,7 @@ func stray(exe, onPath, home string) string {
 }
 
 // keepPluginFolder stamps the .orphaned_at marker in root, the plugin
-// folder a session's hook runs from, with now, so Claude Code keeps that
+// folder a session's hook runs from (bin/sdlc runs root's .bin/sdlc), with now, so Claude Code keeps that
 // folder while the session runs. Claude Code runs a plugin's hook only while
 // the folder the session loaded is there; an update marks the old folder
 // .orphaned_at, and Claude Code deletes it once the marker's mtime is 14 days
@@ -340,7 +340,7 @@ func keepPluginFolder(root, home string, now time.Time) {
 		return
 	}
 	marker := filepath.Join(root, ".orphaned_at")
-	if fi, err := os.Stat(marker); err != nil || !fi.Mode().IsRegular() || now.Sub(fi.ModTime()) < time.Hour { //nolint:gosec // marker is in sdlc's own plugin folder, checked under the cache above
+	if fi, err := os.Stat(marker); err != nil || !fi.Mode().IsRegular() || now.Sub(fi.ModTime()) < time.Hour {
 		return
 	}
 	_ = os.WriteFile(marker, []byte(strconv.FormatInt(now.UnixMilli(), 10)), 0o644) //nolint:gosec // Claude Code's own marker, in sdlc's own plugin folder
