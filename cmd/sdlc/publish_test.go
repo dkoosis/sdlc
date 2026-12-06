@@ -209,3 +209,38 @@ func TestInstalledPluginsScope(t *testing.T) {
 		}
 	}
 }
+
+// TestKeepPluginFolderThroughSymlinkedClaude stamps the old folder's marker
+// when ~/.claude is a symlink: root comes resolved, the cache path must too.
+func TestKeepPluginFolderThroughSymlinkedClaude(t *testing.T) {
+	target := t.TempDir()
+	home := t.TempDir()
+	if err := os.Symlink(target, filepath.Join(home, ".claude")); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(target, "plugins", "cache", "sdlc", "sdlc", "old")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(root, ".orphaned_at")
+	if err := os.WriteFile(marker, []byte("0"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-13 * 24 * time.Hour)
+	if err := os.Chtimes(marker, old, old); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	keepPluginFolder(root, home, now)
+	fi, err := os.Stat(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if age := now.Sub(fi.ModTime()); age > time.Minute {
+		t.Errorf("the marker is %v old after the stamp; want fresh", age.Round(time.Hour))
+	}
+}
