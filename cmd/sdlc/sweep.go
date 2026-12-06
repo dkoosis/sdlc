@@ -77,6 +77,7 @@ type Sweep struct {
 	// was up, so none is waited for twice
 	lateWaits map[string]bool
 	shipped   map[int]bool // the PRs this sweep's builders shipped
+	fixed     map[int]bool // the PRs the opening pass fixed without waiting for their CI (oneFix)
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
@@ -101,7 +102,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	s.status = newProgress(ctx)
 	s.status.ledger = s.Spent
 	s.end, s.full = time.Now().Add(s.T), min(s.Minutes, max(s.T, s.Least).Minutes())
-	s.lateWaits, s.shipped = map[string]bool{}, map[int]bool{}
+	s.lateWaits, s.shipped, s.fixed = map[string]bool{}, map[int]bool{}, map[int]bool{}
 	rounds := s.status.Rounds
 	var only map[int]bool // every PR, for a sweep with no id
 	if s.ID != "" {
@@ -672,6 +673,14 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		starting.Unlock()
 	}
 	if halt != nil {
+		// a PR the opening pass fixed has its CI read before the sweep
+		// stops, as main went red or the cap ran out; not once a builder
+		// left changes, when no builder runs
+		if len(s.fixed) > 0 && !left && !leftEnded.Load() {
+			if err := s.sweepPRs(ctx, out, s.fixed, rounds); err != nil {
+				return err
+			}
+		}
 		return halt()
 	}
 	if s.T > 0 {
@@ -1352,7 +1361,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			}
 			s.status.set(func() { rounds[p.Number]++ })
 			if f.oneFix { // its CI runs while the beads build
-				s.shipped[p.Number] = true
+				s.shipped[p.Number], s.fixed[p.Number] = true, true
 				return said("waiting", "waiting: its fix is pushed; the sweep builds and comes back to it once its CI has run")
 			}
 		}
