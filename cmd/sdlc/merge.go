@@ -221,6 +221,9 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 				reason = "its CI runs again: sdlc merge " + n + " once it finishes"
 			}
 		}
+		if p.State != prMerged && p.State != prClosed && w == onRunning && stuckCI(ctx, p) {
+			reason = noCIRun(p)
+		}
 		if p.State != prMerged {
 			if reason == "" && uerr != nil {
 				reason = uerr.Error()
@@ -338,6 +341,18 @@ func writeGate(ctx context.Context, p pr, threads []thread) {
 		}
 	}
 	_, _ = command(gh, "gh", "api", "repos/{owner}/{repo}/statuses/"+p.Head, "-f", "state="+state, "-f", "context="+gateStatus, "-f", "description="+text)
+}
+
+// noCIRun is merge's reason for a PR whose head shows no CI run though
+// it should have one by now (stuckCI), in place of "CI is running": the
+// reopen that starts one, or dk when sdlc reopened it once and none started
+// (sdlc-s81z).
+func noCIRun(p pr) string {
+	n := strconv.Itoa(p.Number)
+	if slices.Contains(restartedHeads(), p.Head) {
+		return "no CI started on its head, though sdlc closed and reopened it: dk must see why: gh pr checks " + n
+	}
+	return "no CI run started on its head, though sdlc first read it over " + checksWait.String() + " ago: gh pr close " + n + " && gh pr reopen " + n + " starts one"
 }
 
 // gateStatus is the commit status that fails on a PR's head while its
