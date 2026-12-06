@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// Watch relays a running sweep's milestones from the file its output goes
-// to, and a status line each interval, for a Monitor to wake Claude on. It
+// Watch relays the lines of a running sweep that need dk or the session,
+// from the file its output goes to, and a status line each interval, for a Monitor to wake Claude on. It
 // keeps its place in <path>.watch, so when the Monitor expires while the
 // sweep runs, Claude re-arms it with the same command: it picks up at the
 // first line it has not relayed, and its status lines keep their clock
@@ -21,12 +21,17 @@ type Watch struct {
 	Every time.Duration `default:"30m" hidden:"" help:"How often to print a status line."`
 }
 
-var _ = addCommand(85, "watch", "Relay a sweep's milestones from the file its output goes to, and a status line every 30 minutes, until the sweep exits. Run it again after a Monitor expires: it picks up where it stopped.", func() cmd { return &Watch{} })
+var _ = addCommand(85, "watch", "Relay the lines of a running sweep that need dk, from the file its output goes to, and a status line every 30 minutes, until the sweep exits. Run it again after a Monitor expires: it picks up where it stopped.", func() cmd { return &Watch{} })
 
 var (
 	ansi      = regexp.MustCompile("\x1b\\[[0-9;]*m")
 	waiting   = regexp.MustCompile(`: waiting(: | for its CI)`)
 	sweepEnds = regexp.MustCompile(`^(sweep exited: |\[killed\])`)
+	// calm is a bead building or checked, or a PR shipped or merged: the
+	// board above the prompt and sdlc status show these, so they stay in
+	// the file. Any other line, a shape not seen before among them, is
+	// relayed, so no failure is silent.
+	calm = regexp.MustCompile(`: (building, limit \S+|checking|\S+: shipped as \S+( \([^)]*\))?)$|[:;] merged$`)
 )
 
 // watchState is the watch's place: when the sweep's watch first ran, when
@@ -59,7 +64,7 @@ func (w Watch) run(ctx context.Context, e env) error {
 		for i, l := range lines {
 			l = ansi.ReplaceAllString(strings.TrimSuffix(l, "\n"), "")
 			ended = ended || sweepEnds.MatchString(l)
-			if i < st.seen || strings.HasPrefix(l, "  ") || waiting.MatchString(l) {
+			if i < st.seen || strings.HasPrefix(l, "  ") || waiting.MatchString(l) || calm.MatchString(l) {
 				continue
 			}
 			if err := write(e.out, l+"\n"); err != nil {

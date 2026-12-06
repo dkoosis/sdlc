@@ -21,34 +21,38 @@ turn:
 sdlc watch "<path>"
 ```
 
-It prints only the milestones: a bead building, a PR shipped, merged, held
-or stopped, and `sweep ended:` and `sweep exited:`. It drops the builder's
-narration (the lines indented two spaces) and the `waiting` lines, which
-stay in the output file. Every 30 minutes it prints one status line: how
-long the sweep has run and what it builds, or, when the file has not grown
-since the last, that it has printed nothing. It names each bead whose
-builder still runs. It exits after the `sweep exited:` line, so nothing is
-left running. When the Monitor expires while the sweep still runs, start it
-again with the same command and write nothing: the watch keeps its place in
-`<path>.watch`, so it relays only lines it has not, and its status lines
-keep the sweep's clock. If you stop the sweep, stop the Monitor too.
+It prints only what needs dk or you: a PR held, a bead stopped, failed or
+with no PR, any line it does not know, and `sweep ended:` and `sweep
+exited:`. A bead building, a PR shipped and a PR merged stay in the output
+file, with the builder's narration (the lines indented two spaces) and the
+`waiting` lines: the board above the prompt shows them in a session with
+the mod, and `sdlc status` anywhere. Every 30 minutes it prints one status
+line: how long the sweep has run and what it builds, or, when the file has
+not grown since the last, that it has printed nothing. It stays at 30
+minutes because each line wakes you for a turn, and the Monitor's
+30-minute expiry wakes you then anyway. It exits after the `sweep exited:`
+line, so nothing is left running. When the Monitor expires while the sweep
+still runs, start it again with the same command and write nothing: the
+watch keeps its place in `<path>.watch`, so it relays only lines it has
+not, and its status lines keep the sweep's clock. If you stop the sweep,
+stop the Monitor too.
 
 Relay each milestone and each status line to dk, one line each, and nothing
 between. dk has already seen the raw line, so do not echo it: rewrite it as
 one markdown line, a glyph, the state in bold, the bead or PR as a link,
-then the title. Drop the `fix:` or `feat:`, the model, cost, duration and
-time limit. A held, stopped or failed line keeps the sweep's reason whole.
+then the sweep's reason whole. Drop the `fix:` or `feat:`, the model, cost,
+duration and time limit.
 
-- `▣ **building** [mn-tpf1.6](<bead>) the signal file lists RTM tasks due today or overdue, by client`
-- `→ **shipped** [mn-3ss2.1](<bead>) as [#1034](<pr>) mnemd's hooks show no nugs to a run that sets MNEMD_SHOW=off`
-- `✓ **merged** [#1278](<pr>) mnemd page-lines shows a face page's RTM count again`
-- `▲ **held** [#898](<pr>) <the sweep's reason>`; `✗ **no PR**`, `✗ **stopped**` or `✗ **failed** [mn-pddk](<bead>) <the sweep's reason>`
+- `▲ **held** [#898](<pr>) CI failed twice on TestScenarioBanner; left for dk`
+- `✗ **no PR**`, `✗ **stopped**` or `✗ **failed** [mn-pddk](<bead>) the builder ended without opening a PR, see mn-pddk.log`
 - `· sweep 30m in, building mn-tpf1.6`, the status line; when it printed
   nothing, `▲ **quiet 34m** building mn-0dzi: check the Mac is awake and the sweep is running`
+- a line of another shape: `▲` and the line as it is
 
 `<bead>` is `http://127.0.0.1:7777/?repo=<repo path, URL-encoded>&bead=<id>`
 and `<pr>` is `https://github.com/<owner>/<repo>/pull/<n>`, both in the repo
 the sweep runs in, which may not be the session's.
 
 - `sweep ended: …`, then a line for each PR and bead it did: relay them to
-  dk in the same forms. These are the questions left for him.
+  dk as `✓ **merged** [#1278](<pr>) <title>` and in the forms above. These
+  say what landed and the questions left for him.
