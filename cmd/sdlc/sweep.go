@@ -627,7 +627,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			if err := claim(ctx, b); err != nil {
 				starting.Unlock()
 				_ = slot.Close()
-				d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "left", Why: "not claimed: " + err.Error()}
+				d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: outcomeLeft, Why: "not claimed: " + err.Error()}
 				if err := write(out, b.ID+" "+b.Title+": skipped, "+d.Why+"\n"); err != nil {
 					fail(err)
 					continue
@@ -1364,7 +1364,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	head += headSb1279.String()
 	// said is the PR's line and its entry in the status
 	said := func(outcome, why string) (string, item) {
-		if outcome == "left" && p.Mergeable == conflicting {
+		if outcome == outcomeLeft && p.Mergeable == conflicting {
 			why += conflictFiles(ctx, p.Branch)
 		}
 		return head + why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcome, Why: why, PR: p.Number}
@@ -1376,7 +1376,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		case err != nil:
 			return said("failed", err.Error())
 		case blocked:
-			return said("left", "left for dk: "+line)
+			return said(outcomeLeft, "left for dk: "+line)
 		case line != "":
 			return said("waiting", line)
 		}
@@ -1467,14 +1467,14 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			left := fmt.Sprintf("left for dk after %d rounds of fixes: %s", fixRounds, why)
 			b, ok := s.prBead(ctx, p)
 			if !ok {
-				return said("left", left)
+				return said(outcomeLeft, left)
 			}
 			line, settled, err := s.triageRun(ctx, out, b, fmt.Sprintf("its PR #%d is refused after %d rounds of fixes: %s", p.Number, fixRounds, why), true)
 			if err != nil {
 				line = "not triaged: " + err.Error()
 			}
 			if err := write(out, head+"triaged: "+line+"\n"); err != nil || !settled {
-				return said("left", left)
+				return said(outcomeLeft, left)
 			}
 			s.status.set(func() { rounds[p.Number]-- }) // one more round
 		default:
@@ -1484,11 +1484,11 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			f := s
 			f.oneFix = s.oneFix && rounds[p.Number]+1 < fixRounds
 			if fail := f.fix(ctx, out, p, head+doing+"\n"); fail == errLeft.Error() {
-				return said("left", "stopped: "+fail)
+				return said(outcomeLeft, "stopped: "+fail)
 			} else if fail == errNoSlot.Error() { // not dk's call (sdlc-vcgj)
 				return said("waiting", "waiting: "+fail+", until the sweep's time was up; its next pass answers it")
 			} else if fail != "" {
-				return said("left", "left for dk: "+fail)
+				return said(outcomeLeft, "left for dk: "+fail)
 			}
 			s.status.set(func() { rounds[p.Number]++ })
 			if f.oneFix { // its CI runs while the beads build
@@ -1505,11 +1505,11 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	switch do {
 	case sweepMerge:
 		if held := heldLocally(ctx, p); held != "" {
-			return said("left", "left for dk: "+held)
+			return said(outcomeLeft, "left for dk: "+held)
 		}
 		replayed, ran, why := s.replayGate(ctx, out, head, p)
 		if why != "" {
-			return said("left", strings.Join(append(replayed, "left for dk: "+why), "; "))
+			return said(outcomeLeft, strings.Join(append(replayed, "left for dk: "+why), "; "))
 		}
 		if ran {
 			// a replay can run an hour: main, a finding or a bot may have
@@ -1549,11 +1549,11 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		}
 		return said("waiting", "waiting: "+why)
 	case ciLeft:
-		return said("left", "left for dk: no CI started on its head, though sdlc closed and reopened it: gh pr checks "+n)
+		return said(outcomeLeft, "left for dk: no CI started on its head, though sdlc closed and reopened it: gh pr checks "+n)
 	case "skip":
 		return said("skipped", "skipped: "+why)
 	}
-	return said("left", "left for dk: "+why)
+	return said(outcomeLeft, "left for dk: "+why)
 }
 
 // isConflict says whether err is gh pr update-branch's refusal of a PR

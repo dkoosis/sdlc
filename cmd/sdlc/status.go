@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -20,6 +22,7 @@ import (
 type Status struct {
 	ID      string `arg:"" optional:"" help:"The epic's id; with none, the repo: the running sweep's bead and step, the beads still to build and the open PRs."`
 	Verbose bool   `short:"v" help:"With no id, the last health run's every line, with its ids and measure names, after the plain health note."`
+	Sweep   bool   `help:"Only the repo's running sweep, from its status file: a header, then what is held or failed, what is building and for how long, what waits and the last three done; sweep: none running when none runs."`
 }
 
 // facts is what Status reads once, for every bead's state.
@@ -31,6 +34,9 @@ type facts struct {
 }
 
 func (s Status) run(ctx context.Context, out io.Writer) error {
+	if s.Sweep {
+		return write(out, strings.Join(sweepBoard(ctx), "\n")+"\n")
+	}
 	bs, err := readBeads(ctx)
 	if err != nil {
 		return err
@@ -313,6 +319,135 @@ func sweepLine(ctx context.Context) string {
 		return "sweep: running, between beads"
 	}
 	return "sweep: " + strings.Join(steps, "; ")
+}
+
+// boardDone is how many done items the board shows.
+const boardDone = 3
+
+// quietAfter is how long a sweep may print nothing before its board's
+// header warns: the interval of sdlc watch's status line, whose "printed
+// nothing" alarm fires after as long.
+const quietAfter = 30 * time.Minute
+
+// minutes is d to the minute: "32m" under an hour, else "1h04m".
+func minutes(d time.Duration) string {
+	if d < time.Hour {
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	}
+	return fmt.Sprintf("%dh%02dm", int(d.Hours()), int(d.Minutes())%60)
+}
+
+// sweepBoard is the repo's running sweep as the lines the band above
+// Claude Code's prompt paints (hooks/register.tsx), from the status file,
+// ps and lsof alone, so it is quick enough to run every few seconds: a
+// header (boardHead), then boardRows. sweep: none running when no live
+// process holds the status file.
+func sweepBoard(ctx context.Context) []string {
+	common, err := commonDir(ctx)
+	p, running := sweepRunning(common)
+	if err != nil || !running {
+		return []string{"sweep: none running"}
+	}
+	now := time.Now()
+	quiet := time.Duration(-1)
+	if t := lastOutput(ctx, p.PID, sweepStatus(common)); !t.IsZero() {
+		quiet = now.Sub(t)
+	}
+	return append([]string{boardHead(filepath.Base(p.Repo), elapsed(ctx, p.PID), quiet)}, boardRows(p, now)...)
+}
+
+// boardHead is the board's first line: the repo, how long its sweep's
+// process has run, and how long since it last wrote; a warning (▲) once
+// that is quietAfter or more. A part that could not be read (zero ran,
+// negative quiet) is left out.
+func boardHead(repo string, ran, quiet time.Duration) string {
+	head := "▌ sweep · " + repo
+	if quiet >= quietAfter {
+		head = "▲ sweep · " + repo
+	}
+	if ran > 0 {
+		head += " · " + minutes(ran)
+	}
+	if quiet >= 0 {
+		head += " · last output " + minutes(quiet) + " ago"
+	}
+	return head
+}
+
+// lastOutput is when the sweep's process pid last wrote: the later of its
+// stdout file's mtime, which lsof finds, and its status file's; zero when
+// neither is read. A stdout that is a pipe has no mtime, so the status
+// file alone counts then.
+func lastOutput(ctx context.Context, pid int, status string) time.Time {
+	var last time.Time
+	if fi, err := os.Stat(status); err == nil {
+		last = fi.ModTime()
+	}
+	out, _ := command(ctx, "lsof", "-p", strconv.Itoa(pid), "-a", "-d", "1", "-Fn")
+	for l := range strings.Lines(out) {
+		if path, ok := strings.CutPrefix(strings.TrimSpace(l), "n"); ok {
+			if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() && fi.ModTime().After(last) {
+				last = fi.ModTime()
+			}
+		}
+	}
+	return last
+}
+
+// boardRows is a line for each item of p, most urgent first: each held
+// (▲) or failed (✗) one, newest first, with its reason whole; each bead
+// building or PR on its step (▣), and for how long; each PR waiting,
+// skipped or put off (☐);
+// the last boardDone done (✓), newest first. Only an item's latest
+// outcome counts, a bead that shipped counts as its PR, and an item in
+// progress shows only as in progress.
+func boardRows(p progress, now time.Time) []string {
+	key := func(d item) string {
+		if d.PR > 0 && (d.Kind == "pr" || d.Outcome == "shipped") {
+			return "#" + strconv.Itoa(d.PR)
+		}
+		if d.Kind == "pr" {
+			return "#" + d.ID
+		}
+		return d.ID
+	}
+	var held, waits, done []string
+	inProgress := append(slices.Clone(p.Builders), prStep(p.Doing)...)
+	running := make([]string, 0, len(inProgress))
+	busy := map[string]bool{}
+	for _, d := range inProgress {
+		busy[key(d)] = true
+		row := "▣ " + key(d) + " " + d.Title
+		if since, err := time.Parse(time.RFC3339, d.Since); err == nil {
+			row += " · " + minutes(now.Sub(since))
+		}
+		running = append(running, row)
+	}
+	seen := map[string]bool{}
+	for _, d := range slices.Backward(p.Done) {
+		k := key(d)
+		if seen[k] || busy[k] {
+			continue
+		}
+		seen[k] = true
+		// one line each: a reason may hold a command's stderr
+		ref, why := oneLine(k+" "+d.Title), oneLine(d.Why)
+		switch d.Outcome {
+		case outcomeLeft:
+			held = append(held, "▲ "+ref+": "+why)
+		case "failed":
+			held = append(held, "✗ "+ref+": "+why)
+		case "merged", "checked", "triaged":
+			if len(done) < boardDone {
+				done = append(done, "✓ "+ref+" · "+d.Outcome)
+			}
+		case "shipped":
+			waits = append(waits, "☐ "+ref+": shipped, its PR waits for its step")
+		default: // waiting, skipped, CI put off: the PR is not done
+			waits = append(waits, "☐ "+ref+": "+why)
+		}
+	}
+	return slices.Concat(held, running, waits, done)
 }
 
 // prStep is d alone when it is a PR's step, else none: a builder's Doing is
