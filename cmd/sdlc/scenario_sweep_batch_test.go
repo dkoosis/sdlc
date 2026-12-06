@@ -11,7 +11,8 @@ import (
 // batchWorld is a world whose CI runs on every PR, with green PRs 5, 6 and
 // 7 behind main, each on its own branch and closing its own bead. gh pr
 // create of the batch opens #9 at the batch's pushed head, with the checks
-// in gh/batch-ci. #11's review threads are gh/threads-11, if any. These two
+// in gh/batch-ci, and adds that head to gh/batch-heads: each new head is a
+// CI run of its own. #11's review threads are gh/threads-11, if any. These two
 // cases extend the world's gh fake, which, like the rest of it, has no
 // contract test: the real gh needs GitHub, a network and a repo to open PRs in.
 func batchWorld(t *testing.T, batchCI string) (*world, []string) {
@@ -41,8 +42,11 @@ func batchWorld(t *testing.T, batchCI string) (*world, []string) {
 	g := strings.Replace(fakes["gh"], `"api graphql") f=threads;`, `"api graphql") f=threads; case "$*" in *" n=11 "*) [ -e "$WORLD/gh/threads-11" ] && f=threads-11;; esac;`, 1)
 	// gh/moves-main-N moves origin's main as GitHub merges #N: someone else pushed
 	// gh/installs-N is installed_plugins.json once #N merges: a newer sdlc is installed
-	g = strings.Replace(g, `"pr merge") `, `"pr merge") [ -e "$WORLD/gh/installs-$3" ] && cp "$WORLD/gh/installs-$3" "$WORLD/.claude/plugins/installed_plugins.json"; [ -e "$WORLD/gh/moves-main-$3" ] && { o="$WORLD/origin.git"; c=$(git -C "$o" commit-tree -p main -m moved "$(git -C "$o" rev-parse 'main^{tree}')") && git -C "$o" update-ref refs/heads/main "$c"; }; `, 1)
-	w.script("gh", strings.Replace(g, `"pr create") `, `"pr create") case "$*" in *sdlc-batch*) printf '{"number":9,"headRefOid":"%s","statusCheckRollup":%s}' "$(git -C "$WORLD/origin.git" rev-parse sdlc-batch)" "$(cat "$WORLD/gh/batch-ci")" > "$WORLD/gh/pr-view-9";; esac; `, 1))
+	// gh/installs-checks is installed_plugins.json once the batch's checks are read: a newer sdlc is installed while it waits
+	g = strings.Replace(g, `"pr checks") `, `"pr checks") [ -e "$WORLD/gh/installs-checks" ] && cp "$WORLD/gh/installs-checks" "$WORLD/.claude/plugins/installed_plugins.json"; `, 1)
+	// gh/merges-N merges #N's branch into origin's main, as GitHub does
+	g = strings.Replace(g, `"pr merge") `, `"pr merge") [ -e "$WORLD/gh/merges-$3" ] && { o="$WORLD/origin.git"; c=$(git -C "$o" commit-tree -p main -p "feat$3" -m "#$3" "$(git -C "$o" merge-tree --write-tree main "feat$3")") && git -C "$o" update-ref refs/heads/main "$c"; }; [ -e "$WORLD/gh/installs-$3" ] && cp "$WORLD/gh/installs-$3" "$WORLD/.claude/plugins/installed_plugins.json"; [ -e "$WORLD/gh/moves-main-$3" ] && { o="$WORLD/origin.git"; c=$(git -C "$o" commit-tree -p main -m moved "$(git -C "$o" rev-parse 'main^{tree}')") && git -C "$o" update-ref refs/heads/main "$c"; }; `, 1)
+	w.script("gh", strings.Replace(g, `"pr create") `, `"pr create") case "$*" in *sdlc-batch*) git -C "$WORLD/origin.git" rev-parse sdlc-batch >> "$WORLD/gh/batch-heads"; printf '{"number":9,"headRefOid":"%s","statusCheckRollup":%s}' "$(git -C "$WORLD/origin.git" rev-parse sdlc-batch)" "$(cat "$WORLD/gh/batch-ci")" > "$WORLD/gh/pr-view-9";; esac; `, 1))
 	return w, beads
 }
 
@@ -194,6 +198,50 @@ func TestScenarioSweepBatchHandsOn(t *testing.T) {
 	}
 	if c := w.calls(); strings.Contains(c, "pr merge 6") || strings.Contains(c, "pr merge 7") {
 		t.Errorf("the old copy landed more of the batch; calls:\n%s", c)
+	}
+}
+
+// A batch whose CI passed lands all its PRs on that one run when the sweep
+// hands over to a newer sdlc while it waits or between landings
+// (sdlc-vd36). In the sdlc repo each merge installs a newer sdlc, so the
+// old copy execs the new one; the new copy builds the batch of what is left
+// on main as it is now, whose tree is the one CI passed, and lands them on
+// that run, pushing no new head.
+func TestScenarioSweepBatchHandsOnWithoutASecondRun(t *testing.T) {
+	for name, at := range map[string]string{"while it waits": "checks", "after #5 lands": "5"} {
+		t.Run(name, func(t *testing.T) {
+			w, beads := batchWorld(t, green)
+			root := w.dir + "/.claude/plugins/cache/sdlc/sdlc/"
+			for _, v := range []string{"old", "new"} {
+				w.must(w.dir, "mkdir", "-p", root+v+"/bin")
+				w.must(w.dir, "cp", sdlcBin, root+v+"/bin/sdlc")
+			}
+			installed := func(v string) string {
+				return `{"version":2,"plugins":{"sdlc@sdlc":[{"installPath":"` + root + v + `","lastUpdated":"2026-10-17T04:45:49.942Z"}]}}`
+			}
+			w.write(".claude/plugins/installed_plugins.json", installed("old"))
+			w.write("gh/installs-"+at, installed("new"))
+			if at == "5" { // the new copy builds the rest on the main #5 merged into
+				w.write("gh/merges-5", "")
+			}
+			w.env = append(w.env, "SDLC_CHECKS_WAIT=1s")
+			got, _ := w.run(w.work, "", root+"old/bin/sdlc", "sweep", "-t", "0")
+			for _, n := range []int{5, 6, 7} {
+				if line := fmt.Sprintf("#%d feat: feat%d: merged, on its batch's one CI run in #9\n", n, n); !strings.Contains(got+"\n", line) {
+					t.Errorf("no %q:\n%s", line, got)
+				}
+			}
+			heads, err := os.ReadFile(w.dir + "/gh/batch-heads")
+			must(t, err)
+			if hs := strings.Fields(string(heads)); len(hs) != 2 || hs[0] != hs[1] {
+				t.Errorf("the batch was opened at heads %v, want the one CI passed, opened again by the new copy:\n%s", hs, got)
+			}
+			for _, b := range beads {
+				if got := w.bd("show", b, "--json"); !strings.Contains(got, `"status": "closed"`) {
+					t.Errorf("%s is still open: %s", b, got)
+				}
+			}
+		})
 	}
 }
 

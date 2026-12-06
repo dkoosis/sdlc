@@ -143,6 +143,18 @@ func TestWatchChecksOutlastsChecksWait(t *testing.T) {
 	}
 }
 
+// A read of the checks that fails once, as on a 502, does not end the
+// watch: it asks again and waits for CI to finish (sdlc-vd36).
+func TestWatchChecksOutlastsAFailedRead(t *testing.T) {
+	dir := t.TempDir()
+	fakeBins(t, dir, map[string]string{"gh": "if [ -e " + dir + "/asked ]; then touch " + dir + "/done; echo '[{\"name\":\"check\",\"bucket\":\"pass\"}]'; else touch " + dir + "/asked; echo 'HTTP 502: Bad Gateway' >&2; exit 1; fi\n"})
+	shorten(t, &checksPoll, 10*time.Millisecond)
+	watchChecks(t.Context(), "5")
+	if !exists(dir + "/done") {
+		t.Error("the watch ended on one failed read before CI finished")
+	}
+}
+
 // A bot's skipped check, posted before CI shows on a new head, does not end
 // the watch: GitHub would refuse the merge while CI has not run.
 func TestWatchChecksWaitsPastSkipped(t *testing.T) {

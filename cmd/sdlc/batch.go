@@ -183,9 +183,34 @@ func batchable(ctx context.Context, n string, bench map[string]bool) (pr, bool) 
 	return p, heldLocally(ctx, p) == ""
 }
 
+// pushedBatch is batchBranch's commit on origin when its tree is head's,
+// else "". A sweep that handed over to a newer sdlc while it waited or
+// landed leaves its batch pushed and its PR open; the newer copy builds the
+// rest on the new main, which holds what landed, so the tree is the one CI
+// ran on. Pushing its own commit of that tree would only run CI again
+// (sdlc-vd36).
+func pushedBatch(ctx context.Context, head string) string {
+	ref := batchRef + "pushed"
+	defer func() { _, _ = command(context.WithoutCancel(ctx), "git", "update-ref", "-d", ref) }()
+	if _, err := command(ctx, "git", "fetch", "-q", "origin", "+refs/heads/"+batchBranch+":"+ref); err != nil {
+		return "" // none pushed
+	}
+	pushed, err := command(ctx, "git", "rev-parse", ref)
+	if err != nil {
+		return ""
+	}
+	want, err1 := command(ctx, "git", "rev-parse", head+"^{tree}")
+	got, err2 := command(ctx, "git", "rev-parse", pushed+"^{tree}")
+	if err1 != nil || err2 != nil || want != got {
+		return ""
+	}
+	return pushed
+}
+
 // buildBatch fetches main and each PR's branch, merges each head that is
 // still the one GitHub shows onto main in a worktree of its own, leaves out
-// one that conflicts, and pushes the result to batchBranch. It returns the
+// one that conflicts, and pushes the result to batchBranch, unless the
+// commit there already has its tree (pushedBatch). It returns the
 // PRs in the batch, main's commit under it, the batch's commit, and why
 // it could not be built.
 func buildBatch(ctx context.Context, ready []pr) (in []pr, base, head, why string) {
@@ -228,6 +253,9 @@ func buildBatch(ctx context.Context, ready []pr) (in []pr, base, head, why strin
 	}
 	if head, err = command(ctx, "git", "-C", dir, "rev-parse", "HEAD"); err != nil {
 		return nil, "", "", "its commit is not read: " + err.Error()
+	}
+	if pushed := pushedBatch(ctx, head); pushed != "" {
+		return in, base, pushed, ""
 	}
 	if _, err := command(ctx, "git", "-C", dir, "push", "-q", "-f", "origin", "HEAD:refs/heads/"+batchBranch); err != nil {
 		return nil, "", "", "not pushed: " + oneLine(err.Error())
