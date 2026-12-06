@@ -106,13 +106,22 @@ func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[in
 	}
 	// main must be what the batch ran on, then each landing's own merge
 	// commit: a push or merge by anyone else between them means CI never
-	// ran on the main the next PR would land on
-	want := base
+	// ran on the main the next PR would land on. lost says why want is not
+	// known, when sdlc could not read the last merge commit.
+	want, lost := base, ""
 	for i := range in {
+		// a merge that installs a newer sdlc hands the rest to it, as
+		// sweepPRs does before each PR
+		if err := s.handOn(); err != nil {
+			return landed, err
+		}
 		if now, err := mainOnOrigin(ctx); err != nil || now != want {
 			said := "main moved under it"
-			if err != nil {
+			switch {
+			case err != nil:
 				said = "main is not read: " + oneLine(err.Error())
+			case lost != "":
+				said = lost
 			}
 			return landed, write(out, head0+said+": the rest land one at a time\n")
 		}
@@ -132,14 +141,18 @@ func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[in
 				Oid string `json:"oid"`
 			} `json:"mergeCommit"`
 		}
+		lost = "#" + n + "'s merge commit is not read"
 		if ghJSON(ctx, &merged, "pr", "view", n, "--json", "mergeCommit") == nil && merged.Commit.Oid != "" {
 			// it merged onto what main was when it landed: on a push by
 			// anyone else since the check above, the next check stops
 			parent, err := command(ctx, "gh", "api", "repos/{owner}/{repo}/commits/"+merged.Commit.Oid, "--jq", ".parents[0].sha")
-			if err != nil || parent != want {
-				want = "a main CI ran on"
-			} else {
-				want = merged.Commit.Oid
+			switch {
+			case err != nil:
+				want, lost = "a main CI ran on", "the parent of #"+n+"'s merge commit is not read"
+			case parent != want:
+				want, lost = "a main CI ran on", ""
+			default:
+				want, lost = merged.Commit.Oid, ""
 			}
 		}
 		why := "merged, on its batch's one CI run in #" + bn
