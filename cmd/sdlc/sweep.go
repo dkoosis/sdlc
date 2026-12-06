@@ -1410,7 +1410,9 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		}
 	}
 	stuck()
-	for updated := false; do == "fix" || do == "update" || do == "restart"; {
+	// conflicted: update-branch found the conflict, so the rebase runs now;
+	// put off, the later pass would bring it up to main again
+	for updated, conflicted := false, false; do == "fix" || do == "update" || do == "restart"; {
 		s.waited = true // each step here waits for CI: a -t 0 sweep does not wait for it again
 		switch {
 		case do == "restart":
@@ -1435,7 +1437,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			if _, err := command(ctx, "gh", "pr", "update-branch", n); isConflict(err) {
 				// GitHub had not yet marked it CONFLICTING: the builder
 				// brings it up to main, as for one it had (sdlc-viza)
-				p.Mergeable = conflicting
+				p.Mergeable, conflicted = conflicting, true
 				do, b, why = sweepStep(p, threads, bench)
 				continue
 			} else if err != nil {
@@ -1459,7 +1461,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 				s.watchCI(ctx, n)
 			}
 			updated = true
-		case s.fixLater:
+		case s.fixLater && !conflicted:
 			return said(putOff, why)
 		case rounds[p.Number] >= fixRounds:
 			left := fmt.Sprintf("left for dk after %d rounds of fixes: %s", fixRounds, why)
