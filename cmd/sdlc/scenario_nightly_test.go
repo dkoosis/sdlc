@@ -14,8 +14,8 @@ import (
 // could not have seen in its diff: it sets that one aside, sdlc-cfuf), bd lint's findings on open epics, a bead
 // deferred with no date or owner, an epic whose beads do not add up to its
 // goal or that no longer serves the North Star (judged against the North
-// Star's own text; a verdict that cites a bead closed before the run is set
-// aside, sdlc-5lkt), and mnemd lint's findings on
+// Star's own text; a verdict that would cut a bead closed before the run is
+// set aside, sdlc-5lkt), and mnemd lint's findings on
 // the vault; each is in the health line and lands as a bead under the health
 // epic. A night whose beads fail to file (an injected fault) reads them all
 // again the next night; a second good night files none again and reads no
@@ -52,7 +52,7 @@ func TestScenarioHealthNightlyChecks(t *testing.T) {
 	done := w.bd("create", "Done part", "--parent", built, "-t", "task", "--acceptance", "x", "--silent")
 	w.bd("close", done)
 	w.script("claude", noPlugins+`p=$(cat); case "$p" in *"You check epics"*"the work ships"*)
-printf '%s\n' '{"type":"result","total_cost_usd":0.03,"result":"[{\"epic\":\"`+epic+`\",\"adds_up\":false,\"why\":\"no bead ships it\",\"serves\":false,\"serves_why\":\"it moves no measure\"},{\"epic\":\"`+built+`\",\"adds_up\":false,\"why\":\"`+done+` serves none of the goal; cut it\",\"serves\":true,\"serves_why\":\"ok\"}]"}';;
+printf '%s\n' '{"type":"result","total_cost_usd":0.03,"result":"[{\"epic\":\"`+epic+`\",\"adds_up\":false,\"why\":\"no bead ships it\",\"serves\":false,\"serves_why\":\"it moves no measure\"},{\"epic\":\"`+built+`\",\"adds_up\":false,\"why\":\"`+done+` serves none of the goal; cut it\",\"cut\":\"`+done+`\",\"serves\":true,\"serves_why\":\"ok\"}]"}';;
 *"You judge review escapes"*"a setting changed after #4 merged"*"+	return 2"*)
 printf '%s\n' '{"type":"result","total_cost_usd":0.02,"result":"[{\"fix\":3,\"pr\":1,\"seen\":true,\"why\":\"\"},{\"fix\":5,\"pr\":4,\"seen\":false,\"why\":\"a setting outside the repo changed\"}]"}';; esac`)
 	w.write("vault/.mnemd/.keep", "")
@@ -88,7 +88,7 @@ exec `+bdPath+` "$@"`)
 			t.Errorf("no %q in the run:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, built+"'s beads do not add up") || !strings.Contains(out, built+"'s verdict cites "+done+", closed before the run: set aside") {
+	if strings.Contains(out, built+"'s beads do not add up") || !strings.Contains(out, built+"'s verdict would cut "+done+", closed before the run: set aside") {
 		t.Errorf("a finding citing a closed bead was raised, or not set aside:\n%s", out)
 	}
 	if strings.Contains(out, "blames #2") {
