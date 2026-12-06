@@ -24,8 +24,9 @@ const (
 		`"tasks":{"text":"what dk owes is in [RTM under +acme](https://www.rememberthemilk.com/app/#search/tag%%3A%%2Bacme).","links":[{"text":"RTM under +acme","target":"https://www.rememberthemilk.com/app/#search/tag%%3A%%2Bacme"}]},` +
 		`"people":{"text":"[[entities/person/jane-doe|Jane]] wants the meaning first; [Bo Ray](entities/person/bo-ray.md) signs.","links":[{"text":"Jane","target":"entities/person/jane-doe"},{"text":"Bo Ray","target":"entities/person/bo-ray.md"}]},` +
 		`"owedCount":{"count":2,"tag":"+acme","asOf":"2026-11-01T12:00:00Z"}}`
-	// RTM's feed, as rtm-feed writes it: two open +acme tasks, one waiting, one not acme's
-	rtmFeed   = "---\nid: bdd93fe3e208\nkind: log\n---\n# dk's open RTM tasks\n\n- send the logo; tags: +acme\n- book the call; tags: +acme, -work\n- Acme's reply; tags: +acme, waiting\n- other; tags: +other\n"
+	// RTM's feed, as rtm-feed writes it: two open +acme tasks, one waiting, one not acme's.
+	// mnemd finds it by its sourceId in logs/feeds, never by its id.
+	rtmFeed   = "---\nid: c0ffee5ee123\nkind: log\nsourceId: rtm-open-tasks\nsource: rtm\n---\n# dk's open RTM tasks\n\n- send the logo; tags: +acme\n- book the call; tags: +acme, -work\n- Acme's reply; tags: +acme, waiting\n- other; tags: +other\n"
 	twinIndex = "---\nid: def456def456\n---\n# App\n★ the app twin star\n"
 	twinLines = `{"id":"def456def456","path":"%s","star":{"text":"the app twin star"}}`
 	// a page not yet rewritten has a Goal bullet for its star; one with neither has none
