@@ -433,16 +433,21 @@ func (w *world) run(dir, stdin, name string, args ...string) (string, error) {
 }
 
 // endWorld kills each process of the world in $D: each that has WORLD=$D
-// in its environment, as all the world starts do and their children
-// inherit, or names $D in its arguments; each with its process group, but
+// in its environment (worldPids), as all the world starts do and their
+// children inherit, or names $D in its arguments; each with its process group, but
 // never the test's own group $G, which holds go test and whatever ran it.
 // It matches through ENVIRON, so neither it nor awk names the world itself.
-const endWorld = `for p in $(ps axeww -o pid= -o command= | awk 'index($0 " ", "WORLD=" ENVIRON["D"] " ") {print $1}') $(pgrep -f "$D/"); do
+const endWorld = `for p in $(` + worldPids + `) $(pgrep -f "$D/"); do
   g=$(ps -o pgid= -p "$p" | tr -d ' ')
   [ -n "$g" ] && [ "$g" -gt 1 ] && [ "$g" != "$G" ] && kill -KILL -"$g" 2>/dev/null
   kill -KILL "$p" 2>/dev/null
 done
 exit 0`
+
+// worldPids lists each process with WORLD=$D in its environment: ps
+// prints environments with -E on macOS, which hides those of Apple's own
+// binaries, and with e on Linux.
+const worldPids = `{ ps -axEww -o pid= -o command= 2>/dev/null || ps axeww -o pid= -o command=; } | awk 'index($0 " ", "WORLD=" ENVIRON["D"] " ") {print $1}'`
 
 // watch ends the world's processes with its test (sdlc-lwux): t.Cleanup
 // runs endWorld, and a watchdog runs it a second after the test process

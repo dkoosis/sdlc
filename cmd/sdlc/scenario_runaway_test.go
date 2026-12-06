@@ -39,6 +39,14 @@ func pids(dir string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// inWorld is the processes with WORLD=dir in their environment.
+func inWorld(dir string) string {
+	cmd := exec.Command("/bin/sh", "-c", worldPids)
+	cmd.Env = []string{"D=" + dir, "PATH=/usr/bin:/bin"}
+	out, _ := cmd.Output()
+	return strings.TrimSpace(string(out))
+}
+
 // A world's processes end with its test, even one a program left running
 // in the background.
 func TestScenarioWorldEndsItsProcesses(t *testing.T) {
@@ -66,14 +74,19 @@ func TestScenarioWorldEndsItsProcesses(t *testing.T) {
 	})
 }
 
-// A scenario's sdlc sweep, its builder and the builder's children end
-// within seconds of its test process being killed, when no cleanup runs,
-// though the test started the sweep itself, in its own process group.
+// A scenario's sdlc sweep and its builder end within seconds of its test
+// process being killed, when no cleanup runs, though the test started the
+// sweep itself, in the test's process group, and neither names the world
+// in its arguments.
 func TestScenarioSweepEndsWhenItsTestIsKilled(t *testing.T) {
+	if os.Getenv("SDLC_LWUX_BUILDER") != "" { // the builder: it waits, naming no world in its arguments
+		time.Sleep(5 * time.Minute)
+		return
+	}
 	if at := os.Getenv("SDLC_LWUX_WORLD"); at != "" { // the test killed: a sweep whose builder never ends
 		w := newWorld(t)
 		w.epics(nil, 1)
-		w.script("claude", noPlugins+`touch "$WORLD/building"; while :; do sleep 1; done`)
+		w.script("claude", noPlugins+`touch "$WORLD/building"; SDLC_LWUX_BUILDER=1 exec "`+os.Args[0]+`" -test.short -test.run '^TestScenarioSweepEndsWhenItsTestIsKilled$'`)
 		must(t, os.WriteFile(at, []byte(w.dir+"\n"+strings.TrimSuffix(sdlcBin, "/.bin/sdlc")), 0o644))
 		sweep := exec.Command(sdlcBin, "sweep") // not world.run, as some scenarios start theirs
 		sweep.Dir, sweep.Env = w.work, w.env
@@ -100,14 +113,15 @@ func TestScenarioSweepEndsWhenItsTestIsKilled(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(scenarios); _ = os.RemoveAll(dir[:strings.LastIndex(dir, "/")]) }) // the killed test's, which it cannot remove
-	if pids(dir) == "" || pids(scenarios) == "" {
+	if inWorld(dir) == "" || pids(scenarios) == "" {
 		t.Fatalf("no builder or sweep running, so the test proves nothing:\n%s\n%s", pids(dir), pids(scenarios))
 	}
 	must(t, child.Process.Kill())
 	_ = child.Wait()
-	for deadline := time.Now().Add(10 * time.Second); pids(dir)+pids(scenarios) != ""; time.Sleep(200 * time.Millisecond) {
+	left := func() string { return pids(dir) + pids(scenarios) + inWorld(dir) }
+	for deadline := time.Now().Add(10 * time.Second); left() != ""; time.Sleep(200 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("10s after its test was killed, these still run:\n%s\n%s", pids(dir), pids(scenarios))
+			t.Fatalf("10s after its test was killed, these still run:\n%s", left())
 		}
 	}
 }
