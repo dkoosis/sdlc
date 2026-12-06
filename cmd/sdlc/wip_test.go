@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // wipHook ends a turn in cwd: it runs sdlc --hook wip on Stop hook input
@@ -257,4 +258,46 @@ func TestWipHookInstalled(t *testing.T) {
 		}
 	}
 	t.Fatal("hooks/hooks.json runs no sdlc --hook wip on Stop with a 5-second timeout")
+}
+
+// An sdlc update while a session is open leaves the session's Stop hook
+// working: Claude Code runs a plugin hook only while the folder the session
+// loaded is there, and deletes a superseded folder once its .orphaned_at
+// marker is 14 days old. Each hook run from that folder stamps the marker
+// anew, so a session in use never loses it.
+func TestWipHookKeepsOldPluginFolder(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("a scenario: it runs the built sdlc, which -short does not build")
+	}
+	home, _ := filepath.EvalSymlinks(t.TempDir())
+	cache := filepath.Join(home, ".claude", "plugins", "cache", "sdlc", "sdlc")
+	old, newer := filepath.Join(cache, "aaaaaaaaaaaa"), filepath.Join(cache, "bbbbbbbbbbbb")
+	exe, err := os.ReadFile(sdlcBin)
+	must(t, err)
+	for _, bin := range []string{old + "/.bin/sdlc", newer + "/bin/sdlc"} {
+		must(t, os.MkdirAll(filepath.Dir(bin), 0o755))
+		must(t, os.WriteFile(bin, exe, 0o755))
+	}
+	// the update: the list names the new copy, and Claude Code marks the old one
+	writeFile(t, filepath.Join(home, ".claude", "plugins", "installed_plugins.json"),
+		`{"version":2,"plugins":{"sdlc@sdlc":[{"scope":"user","installPath":"`+newer+`","version":"bbbbbbbbbbbb","lastUpdated":"2026-12-05T10:00:00Z"}]}}`)
+	marker := old + "/.orphaned_at"
+	writeFile(t, marker, "1")
+	then := time.Now().Add(-13 * 24 * time.Hour)
+	must(t, os.Chtimes(marker, then, then))
+
+	b, err := json.Marshal(map[string]any{"session_id": "s", "hook_event_name": "Stop", "cwd": t.TempDir(), "stop_hook_active": false})
+	must(t, err)
+	cmd := exec.Command(old+"/.bin/sdlc", "--hook", "wip")
+	cmd.Stdin = bytes.NewReader(b)
+	cmd.Env = append(os.Environ(), "HOME="+home, "CLAUDE_PLUGIN_ROOT="+old, "SDLC_HEADLESS=")
+	if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
+		t.Fatalf("sdlc --hook wip from the old copy: %v, %q", err, out)
+	}
+	fi, err := os.Stat(marker)
+	must(t, err)
+	if age := time.Since(fi.ModTime()); age > time.Minute {
+		t.Errorf("the old copy's .orphaned_at is %v old after its hook ran, want stamped now: Claude Code deletes the folder at 14 days", age.Round(time.Hour))
+	}
 }

@@ -5,7 +5,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"slices"
+	"time"
 
 	"github.com/alecthomas/kong"
 )
@@ -124,6 +126,9 @@ func run(args []string, in io.Reader, out, errOut io.Writer) (code int) {
 	c, err := parse(&cli, args, out, errOut)
 	if err != nil {
 		return fail(env{err: errOut}, err)
+	}
+	if cli.Hook {
+		keepPluginFolder(os.Getenv("CLAUDE_PLUGIN_ROOT"), os.Getenv("HOME"), time.Now())
 	}
 	e := env{in: in, out: out, err: errOut, vault: cli.Vault}
 	return c.do(context.Background(), e)
