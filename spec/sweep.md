@@ -3,6 +3,7 @@
 **R18.** `sdlc sweep`, when called, works through the open PRs, then the beads:
 
 - It MUST give each open PR the step `sdlc merge` and the report give it: merge it, ask the reviewer R35 names, have a builder rebase it onto main when it conflicts, fix its CI when it fails, or answer its findings (twice at most), bring a PR behind main up to date (`gh pr update-branch`) and, once its CI has run, give it its step again, skip a draft, or leave it for dk.
+- A PR that needs a builder's fix MUST get it only once every other PR has had its step, so a green PR merges first. In a timed sweep, the opening pass MUST give such a PR one round of fixes and not wait for its CI; the sweep comes back to it as it does to a PR it shipped. A PR whose CI keeps failing so holds up neither a merge nor a build (sdlc-vejz; `TestScenarioSweepFailingCIHoldsUpNothing`).
 - It MUST then build the beads the report would name next, several at once as R76 says, each through to a PR, within its limits on beads, minutes and dollars.
 - It MUST NOT merge a PR whose local branch holds commits its head lacks, or a local branch it cannot compare with its head, and MUST say so in the PR's line.
 - It MUST NOT build a bead that waits on a question.
