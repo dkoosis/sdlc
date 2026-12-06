@@ -65,7 +65,8 @@ to it.
    with `--commit` and a new message, or without it to decline. Run again
    after more commits, it pushes them to the same PR. It adds the review's
    result to the body as `Pre-push review`; the body you pass holds no
-   such section. The review may read a scratch copy of the branch
+   such section, except the open PR's own body piped back, from which ship
+   drops the section and Closes lines it wrote. The review may read a scratch copy of the branch
    and run a proof test there (SPEC.md R26); your branch and worktree do not
    change.
 9. Tell dk the PR's URL and the next step ship prints. Ship ends with the
