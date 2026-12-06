@@ -420,6 +420,12 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			end(<-ended)
 			return
 		}
+		// said, so a sweep that waits is not taken for one that hangs; a
+		// waiting line, which the watch does not relay as a milestone
+		if err := write(out, "next bead: waiting: no builder slot free on this machine until "+s.end.Format("15:04:05")+"\n"); err != nil {
+			fail(err)
+			return
+		}
 		f, err := s.awaitSlot(ctx)
 		switch {
 		case err == nil:
