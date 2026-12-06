@@ -162,11 +162,11 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (w wait, b bot, wh
 		return onFailing, bot{}, "CI is failing: gh pr checks " + n
 	case p.ReviewDecision == "CHANGES_REQUESTED":
 		return onChanges, bot{}, "a reviewer asked for changes"
-	case ci == "running" && hung != "":
+	case ci == ciRunning && hung != "":
 		return onHung, bot{}, hung + ", so it may never finish: gh pr checks " + n
-	case p.Mergeable == "UNKNOWN" && ci == "running":
+	case p.Mergeable == "UNKNOWN" && ci == ciRunning:
 		return onUnknown, bot{}, "GitHub has not yet said whether it conflicts with main: run sdlc again"
-	case ci == "running":
+	case ci == ciRunning:
 		return onRunning, bot{}, "CI is running: gh pr checks " + n
 	case due:
 		w := onAsk
