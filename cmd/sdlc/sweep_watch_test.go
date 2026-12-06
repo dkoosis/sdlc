@@ -14,7 +14,8 @@ import (
 )
 
 // sdlc watch, which skills/sweep/SKILL.md starts in a Monitor, passes
-// Bruce only the milestones, and a status line each interval: "running" while
+// Bruce only the lines that need dk or the session, not a bead building,
+// shipped or merged, and a status line each interval: "running" while
 // the output file grows, "printed nothing" when it has not (sdlc-jftv). The
 // interval is cut from 30 minutes to 2 seconds. Two builders run side by
 // side and the later one stops first, so the status line names the earlier,
@@ -61,18 +62,11 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 		must(t, f.Close())
 	}
 
+	// Building, shipped and merged lines stay in the file; a bead that
+	// ended without a PR and a held PR are relayed.
 	want := []string{
-		"mn-3ss2.1 mnemd's hooks show no nugs to a run that sets MNEMD_SHOW=off: building, limit 1h30m0s",
-		"mn-3ss2.1 mnemd's hooks show no nugs to a run that sets MNEMD_SHOW=off: opus: shipped as #1034 (11m18s, $0.93, review $0.03)",
-		"#1034 feat: mnemd's hooks show no nugs to a run that sets MNEMD_SHOW=off: merged",
-		"mn-3ss2.2 mnemd's watch no longer fires the 15 intentions it fired most: building, limit 1h30m0s",
-		"mn-3ss2.2 mnemd's watch no longer fires the 15 intentions it fired most: opus: shipped as #1035 (14m50s, $1.30, review $0.06)",
-		"#1035 feat: mnemd's watch no longer fires the 15 intentions it fired most: merged",
-		"mn-3ss2.3 mnemd's hooks show each nug by the claim it makes: building, limit 1h17m33s",
-		"mn-3ss2.3 mnemd's hooks show each nug by the claim it makes: opus: shipped as #1036 (19m32s, $1.84)",
-		"mn-0dzi A merged change to mnemd's Go binaries is installed on the Mac within the hour: building, limit 1h30m0s",
-		"mn-pddk The garden tending loop moves its measure in a week, or is cut: building, limit 1h30m0s",
 		"mn-pddk The garden tending loop moves its measure in a week, or is cut: opus: no PR opened, see mn-pddk.log (1m45s, $0.59)",
+		"#1036 feat: mnemd's hooks show each nug by the claim it makes: left for dk: CI failed twice on TestScenarioBanner",
 	}
 	for i, w := range want {
 		if got := next(); got != w {
@@ -169,6 +163,9 @@ mn-pddk The garden tending loop moves its measure in a week, or is cut: building
   Reading the bead.
 mn-pddk The garden tending loop moves its measure in a week, or is cut: opus: no PR opened, see mn-pddk.log (1m45s, $0.59)
   Writing the test.
+#1037 feat: mnemd's recall reads the new index: merged, on its batch's one CI run in #1040
+mn-3ss2.4 mnemd's capture names the session: opus: merged as #1038 (3m2s, $0.40)
+#1036 feat: mnemd's hooks show each nug by the claim it makes: left for dk: CI failed twice on TestScenarioBanner
 `
 
 // watch runs sdlc watch through run(), as the binary would, and returns

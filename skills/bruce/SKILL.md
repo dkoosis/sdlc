@@ -65,8 +65,9 @@ happening" runs Status alone.
    Monitor, as `${CLAUDE_PLUGIN_ROOT}/skills/sweep/SKILL.md` runs it. In a
    session, relay each milestone and each status line the watch prints to
    dk in the sweep skill's form, one line each, as it comes, and nothing
-   between: the watch drops the
-   builder's narration and the waiting lines so you do not wake for them;
+   between: the watch drops the builder's narration, the waiting lines
+   and each bead building, shipped or merged, so you do not wake for
+   them; the board above the prompt, or `sdlc status`, shows those;
    headless (`claude -p` from `sdlc health`), no one
    reads the relay, so relay nothing. Act on the sweep only when it exits, from its lines and `sdlc status <epic>`. Every bead landed:
    close the epic (step 3). It ended with `time's up`: start it again.

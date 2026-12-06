@@ -207,7 +207,7 @@ func TestSkillsCarryBruce(t *testing.T) {
 			}
 		}
 	}
-	if spec := strings.Join(strings.Fields(readSpec(t)), " "); !strings.Contains(spec, "relay each milestone and the status line the watch prints every 30 minutes to dk, one line each as it comes and not each sweep event") {
+	if spec := strings.Join(strings.Fields(readSpec(t)), " "); !strings.Contains(spec, "relay each line the watch prints to dk, one line each as it comes and not each sweep event: a PR held, a bead stopped or failed, the sweep's end and the status line every 30 minutes, but not a bead building, shipped or merged, which the board above the prompt and `sdlc status` show") {
 		t.Error("SPEC.md R49 does not say Bruce relays each milestone and status line, not each event")
 	}
 	for _, m := range []string{"ex-e landed: notes save and list. I merged #11, #12, #13.", "dk, ex-e waits on one call from you. ex-e.11: sync notes on save or on a timer? I recommend on save; nothing is lost if the app dies."} {
