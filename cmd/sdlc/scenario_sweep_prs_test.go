@@ -23,7 +23,7 @@ import (
 // query was checked by hand against it.
 func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	w := newWorld(t)
-	_, bead := w.epic()
+	epic, bead := w.epic()
 	foreign := `[{"data":{"search":{"nodes":[{"number":12,"title":"fix: x","url":"https://github.com/o/plugins/pull/12","headRefName":"fix","baseRefName":"main","body":"Did it.\n\nCloses: ` + bead + `\n"}]}}}]`
 	w.write("foreign", foreign)
 	w.script("claude", noPlugins+"cat > /dev/null\ncp \"$WORLD/foreign\" \"$WORLD/gh/elsewhere\"\n")
@@ -34,20 +34,33 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	w.script("claude", noPlugins+"touch \"$WORLD/built\"\n")
 	if got, _ := w.sdlc("", "sweep"); !strings.HasSuffix(got, "no bead left to build") || exists(w.dir+"/built") {
 		t.Errorf("the next sweep built a bead whose PR is open in another repo:\n%s", got)
+	} else if !strings.Contains(got, "plugins#12 fix: x: not merged: no checkout of its repo beside this one\n") {
+		t.Errorf("the sweep does not say why it left the PR in another repo:\n%s", got)
 	}
 	if got, err := w.start(); err != nil || !strings.Contains(got, "1 in review · 0 to build") || !strings.Contains(strings.Join(strings.Fields(got), " "), "wait for plugins#12: fix: x") { // the ▶ line wraps under its facts
 		t.Errorf("the banner would build a bead whose PR is open in another repo: %v\n%s", err, got)
 	}
 
-	// merged from a checkout of plugins, the PR closes the bead in this repo
+	// with a checkout of plugins beside this repo, the sweep merges the PR
+	// from it, which closes the bead in this repo, and goes on to the epic's
+	// next bead, which the open PR held (sdlc-paeb)
 	plugins := w.dir + "/plugins"
 	w.must(w.dir, "git", "init", "-q", "--bare", "plugins.git")
 	w.must(w.dir, "git", "clone", "-q", w.dir+"/plugins.git", plugins)
 	w.must(plugins, "git", "commit", "-q", "--allow-empty", "-m", "one")
 	w.must(plugins, "git", "push", "-q", "origin", "main")
 	w.write("gh/pr-view-12", strings.Replace(pull(12, "Did it.\n\nCloses: "+bead+"\n"), `"number":12,`, `"number":12,"url":"https://github.com/o/plugins/pull/12",`, 1))
-	if got, err := w.run(plugins, "", sdlcBin, "merge", "12"); err != nil || !strings.Contains(got, "closed "+bead+"\n") {
-		t.Fatalf("merge did not close the bead in its own repo: %v\n%s", err, got)
+	next := w.bd("create", "Build more", "--parent", epic, "--silent")
+	w.script("claude", noPlugins+"cat > /dev/null\ntouch \"$WORLD/built\"\n")
+	// a PR the search matched that closes no bead of this repo is not merged
+	other := `{"number":13,"title":"fix: y","url":"https://github.com/o/plugins/pull/13","headRefName":"y","baseRefName":"main","body":"Closes: zz-1\n"}`
+	w.write("gh/elsewhere", strings.Replace(foreign, `"nodes":[`, `"nodes":[`+other+`,`, 1))
+	got, err = w.sdlc("", "sweep")
+	if err != nil || !strings.Contains(got, "plugins#12 fix: x: ") || !strings.Contains(got, "closed "+bead+"\n") || !strings.Contains(got, next+" Build more: building") {
+		t.Fatalf("the sweep did not merge the PR in plugins and build the epic's next bead: %v\n%s", err, got)
+	}
+	if strings.Contains(got, "plugins#13") {
+		t.Errorf("the sweep saw to a PR that closes no bead of this repo:\n%s", got)
 	}
 	if got := w.bd("show", bead, "--json"); !strings.Contains(got, `"status": "closed"`) || !strings.Contains(got, "Merged as plugins#12: feat: x") {
 		t.Errorf("the bead is open, or its close reason does not name the merge: %s", got)

@@ -326,6 +326,15 @@ func TestEscapes(t *testing.T) {
 	if got, err := readFixes(t.Context(), []pr{{Number: 195}, {Number: 196}}); err != nil || len(got) != 2 || len(got[0].wrote) != 0 || !slices.Equal(got[1].wrote, []string{"(#195)"}) {
 		t.Fatalf("readFixes = %+v, %v, want #195 to blame no one and #196 to blame #195", got, err)
 	}
+	// A fix that cuts a line down to its own tail, the cut line starting with
+	// the tail's first letter, blames the PR that wrote it and does not panic
+	// (mnemd's --outcomes did, on "routine, rel, expect string" cut to
+	// "rel, expect string").
+	commit("feat: y (#203)", map[string]string{"y.go": "package a\n\nfunc Y(\n\troutine, rel, expect string,\n) {\n\tgo y()\n}\n"})
+	commit("fix: y (#204)", map[string]string{"y.go": "package a\n\nfunc Y(\n\trel, expect string,\n) {\n\tgo y()\n}\n"})
+	if got, err := readFixes(t.Context(), []pr{{Number: 204}}); err != nil || len(got) != 1 || !slices.Equal(got[0].wrote, []string{"(#203)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #204 to blame #203", got, err)
+	}
 	// A line a fix changes only to carry a new value, a return or an
 	// assignment that gains names the fix declares or zeros, or a function
 	// that gains a result, blames no one (sdlc's fix #834 carried a running
