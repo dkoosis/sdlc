@@ -120,7 +120,7 @@ func freshen(ctx context.Context) []string {
 }
 
 // freshWait is how long the banner waits for freshen.
-var freshWait = envWait(15 * time.Second)
+const freshWait = 15 * time.Second
 
 // refresh runs fresh, freshen in the banner, and stops it once wait has
 // passed: the banner then says so in one note.
