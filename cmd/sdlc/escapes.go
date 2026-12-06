@@ -678,8 +678,34 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		return !slices.ContainsFunc(added[path], func(a string) bool {
 			return extends(old, a) || makefile(path) && strings.HasPrefix(old, ".PHONY:") && listed(old, a) ||
 				filepath.Ext(path) == ".go" && reshaped(old, a)
-		}) && !split(runs[path], old, widened) && !moved(path, old)
+		}) && !split(runs[path], old, widened) && !moved(path, old) && (filepath.Ext(path) != ".go" || !unpacked(old, added[path]))
 	}
+}
+
+// unpacked is whether old, a Go line that goes on a call's arguments after
+// a closing "}" or ")", hands on values an added line of its file, each,
+// sets by name instead: "name: v" in a literal or "x.name = v". The fix
+// turned the call's place-held arguments into named fields, and each value
+// is what it was (sdlc's fix #855 turned #809's "}, peer != "", func(wt,
+// branch string) bool {" into "unattended: peer != """ and "t.occupied =
+// func(wt, branch string) bool {"). A value the fix changes still blames.
+func unpacked(old string, added []string) bool {
+	rest := strings.TrimLeft(old, "})")
+	if len(rest) == len(old) || !strings.HasPrefix(rest, ",") {
+		return false
+	}
+	rest = strings.TrimSpace(rest[1:])
+	if strings.Count(rest, ")") > strings.Count(rest, "(") {
+		rest = strings.TrimSpace(strings.TrimSuffix(rest, ")"))
+	}
+	vs := items(rest)
+	if len(vs) == 0 || !strings.ContainsFunc(rest, unicode.IsLetter) {
+		return false
+	}
+	return !slices.ContainsFunc(vs, func(v string) bool {
+		set := regexp.MustCompile(`(?:\b\w+:\s*` + regexp.QuoteMeta(v) + `\s*(?:[,}]|$))|(?:^[\w.]+\s*=\s*` + regexp.QuoteMeta(v) + `$)`)
+		return !slices.ContainsFunc(added, set.MatchString)
+	})
 }
 
 // split is whether some run of up to 10 lines in one hunk of runs, read
