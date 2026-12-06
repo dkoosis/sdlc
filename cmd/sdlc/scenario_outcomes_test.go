@@ -59,6 +59,17 @@ func TestScenarioOutcomes(t *testing.T) {
 	if c := w.calls(); strings.Contains(c, "pr merge") || strings.Contains(c, "pr view 1") {
 		t.Errorf("merge 1 --outcomes ran merge:\n%s", c)
 	}
+	// so do --outcomes' own flags, which mean nothing without it: merge 1
+	// --readings prints the readings and merges nothing (sdlc-v2y3.44)
+	for _, flag := range []string{"--readings", "--attention"} {
+		after, err := w.sdlc("", "merge", "1", flag)
+		if err != nil || !strings.Contains(after, "\tbin/sdlc --outcomes\t") {
+			t.Errorf("merge 1 %s did not print the readings: %v\n%s", flag, err, after)
+		}
+		if c := w.calls(); strings.Contains(c, "pr merge") || strings.Contains(c, "pr view 1") {
+			t.Errorf("merge 1 %s ran merge:\n%s", flag, c)
+		}
+	}
 }
 
 // --outcomes counts the beads the last merged PRs closed and what each cost
