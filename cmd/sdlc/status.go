@@ -469,7 +469,8 @@ func bareTitle(t string) string { return ccType.ReplaceAllString(t, "") }
 // builderTook is the builder's run time and cost in a reason, at its end
 // or before a "; " the sweep adds after it: " (6m20s, $0.46)", and its
 // pre-push review's cost when one ran: " (6m20s, $0.46, review $0.12)".
-var builderTook = regexp.MustCompile(` \(\d[\dhmsµ.]*(, \$\d+\.\d\d)?(, review \$\d+\.\d\d)?\)(;|$)`)
+// The run time ends in s, as a Go duration does, so a bare " (128)" stays.
+var builderTook = regexp.MustCompile(` \(\d[\dhmsµ.]*s(, \$\d+\.\d\d)?(, review \$\d+\.\d\d)?\)(;|$)`)
 
 // heldWhy is a held or failed row's reason whole, but for its builder's
 // run time and cost, and with the home directory written ~.
@@ -487,12 +488,17 @@ var agentCmd = regexp.MustCompile(`: (gh |run sdlc )[^:;]*$`)
 
 // waitWords is a waiting or skipped PR's reason in its few words: no
 // "waiting: " before it, no command after it; CI is running reads CI running.
+// A wait after a replay is its last part, after the replays and a "; ".
 func waitWords(why string) string {
-	why = agentCmd.ReplaceAllString(strings.TrimPrefix(why, "waiting: "), "")
-	if why == "CI is running" {
-		return "CI running"
+	before, last := "", why
+	if i := strings.LastIndex(why, "; "); i >= 0 {
+		before, last = why[:i+2], why[i+2:]
 	}
-	return why
+	last = agentCmd.ReplaceAllString(strings.TrimPrefix(last, "waiting: "), "")
+	if last == "CI is running" {
+		last = "CI running"
+	}
+	return before + last
 }
 
 // prStep is d alone when it is a PR's step, else none: a builder's Doing is
