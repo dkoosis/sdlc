@@ -454,8 +454,10 @@ func TestScenarioSweepBuilderEndsDuringAnotherPR(t *testing.T) {
 			ship, slow, later := ids[0], ids[1], ids[2]
 			// bd ready breaks a tie of equal creation times either way, and
 			// Later picked before Slow left Slow to start after the fix
-			// (sdlc-nfp7): Later's lower priority picks it last.
-			w.bd("update", later, "--priority", "3")
+			// (sdlc-nfp7): Later and its epic, at a lower priority, are
+			// picked last, since the sweep picks an epic before a bead.
+			epic, _, _ := strings.Cut(later, ".")
+			w.bd("update", later, epic, "--priority", "3")
 			if dirty {
 				w.write("dirty", "")
 			}
