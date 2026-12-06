@@ -19,9 +19,10 @@ import (
 
 // Merge merges a PR that is green and answered (SPEC.md, R14).
 type Merge struct {
-	PR int    `arg:"" help:"The PR's number."`
-	DK string `help:"dk's words saying go on a PR a review left for him; posted on the PR first."`
-	On string `help:"The key the refusal gave for the reasons dk was shown; --dk posts his go on each of them while they are still the PR's reasons, and on the first alone without it."`
+	PR   int           `arg:"" help:"The PR's number."`
+	DK   string        `help:"dk's words saying go on a PR a review left for him; posted on the PR first."`
+	On   string        `help:"The key the refusal gave for the reasons dk was shown; --dk posts his go on each of them while they are still the PR's reasons, and on the first alone without it."`
+	Wait time.Duration `default:"30m" help:"How long merge waits for the PR's running CI before it stops and says so; 0 waits not at all. Run it in the background: it ends on one line, merged or why not."`
 }
 
 // dkSaid begins the PR comment sdlc merge --dk posts, "dk said go on
@@ -186,7 +187,8 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 			}
 		}
 	}
-	for updates := 0; ; updates++ {
+	ciEnd, waited := time.Now().Add(m.Wait), false
+	for updates := 0; ; {
 		p, threads, err := readPR(ctx, n)
 		if err != nil {
 			return err
@@ -205,10 +207,13 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 			if err := bringUp(ctx, out, p); err != nil {
 				return fmt.Errorf("#%s not merged: %w", n, err)
 			}
+			updates++
 			continue // the read above says what its CI said
 		}
+		unstuck := false // a stalled run sdlc cancelled or reran is reported, not waited on
 		if p.State != prMerged && p.State != prClosed && mayUnstick(w) {
 			said, blocked, err := unstick(ctx, p)
+			unstuck = blocked || said != ""
 			if err != nil {
 				return fmt.Errorf("#%s not merged: %w", n, err)
 			}
@@ -221,8 +226,39 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 				reason = "its CI runs again: sdlc merge " + n + " once it finishes"
 			}
 		}
-		if p.State != prMerged && p.State != prClosed && w == onRunning && stuckCI(ctx, p) {
+		stuck := p.State != prMerged && p.State != prClosed && w == onRunning && stuckCI(ctx, p)
+		if stuck { // no CI run started on its head: waiting cannot help (sdlc-s81z)
 			reason = noCIRun(p)
+		}
+		if p.State != prMerged && p.State != prClosed && (w == onRunning || w == onUnknown) && !unstuck && !stuck { // it waits for CI itself, so no caller polls (sdlc-tew5)
+			left := time.Until(ciEnd)
+			if left <= 0 {
+				if m.Wait == 0 {
+					return fmt.Errorf("#%s not merged: %s", n, reason)
+				}
+				if !p.hasCI() {
+					return fmt.Errorf("#%s not merged: no CI check showed on its head in %s: gh pr checks %s", n, limitText(m.Wait), n)
+				}
+				return fmt.Errorf("#%s not merged: its CI still runs after %s, the limit --wait set: sdlc merge %s --wait %s", n, limitText(m.Wait), n, limitText(max(2*m.Wait, time.Hour)))
+			}
+			if !waited {
+				waited = true
+				if err := write(out, "#"+n+": CI is running: waiting for it, limit "+limitText(m.Wait)+"\n"); err != nil {
+					return err
+				}
+			}
+			wctx, cancel := context.WithTimeout(ctx, left)
+			none := watchChecks(wctx, n)
+			cancel()
+			if none && !p.hasCI() { // no check showed in checksWait: no CI started, and a longer wait cannot help
+				return fmt.Errorf("#%s not merged: no CI check showed on its head in %s, so no CI started: gh pr checks %s", n, limitText(checksWait), n)
+			}
+			select { // watchChecks ends at once when gh is not read, so the next read waits ciPoll
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(min(ciPoll, max(time.Until(ciEnd), 0))):
+			}
+			continue
 		}
 		if p.State != prMerged {
 			if reason == "" && uerr != nil {
@@ -249,6 +285,15 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 // mergeUpdates is how many times sdlc merge brings a PR up to main before it
 // stops: each merge to main while its CI runs puts it behind again.
 const mergeUpdates = 3
+
+// ciPoll is the least time between two reads of a PR whose CI merge waits
+// for. SDLC_CI_POLL, a test's, shortens it.
+var ciPoll = func() time.Duration {
+	if d, err := time.ParseDuration(os.Getenv("SDLC_CI_POLL")); err == nil {
+		return d
+	}
+	return 10 * time.Second
+}()
 
 // headPoll is how often bringUp asks whether the PR's head has moved.
 var headPoll = 2 * time.Second
