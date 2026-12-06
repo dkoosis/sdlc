@@ -27,6 +27,9 @@ func runReport(ctx context.Context, cli CLI, out io.Writer) error {
 		}
 		return write(out, s)
 	}
+	if cli.Hook {
+		_ = launcher(selfPath(), os.Getenv("HOME")) // a failed write leaves PATH's sdlc as it was
+	}
 	if cli.Hook && !sdlcSession(ctx) {
 		if unread() {
 			return nil
