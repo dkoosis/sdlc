@@ -42,9 +42,15 @@ func pids(dir string) string {
 // A world's processes end with its test, even one a program left running
 // in the background.
 func TestScenarioWorldEndsItsProcesses(t *testing.T) {
+	if testing.Short() {
+		t.Skip("a scenario: make audit runs it")
+	}
 	var dir string
 	t.Cleanup(func() { // after the world's test, which waits for this one as it runs in parallel
-		if left := pids(dir); dir == "" || left != "" {
+		if dir == "" { // the world never started, and its subtest says why
+			return
+		}
+		if left := pids(dir); left != "" {
 			t.Errorf("processes outlived the world %q:\n%s", dir, left)
 		}
 	})
