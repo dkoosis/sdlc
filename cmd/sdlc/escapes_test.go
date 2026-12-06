@@ -433,8 +433,12 @@ func TestEscapes(t *testing.T) {
 	}
 	commit("fix: tidy (#401)", map[string]string{"t1.go": named("peer != \"\"")})
 	commit("fix: tidy (#402)", map[string]string{"t2.go": named("peer == \"\"")})
-	if got, err := readFixes(t.Context(), []pr{{Number: 401}, {Number: 402}}); err != nil || len(got) != 2 || !slices.Equal(got[0].wrote, []string{"(#399)"}) || !slices.Equal(got[1].wrote, []string{"(#399)", "(#400)"}) {
-		t.Fatalf("readFixes = %+v, %v, want #401 to blame #399 alone and #402 #399 and #400", got, err)
+	// A fix that drops an argument from a call, and names the same value
+	// in another function, still blames the line it dropped (#405 blames #404).
+	commit("feat: run (#404)", map[string]string{"r.go": "package a\n\nfunc Run(ctx context.Context, fetch bool) {\n\tgot := run(ctx, func() {\n\t\tuse()\n\t}, fetch)\n\tuse(got)\n}\n"})
+	commit("fix: run (#405)", map[string]string{"r.go": "package a\n\nfunc Run(ctx context.Context, fetch bool) {\n\tgot := run(ctx, func() {\n\t\tuse()\n\t})\n\tuse(got)\n}\n\nfunc other(fetch bool) {\n\tuse(opts{fetch: fetch})\n}\n"})
+	if got, err := readFixes(t.Context(), []pr{{Number: 401}, {Number: 402}, {Number: 405}}); err != nil || len(got) != 3 || !slices.Equal(got[0].wrote, []string{"(#399)"}) || !slices.Equal(got[1].wrote, []string{"(#399)", "(#400)"}) || !slices.Equal(got[2].wrote, []string{"(#404)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #401 to blame #399 alone, #402 #399 and #400, and #405 #404", got, err)
 	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {

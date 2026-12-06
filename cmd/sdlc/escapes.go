@@ -397,7 +397,24 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		at         int // its line in the fixed file
 	}
 	namings := map[string][]naming{} // by Go file, each added "name = part"
+	type placed struct {
+		text string
+		at   int // its line in the fixed file
+	}
+	goAdded := map[string][]placed{}      // by Go file, each added line, trimmed
+	goDeleted := map[string]map[int]int{} // by Go file, each deleted line's number to the fixed file's line before it
 	for d := range diffLines(diff) {
+		if filepath.Ext(d.oldPath) == ".go" {
+			switch d.sign {
+			case '+':
+				goAdded[d.oldPath] = append(goAdded[d.oldPath], placed{strings.TrimSpace(d.text), d.new})
+			case '-':
+				if goDeleted[d.oldPath] == nil {
+					goDeleted[d.oldPath] = map[int]int{}
+				}
+				goDeleted[d.oldPath][d.old] = max(d.new-1, 1)
+			}
+		}
 		if m := newFunc.FindStringSubmatch(d.text); len(m) > 1 && m[1] != "" && filepath.Ext(d.oldPath+d.newPath) == ".go" {
 			switch d.sign {
 			case '+':
@@ -667,6 +684,18 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 			return sets == 1
 		})
 	}
+	// inScope is the added lines of path in the function that held old
+	// line at, so unpacked reads only the fix's own rewrite of that call.
+	inScope := func(path string, at int) []string {
+		fn := scope(path, goDeleted[path][at])
+		var out []string
+		for _, a := range goAdded[path] {
+			if scope(path, a.at) == fn {
+				out = append(out, a.text)
+			}
+		}
+		return out
+	}
 	return func(path, line string, at int) bool {
 		if !blamable(path, line) || carries[path][at] {
 			return false
@@ -678,13 +707,14 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		return !slices.ContainsFunc(added[path], func(a string) bool {
 			return extends(old, a) || makefile(path) && strings.HasPrefix(old, ".PHONY:") && listed(old, a) ||
 				filepath.Ext(path) == ".go" && reshaped(old, a)
-		}) && !split(runs[path], old, widened) && !moved(path, old) && (filepath.Ext(path) != ".go" || !unpacked(old, added[path]))
+		}) && !split(runs[path], old, widened) && !moved(path, old) && (filepath.Ext(path) != ".go" || !unpacked(old, inScope(path, at)))
 	}
 }
 
 // unpacked is whether old, a Go line that goes on a call's arguments after
 // a closing "}" or ")", hands on values an added line of its file, each,
-// sets by name instead: "name: v" in a literal or "x.name = v". The fix
+// sets by name instead, in the function that held old: "name: v" in a
+// literal or "x.name = v". The fix
 // turned the call's place-held arguments into named fields, and each value
 // is what it was (sdlc's fix #855 turned #809's "}, peer != "", func(wt,
 // branch string) bool {" into "unattended: peer != """ and "t.occupied =
