@@ -383,8 +383,9 @@ func writtenAsTask(b *bead) bool {
 	return b.Type == "bug" && strings.HasPrefix(d, "## Goal") && !strings.Contains(d, "Happened:")
 }
 
-// beadIDInProse matches a bead ID in prose: a prefix, a hash and any child numbers.
-var beadIDInProse = regexp.MustCompile(`\b[a-z][a-z0-9]*-[a-z0-9]+(?:\.[0-9]+)*\b`)
+// beadIDInProse matches a bead ID in prose: a prefix, which may hold hyphens,
+// a hash and any child numbers.
+var beadIDInProse = regexp.MustCompile(`\b[a-z][a-z0-9]*(?:-[a-z0-9]+)+(?:\.[0-9]+)*\b`)
 
 // goalLine is the first line of b's goal, clipped: what the bead delivers,
 // which its title may name only in part.
