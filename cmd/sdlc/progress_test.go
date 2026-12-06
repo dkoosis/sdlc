@@ -105,13 +105,17 @@ func TestSweepBoard(t *testing.T) {
 	// A PR skipped or put off is not done, and a reason with a command's stderr stays on its row.
 	p = progress{Done: []item{
 		{Kind: "pr", ID: "12", Title: "fix: a", Outcome: ciPutOff, Why: "CI put off: it runs after the batch"},
-		{Kind: "pr", ID: "13", Title: "test(sweep)!: b", Outcome: "skipped", Why: "skipped: a draft"},
+		{Kind: "pr", ID: "13", Title: "test(sweep)!: b", Outcome: "skipped", Why: "skipped: it is a draft: gh pr ready 13 once it is done"},
+		{Kind: "pr", ID: "15", Title: "fix: d", Outcome: "waiting", Why: "GitHub has not yet said whether it conflicts with main: run sdlc again"},
+		{Kind: kindBead, ID: "x-2", Title: "sweep: a bead whose title has a colon", Outcome: "failed", Why: "not built: exit 1 (6m20s, $0.46); #16 is open on GitHub"},
 		{Kind: "pr", ID: "14", Title: "fix: c", Outcome: "failed", Why: "not merged: exit 1\nthe base branch policy prohibits the merge (it waits for dk: gh pr checks 14)"},
 		{Kind: kindBead, ID: "x-1", Title: "a bead whose PR merged while it built", Outcome: "shipped"},
 	}}
 	want = []string{
 		"✗ #14 c: not merged: exit 1 the base branch policy prohibits the merge (it waits for dk: gh pr checks 14)",
-		"☐ #13 b · skipped: a draft",
+		"✗ x-2 sweep: a bead whose title has a colon: not built: exit 1; #16 is open on GitHub",
+		"☐ #15 d · GitHub has not yet said whether it conflicts with main",
+		"☐ #13 b · skipped: it is a draft",
 		"☐ #12 a · CI put off",
 		"✓ x-1 a bead whose PR merged while it built · shipped",
 	}

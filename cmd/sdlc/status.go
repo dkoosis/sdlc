@@ -458,36 +458,37 @@ func boardRows(p progress, now time.Time) []string {
 	return slices.Concat(held, running, waits, done)
 }
 
-// ccType is a Conventional Commits type before a title: "fix: ",
-// "feat(sweep)!: ".
-var ccType = regexp.MustCompile(`^[a-z]+(\([^)]*\))?!?: `)
+// ccType is a Conventional Commits type before a title, of those
+// prTitle allows: "fix: ", "feat(sweep)!: "; not a bead's "sweep: ".
+var ccType = regexp.MustCompile(`^(feat|fix|docs|refactor|test|chore|perf|build|ci|style|revert)(\([^)]*\))?!?: `)
 
 // bareTitle is a title without its Conventional Commits type, which dk
 // does not act on.
 func bareTitle(t string) string { return ccType.ReplaceAllString(t, "") }
 
-// builderTook is the builder's run time and cost a reason ends with:
-// " (6m20s, $0.46)", and its pre-push review's cost when one ran:
-// " (6m20s, $0.46, review $0.12)".
-var builderTook = regexp.MustCompile(` \(\d[\dhmsµ.]*(, \$\d+\.\d\d)?(, review \$\d+\.\d\d)?\)$`)
+// builderTook is the builder's run time and cost in a reason, at its end
+// or before a "; " the sweep adds after it: " (6m20s, $0.46)", and its
+// pre-push review's cost when one ran: " (6m20s, $0.46, review $0.12)".
+var builderTook = regexp.MustCompile(` \(\d[\dhmsµ.]*(, \$\d+\.\d\d)?(, review \$\d+\.\d\d)?\)(;|$)`)
 
 // heldWhy is a held or failed row's reason whole, but for its builder's
 // run time and cost, and with the home directory written ~.
 func heldWhy(why string) string {
-	why = builderTook.ReplaceAllString(why, "")
+	why = builderTook.ReplaceAllString(why, "$3")
 	if home, err := os.UserHomeDir(); err == nil && home != "" && home != "/" {
 		why = strings.ReplaceAll(why, home+"/", "~/")
 	}
 	return why
 }
 
-// checksCmd is the command a wait's reason ends with, for an agent.
-var checksCmd = regexp.MustCompile(`: gh pr checks \d+$`)
+// agentCmd is the command a wait's reason ends with, for an agent:
+// ": gh pr checks 9", ": gh pr ready 9 once it is done", ": run sdlc again".
+var agentCmd = regexp.MustCompile(`: (gh |run sdlc )[^:;]*$`)
 
 // waitWords is a waiting or skipped PR's reason in its few words: no
 // "waiting: " before it, no command after it; CI is running reads CI running.
 func waitWords(why string) string {
-	why = checksCmd.ReplaceAllString(strings.TrimPrefix(why, "waiting: "), "")
+	why = agentCmd.ReplaceAllString(strings.TrimPrefix(why, "waiting: "), "")
 	if why == "CI is running" {
 		return "CI running"
 	}
