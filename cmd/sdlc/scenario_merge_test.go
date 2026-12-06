@@ -393,7 +393,7 @@ func TestScenarioMergeRerunsStalledRun(t *testing.T) {
 	}
 	// its rerun, queued again, is dated by the rerun's start, not the run's creation
 	w.write("gh/run-view-56", fmt.Sprintf(`{"createdAt":%q,"startedAt":%q}`, ago(3*time.Hour), ago(time.Minute)))
-	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "CI is running") {
+	if got, err := w.sdlc("", "merge", "7", "--wait", "0"); err == nil || !strings.Contains(got, "CI is running") {
 		t.Errorf("a rerun queued a minute was not left to run: %v\n%s", err, got)
 	}
 	// a rerun GitHub refused is not recorded, so the next merge tries again
@@ -432,7 +432,70 @@ func TestScenarioMergeRerunsStalledRun(t *testing.T) {
 	}
 	w.write("gh/pr-view-7", view(`[{"name":"lint","status":"QUEUED","detailsUrl":"https://github.com/o/r/actions/runs/57/job/1"}]`))
 	w.write("gh/run-view-57", fmt.Sprintf(`{"startedAt":%q}`, ago(10*time.Minute)))
-	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "CI is running") || strings.Contains(w.calls(), "run cancel 57") {
+	if got, err := w.sdlc("", "merge", "7", "--wait", "0"); err == nil || !strings.Contains(got, "CI is running") || strings.Contains(w.calls(), "run cancel 57") {
 		t.Errorf("a run queued 10m was not left to run: %v\n%s", err, got)
+	}
+}
+
+// sdlc merge on a PR whose CI still runs waits for it, up to --wait, and
+// then merges, so no caller writes a loop around it; past --wait it says so
+// in one line and exits non-zero (sdlc-tew5).
+func TestScenarioMergeWaitsForCI(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	running := strings.Replace(pull(7, ""), green, fmt.Sprintf(`[{"name":"test","status":"IN_PROGRESS","startedAt":%q}]`, time.Now().UTC().Format(time.RFC3339)), 1)
+	w.write("gh/pr-view-7", running)
+	w.env = append(w.env, "SDLC_CI_POLL=50ms", "SDLC_CHECKS_WAIT=100ms")
+	if got, err := w.sdlc("", "merge", "7", "--wait", "300ms"); err == nil || !strings.Contains(got, "#7 not merged: its CI still runs after 300ms, the limit --wait set: sdlc merge 7 --wait 1h0m0s") || strings.Contains(w.calls(), "pr merge 7") {
+		t.Fatalf("CI running past --wait was not reported as such: %v\n%s", err, got)
+	}
+	// a head that shows no check in checksWait is refused then: no CI started, so a longer wait cannot help
+	w.write("gh/pr-view-7", strings.Replace(pull(7, ""), green, `[]`, 1))
+	w.write("gh/pr-view-7.reopened", "")
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "#7 not merged: no CI check showed on its head in 100ms, so no CI started") || strings.Contains(got, "--wait") {
+		t.Fatalf("a PR with no CI was not refused once checksWait passed: %v\n%s", err, got)
+	}
+	_ = os.Remove(filepath.Join(w.dir, "gh", "pr-view-7.reopened"))
+	// a --wait that ends before checksWait on a head with no check says no check showed, not that CI runs
+	w.env = append(w.env, "SDLC_CHECKS_WAIT=1h")
+	if got, err := w.sdlc("", "merge", "7", "--wait", "300ms"); err == nil || !strings.Contains(got, "#7 not merged: no CI check showed on its head in 300ms") {
+		t.Fatalf("a short wait on a head with no check said CI runs: %v\n%s", err, got)
+	}
+	// a head pushed just now shows no check at first; its CI then goes green, and merge merges
+	w.write("gh/pr-view-7", strings.Replace(pull(7, ""), green, `[]`, 1))
+	w.write("gh/pr-view-7.next", pull(7, ""))
+	w.git("push", "-q", "origin", "feat:main")
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.HasPrefix(got, "#7: CI is running: waiting for it, limit 30m0s\nmerged #7 feat: x\n") {
+		t.Fatalf("merge did not wait for CI and merge: %v\n%s", err, got)
+	}
+}
+
+// A PR whose head shows only sdlc's own statuses, first read over
+// checksWait ago in a repo whose CI runs on every PR, has no CI run: merge
+// says so and names the reopen that starts one, not that CI is running. A
+// head sdlc already reopened is left for dk, and a head first read a moment
+// ago is still taken to be starting its CI (sdlc-s81z).
+func TestScenarioMergeNamesMissingCIRun(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	w.write("work/.github/workflows/check.yml", "on:\n  pull_request:\n")
+	view := strings.Replace(pull(7, ""), `"number":7`, `"number":7,"headRefOid":"h7","mergeable":"MERGEABLE"`, 1)
+	w.write("gh/pr-view-7", strings.Replace(view, green, `[{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
+	w.write("gh/first-status-h7", time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)+"\n")
+	w.env = append(w.env, "SDLC_CHECKS_WAIT=1s")
+	got, err := w.sdlc("", "merge", "7")
+	if err == nil || !strings.Contains(got, "no CI run started on its head") || !strings.Contains(got, "gh pr close 7 && gh pr reopen 7") || strings.Contains(got, "CI is running") {
+		t.Errorf("a head with only sdlc's statuses for an hour was not named as having no CI run: %v\n%s", err, got)
+	}
+	w.write("state/sdlc/ci-restarted", "h7\n")
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "though sdlc closed and reopened it") {
+		t.Errorf("a head reopened before was not left for dk: %v\n%s", err, got)
+	}
+	w.write("gh/first-status-h7", time.Now().UTC().Format(time.RFC3339)+"\n")
+	w.env = append(w.env, "SDLC_CHECKS_WAIT=1m")
+	if got, err := w.sdlc("", "merge", "7", "--wait", "0"); err == nil || !strings.Contains(got, "CI is running") {
+		t.Errorf("a head first read a moment ago was not left for CI to start: %v\n%s", err, got)
 	}
 }

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -227,13 +229,37 @@ func TestScenarioSweepNoSlot(t *testing.T) {
 	w.epics(nil, 1)
 	w.script("claude", noPlugins+`touch "$WORLD/built"`)
 	holdSlots(t, w, machineBuilders)
-	got, err := w.sdlc("", "sweep", "-t", "2s")
-	if err != nil || !strings.HasSuffix(got, "no bead built: all 5 builder slots on this machine are held, by other sweeps or sdlc health") {
-		t.Fatalf("got %v\n%s", err, got)
-	}
+	sweepUntilWaiting(t, w, "sweep")
 	if _, err := os.Stat(w.dir + "/built"); err == nil {
 		t.Error("a builder ran with no slot free")
 	}
+}
+
+// sweepUntilWaiting runs a sweep of args with an hour's limit until it says
+// it waits for a builder slot, then stops it: the line comes once the sweep
+// reaches its slot check, however long a loaded machine takes to get there,
+// where a short limit would end first and say only "time's up".
+func sweepUntilWaiting(t *testing.T, w *world, args ...string) {
+	t.Helper()
+	cmd := exec.Command(sdlcBin, append(args, "-t", "1h")...)
+	cmd.Dir, cmd.Env = w.work, w.env
+	out, err := cmd.StdoutPipe()
+	must(t, err)
+	must(t, cmd.Start())
+	// no limit of its own: a sweep that ends without the line fails the
+	// test, and one that hangs is go test's -timeout to end
+	var got []string
+	for sc := bufio.NewScanner(out); sc.Scan(); {
+		got = append(got, sc.Text())
+		if strings.HasPrefix(sc.Text(), "next bead: waiting: no builder slot free on this machine until ") {
+			must(t, cmd.Process.Signal(os.Interrupt))
+			_, _ = io.Copy(io.Discard, out)
+			_ = cmd.Wait()
+			return
+		}
+	}
+	_ = cmd.Wait()
+	t.Fatalf("the sweep did not say it waits for a slot:\n%s", strings.Join(got, "\n"))
 }
 
 // A sweep with no builder of its own waits for a slot another sweep holds,
@@ -298,10 +324,7 @@ func TestScenarioSweepNoSlotTriage(t *testing.T) {
 	w.bd("comments", "add", id, "stopped at the time limit, 2 of 2: it changed nothing.")
 	w.script("claude", noPlugins+`touch "$WORLD/built"`)
 	holdSlots(t, w, machineBuilders)
-	got, err := w.sdlc("", "sweep", id, "-t", "2s")
-	if err != nil || !strings.HasSuffix(got, "no bead built: all 5 builder slots on this machine are held, by other sweeps or sdlc health") {
-		t.Fatalf("got %v\n%s", err, got)
-	}
+	sweepUntilWaiting(t, w, "sweep", id)
 	if _, err := os.Stat(w.dir + "/built"); err == nil {
 		t.Error("a triage run started with no slot free")
 	}
@@ -422,13 +445,19 @@ exit 1`)
 // ships #8 with a finding; Slow ends only once #8's fix has started, and
 // the fix waits up to 10s for sdlc status to stop naming Slow. When Slow
 // leaves changes, its stop line prints then, and Later, ready in a third
-// epic, is not started once the fix ends.
+// epic at a lower priority, is not started once the fix ends.
 func TestScenarioSweepBuilderEndsDuringAnotherPR(t *testing.T) {
 	for name, dirty := range map[string]bool{"clean": false, "left changes": true} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			ids := w.epics([]string{"Ship", "Slow", "Later"}, 1, 1, 1)
 			ship, slow, later := ids[0], ids[1], ids[2]
+			// bd ready breaks a tie of equal creation times either way, and
+			// Later picked before Slow left Slow to start after the fix
+			// (sdlc-nfp7): Later and its epic, at a lower priority, are
+			// picked last, since the sweep picks an epic before a bead.
+			epic, _, _ := strings.Cut(later, ".")
+			w.bd("update", later, epic, "--priority", "3")
 			if dirty {
 				w.write("dirty", "")
 			}

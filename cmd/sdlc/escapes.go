@@ -501,7 +501,7 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 	// widened is whether a keeps old whole but for "|| x" or "&& x"
 	// inserted, where x calls a function the fix adds.
 	widened := func(old, a string) bool {
-		if a == "" || a[0] != old[0] {
+		if len(a) <= len(old) || a[0] != old[0] {
 			return false
 		}
 		p := 0
@@ -512,7 +512,7 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		for q < len(old)-p && old[len(old)-1-q] == a[len(a)-1-q] {
 			q++
 		}
-		if p+q != len(old) || len(a) <= len(old) {
+		if p+q != len(old) {
 			return false
 		}
 		// An insertion before text it ends with reads as one later: "x && !"

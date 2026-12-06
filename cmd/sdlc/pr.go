@@ -97,6 +97,21 @@ type check struct {
 // (ratingStatus) or the gate (gateStatus), not a check CI ran.
 func notCI(c check) bool { return c.Context == ratingStatus || c.Context == gateStatus }
 
+// replaces says whether run o of a check replaces run c of it: o has not
+// finished and c has, else o started later. A queued re-run has no start time
+// yet (gh gives 0001-01-01), so its start alone would leave the failure it
+// answers standing.
+func replaces(o, c check) bool {
+	if done(o) != done(c) {
+		return done(c)
+	}
+	return o.StartedAt > c.StartedAt
+}
+
+// done says whether a check run has finished. A status context (State) has
+// no run status, so it counts as finished.
+func done(c check) bool { return c.Status == "" || c.Status == "COMPLETED" }
+
 // hasCI says whether any check on the PR's head is CI's, not sdlc's own.
 func (p pr) hasCI() bool {
 	return slices.ContainsFunc(p.Checks, func(c check) bool { return !notCI(c) })
@@ -105,7 +120,7 @@ func (p pr) hasCI() bool {
 // ci is the PR's checks in one word: failing, running or green. A PR with
 // no checks yet is running: main requires the check job. A run that a newer
 // run of the same check replaced is not read: GitHub cancels the first of
-// two runs started together, and a re-run answers a failure. The rating
+// two runs started together, and a re-run answers a failure, queued or\n// started (replaces). The rating
 // (ratingStatus) and the gate (gateStatus) are not checks: a PR that has only
 // them is still running, and a failing gate does not make its CI fail.
 func (p pr) ci() string {
@@ -113,7 +128,7 @@ func (p pr) ci() string {
 	for _, c := range p.Checks {
 		switch {
 		case notCI(c):
-		case c.Name != "" && slices.ContainsFunc(p.Checks, func(o check) bool { return o.Name == c.Name && o.StartedAt > c.StartedAt }):
+		case c.Name != "" && slices.ContainsFunc(p.Checks, func(o check) bool { return o.Name == c.Name && replaces(o, c) }):
 		case slices.Contains([]string{"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}, c.Conclusion),
 			c.State == "FAILURE", c.State == "ERROR":
 			return "failing"
@@ -244,7 +259,7 @@ func searchElsewhere(ctx context.Context, state string) ([]pr, error) {
 	}
 	q := `user:{owner} is:pr ` + state + ` -repo:{owner}/{repo} ` + closing
 	// the fields a Closes line and prFor read
-	prs, err := searchPRs[pr](ctx, q, "number title body url headRefName baseRefName mergedAt")
+	prs, err := searchPRs[pr](ctx, q, "number title body url headRefName headRefOid baseRefName mergedAt")
 	for i := range prs {
 		prs[i].Elsewhere = true
 	}
@@ -572,3 +587,6 @@ func (p pr) name() string {
 	}
 	return "#" + strconv.Itoa(p.Number)
 }
+
+// conflicting is a PR's Mergeable when it conflicts with main.
+const conflicting = "CONFLICTING"
