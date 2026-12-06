@@ -130,9 +130,13 @@ func TestScenarioBanner(t *testing.T) {
 	note := "! " + line + "\n"
 	w.write("state/sdlc/health/notes/mnemd.txt", line+"\n")
 	w.write("state/sdlc/health/notes/pick.txt", "")
-	if got := both(); strings.Count(strings.ReplaceAll(got, "\n  ", " "), job+note) != 2 || strings.Count(got, "! ") != 4 {
+	// a source that gives no answer adds its own ! line, as GitHub did on a
+	// loaded CI runner (sdlc-s6ky); the notes lines stand beside it
+	w.write("gh/elsewhere-slow", "")
+	if got := strings.ReplaceAll(both(), "\n  ", " "); strings.Count(got, job+note) != 2 || strings.Contains(got, note+"! ") || !strings.Contains(got, "! PRs in other repos unavailable") {
 		t.Errorf("a notes line: want %q whole after %q in both banners, and nothing for an empty file:\n%s", note, job, got)
 	}
+	must(t, os.Remove(w.dir+"/gh/elsewhere-slow"))
 	notes := filepath.Join(w.dir, "state", "sdlc", "health", "notes")
 	old := now.Add(-49 * time.Hour)
 	must(t, os.Chtimes(filepath.Join(notes, "mnemd.txt"), old, old))
