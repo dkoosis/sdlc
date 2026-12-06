@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -291,7 +293,8 @@ func newWorld(t *testing.T) *world {
 	slot(t)
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	w := &world{t: t, dir: dir, work: dir + "/work"}
-	w.env = append(slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, "MNEMD_SHOW=") }), "WORLD="+dir, "HOME="+dir, "HEAVY_LOCK_DIR="+dir+"/heavy.lock", "PATH="+dir+"/bin:"+os.Getenv("PATH"),
+	w.watch()
+	w.env = append(slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, "MNEMD_SHOW=") || strings.HasPrefix(e, "SDLC_DEPTH=") }), "WORLD="+dir, "HOME="+dir, "HEAVY_LOCK_DIR="+dir+"/heavy.lock", "PATH="+dir+"/bin:"+os.Getenv("PATH"),
 		"XDG_STATE_HOME="+dir+"/state", "XDG_CONFIG_HOME="+dir+"/config", "CLAUDE_CONFIG_DIR="+dir+"/claude", "SDLC_VAULT="+dir+"/vault",
 		"NO_COLOR=1", "GIT_CONFIG_GLOBAL="+gitConfig, "GIT_CONFIG_NOSYSTEM=1", "SDLC_HEADLESS=", "CLAUDE_CODE_ENTRYPOINT=cli",
 		"CLAUDE_CODE_SESSION_ID=", "CODEX_THREAD_ID=", // a test names its session; the one running the tests is not it
@@ -409,12 +412,62 @@ func (w *world) script(name, body string) {
 }
 
 // run runs a program in dir with the world's environment and returns its
-// output, stderr included.
+// output, stderr included. The program runs in a process group of its own,
+// killed at the test's deadline. Wait waits a second at most, once the
+// program exits or is killed, for a background child that holds its output
+// open, and leaves that child to world.watch.
 func (w *world) run(dir, stdin, name string, args ...string) (string, error) {
-	cmd := exec.Command(name, args...)
+	ctx, cancel := context.WithCancel(context.Background())
+	if d, ok := w.t.Deadline(); ok {
+		ctx, cancel = context.WithDeadline(context.Background(), d)
+	}
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir, cmd.Env, cmd.Stdin = dir, w.env, strings.NewReader(stdin)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second // its timer starts at exit too, where Cancel never runs
 	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
+}
+
+// endWorld kills each process of the world in $D: each that has WORLD=$D
+// in its environment (worldPids), as all the world starts do and their
+// children inherit, or names $D in its arguments; each with its process group, but
+// never the test's own group $G, which holds go test and whatever ran it.
+// It matches through ENVIRON, so neither it nor awk names the world itself.
+const endWorld = `for p in $(` + worldPids + `) $(pgrep -f "$D/"); do
+  g=$(ps -o pgid= -p "$p" | tr -d ' ')
+  [ -n "$g" ] && [ "$g" -gt 1 ] && [ "$g" != "$G" ] && kill -KILL -"$g" 2>/dev/null
+  kill -KILL "$p" 2>/dev/null
+done
+exit 0`
+
+// worldPids lists each process with WORLD=$D in its environment: ps
+// prints environments with -E on macOS, which hides those of Apple's own
+// binaries, and with e on Linux.
+const worldPids = `{ ps -axEww -o pid= -o command= 2>/dev/null || ps axeww -o pid= -o command=; } | awk 'index($0 " ", "WORLD=" ENVIRON["D"] " ") {print $1}'`
+
+// watch ends the world's processes with its test (sdlc-lwux): t.Cleanup
+// runs endWorld, and a watchdog runs it a second after the test process
+// dies without its cleanup, killed or out of time, as then neither
+// t.Cleanup nor TestMain's RemoveAll runs. The watchdog has the folder in
+// D, not WORLD, so endWorld spares it.
+func (w *world) watch() {
+	env := []string{"D=" + w.dir, "P=" + strconv.Itoa(os.Getpid()), "G=" + strconv.Itoa(syscall.Getpgrp()), "PATH=/usr/bin:/bin"}
+	dog := exec.Command("/bin/sh", "-c", `while kill -0 "$P" 2>/dev/null; do sleep 1; done
+`+endWorld)
+	dog.Env, dog.SysProcAttr = env, &syscall.SysProcAttr{Setpgid: true}
+	must(w.t, dog.Start())
+	w.t.Cleanup(func() {
+		_ = syscall.Kill(-dog.Process.Pid, syscall.SIGKILL)
+		_ = dog.Wait()
+		end := exec.Command("/bin/sh", "-c", endWorld)
+		end.Env = env
+		if out, err := end.CombinedOutput(); err != nil {
+			w.t.Errorf("ending the world's processes: %v\n%s", err, out)
+		}
+	})
 }
 
 func (w *world) must(dir, name string, args ...string) string {
