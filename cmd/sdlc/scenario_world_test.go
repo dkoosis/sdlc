@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -14,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -284,7 +282,6 @@ type world struct {
 	t         *testing.T
 	dir, work string
 	env       []string
-	mu        sync.Mutex // world.run's appends to .pgids
 }
 
 func newWorld(t *testing.T) *world {
@@ -297,7 +294,7 @@ func newWorld(t *testing.T) *world {
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	w := &world{t: t, dir: dir, work: dir + "/work"}
 	w.watch()
-	w.env = append(slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, "MNEMD_SHOW=") }), "WORLD="+dir, "HOME="+dir, "HEAVY_LOCK_DIR="+dir+"/heavy.lock", "PATH="+dir+"/bin:"+os.Getenv("PATH"),
+	w.env = append(slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, "MNEMD_SHOW=") || strings.HasPrefix(e, "SDLC_DEPTH=") }), "WORLD="+dir, "HOME="+dir, "HEAVY_LOCK_DIR="+dir+"/heavy.lock", "PATH="+dir+"/bin:"+os.Getenv("PATH"),
 		"XDG_STATE_HOME="+dir+"/state", "XDG_CONFIG_HOME="+dir+"/config", "CLAUDE_CONFIG_DIR="+dir+"/claude", "SDLC_VAULT="+dir+"/vault",
 		"NO_COLOR=1", "GIT_CONFIG_GLOBAL="+gitConfig, "GIT_CONFIG_NOSYSTEM=1", "SDLC_HEADLESS=", "CLAUDE_CODE_ENTRYPOINT=cli",
 		"CLAUDE_CODE_SESSION_ID=", "CODEX_THREAD_ID=", // a test names its session; the one running the tests is not it
@@ -416,7 +413,8 @@ func (w *world) script(name, body string) {
 
 // run runs a program in dir with the world's environment and returns its
 // output, stderr included. The program runs in a process group of its own,
-// killed at the test's deadline and as the world ends (world.watch).
+// killed at the test's deadline, when Wait also stops waiting on a
+// background child that holds its output open; world.watch ends the rest.
 func (w *world) run(dir, stdin, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	if d, ok := w.t.Deadline(); ok {
@@ -427,37 +425,30 @@ func (w *world) run(dir, stdin, name string, args ...string) (string, error) {
 	cmd.Dir, cmd.Env, cmd.Stdin = dir, w.env, strings.NewReader(stdin)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Start(); err != nil {
-		return "", err
+	if d, ok := w.t.Deadline(); ok {
+		cmd.WaitDelay = max(time.Until(d), time.Second)
 	}
-	w.mu.Lock()
-	f, err := os.OpenFile(w.dir+"/.pgids", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err == nil {
-		_, _ = fmt.Fprintln(f, cmd.Process.Pid)
-		_ = f.Close()
-	}
-	w.mu.Unlock()
-	err = cmd.Wait()
-	return strings.TrimSpace(out.String()), err
+	out, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
 }
 
-// endWorld kills, by group, each program world.run started ($D/.pgids) and
-// each process that names the world's folder $D in its arguments, with the
-// rest of its group; never the test's own group $G, which holds go test and
-// whatever ran it.
-const endWorld = `for g in $(cat "$D/.pgids" 2>/dev/null) $(for p in $(pgrep -f "$D/"); do ps -o pgid= -p "$p"; done); do
-  [ "$g" -gt 1 ] && [ "$g" != "$G" ] && kill -KILL -"$g" 2>/dev/null
+// endWorld kills each process of the world in $D: each that has WORLD=$D
+// in its environment, as all the world starts do and their children
+// inherit, or names $D in its arguments; each with its process group, but
+// never the test's own group $G, which holds go test and whatever ran it.
+// It matches through ENVIRON, so neither it nor awk names the world itself.
+const endWorld = `for p in $(ps axeww -o pid= -o command= | awk 'index($0 " ", "WORLD=" ENVIRON["D"] " ") {print $1}') $(pgrep -f "$D/"); do
+  g=$(ps -o pgid= -p "$p" | tr -d ' ')
+  [ -n "$g" ] && [ "$g" -gt 1 ] && [ "$g" != "$G" ] && kill -KILL -"$g" 2>/dev/null
+  kill -KILL "$p" 2>/dev/null
 done
-pkill -KILL -f "$D/"
 exit 0`
 
 // watch ends the world's processes with its test (sdlc-lwux): t.Cleanup
 // runs endWorld, and a watchdog runs it a second after the test process
 // dies without its cleanup, killed or out of time, as then neither
-// t.Cleanup nor TestMain's RemoveAll runs. The watchdog names the folder
-// only in its environment, so endWorld spares it.
+// t.Cleanup nor TestMain's RemoveAll runs. The watchdog has the folder in
+// D, not WORLD, so endWorld spares it.
 func (w *world) watch() {
 	env := []string{"D=" + w.dir, "P=" + strconv.Itoa(os.Getpid()), "G=" + strconv.Itoa(syscall.Getpgrp()), "PATH=/usr/bin:/bin"}
 	dog := exec.Command("/bin/sh", "-c", `while kill -0 "$P" 2>/dev/null; do sleep 1; done

@@ -67,14 +67,17 @@ func TestScenarioWorldEndsItsProcesses(t *testing.T) {
 }
 
 // A scenario's sdlc sweep, its builder and the builder's children end
-// within seconds of its test process being killed, when no cleanup runs.
+// within seconds of its test process being killed, when no cleanup runs,
+// though the test started the sweep itself, in its own process group.
 func TestScenarioSweepEndsWhenItsTestIsKilled(t *testing.T) {
 	if at := os.Getenv("SDLC_LWUX_WORLD"); at != "" { // the test killed: a sweep whose builder never ends
 		w := newWorld(t)
 		w.epics(nil, 1)
 		w.script("claude", noPlugins+`touch "$WORLD/building"; while :; do sleep 1; done`)
 		must(t, os.WriteFile(at, []byte(w.dir+"\n"+strings.TrimSuffix(sdlcBin, "/.bin/sdlc")), 0o644))
-		_, _ = w.sdlc("", "sweep")
+		sweep := exec.Command(sdlcBin, "sweep") // not world.run, as some scenarios start theirs
+		sweep.Dir, sweep.Env = w.work, w.env
+		_ = sweep.Run()
 		return
 	}
 	if testing.Short() {

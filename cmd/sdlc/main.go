@@ -29,7 +29,8 @@ func main() {
 	// after the hand-off, which runs main again in the copy it hands to
 	if refused := deeper(); refused != "" {
 		fmt.Fprintln(os.Stderr, refused)
-		os.Exit(2)
+		os.Exit(1) // not 2, which Claude Code reads from a hook as a block: a refused delegate hook would refuse every tool call
+
 	}
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
