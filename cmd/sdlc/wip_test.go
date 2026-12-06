@@ -296,7 +296,9 @@ func TestWipHookKeepsOldPluginFolder(t *testing.T) {
 		t.Fatalf("sdlc --hook wip from the old copy: %v, %q", err, out)
 	}
 	fi, err := os.Stat(marker)
-	must(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if age := time.Since(fi.ModTime()); age > time.Minute {
 		t.Errorf("the old copy's .orphaned_at is %v old after its hook ran, want stamped now: Claude Code deletes the folder at 14 days", age.Round(time.Hour))
 	}
