@@ -18,23 +18,26 @@ import (
 // the vault; each is in the health line and lands as a bead under the health
 // epic. A night whose beads fail to file (an injected fault) reads them all
 // again the next night; a second good night files none again and reads no
-// escape twice (sdlc-tj6p).
+// escape twice (sdlc-tj6p). Fix #3 blames #1 and #6, both reviewed: one
+// escape, so one line and one bead (sdlc-5t2x).
 func TestScenarioHealthNightlyChecks(t *testing.T) {
 	w := newWorld(t)
 	for _, c := range []struct{ subject, file, name, v string }{
-		{"feat: a (#1)", "a", "A", "1"}, {"feat: b (#2)", "b", "B", "1"}, {"fix: a (#3)", "a", "A", "2"}, {"fix: b (#3)", "b", "B", "2"},
+		{"feat: a (#1)", "a", "A", "1"}, {"feat: b (#2)", "b", "B", "1"}, {"feat: d (#6)", "d", "D", "1"},
+		{"fix: a (#3)", "a", "A", "2"}, {"fix: d (#3)", "d", "D", "2"}, {"fix: b (#3)", "b", "B", "2"},
 		{"feat: c (#4)", "c", "C", "1"}, {"fix: c (#5)", "c", "C", "2"},
 	} {
 		w.write("work/"+c.file+".go", "package main\n\nfunc "+c.name+"() int {\n\treturn "+c.v+"\n}\n")
 		w.git("add", "-A")
-		if c.subject == "fix: a (#3)" { // #3 fixes a and b in one commit
+		if c.subject == "fix: a (#3)" || c.subject == "fix: d (#3)" { // #3 fixes a, d and b in one commit
 			continue
 		}
 		w.git("commit", "-q", "-m", c.subject)
 	}
 	w.git("push", "-q", "origin", "main")
 	ago := func(h int) string { return time.Now().UTC().Add(-time.Duration(h) * time.Hour).Format(time.RFC3339) }
-	w.write("gh/pr-list-merged", `[{"number":5,"title":"fix: c","body":"a setting changed after #4 merged","mergedAt":"`+ago(1)+`"},
+	w.write("gh/pr-list-merged", `[{"number":6,"title":"feat: d","mergedAt":"`+ago(2)+`","reviews":[{"author":{"login":"copilot-pull-request-reviewer"},"body":"ok"}]},
+{"number":5,"title":"fix: c","body":"a setting changed after #4 merged","mergedAt":"`+ago(1)+`"},
 {"number":4,"title":"feat: c","mergedAt":"`+ago(2)+`","reviews":[{"author":{"login":"cubic-dev-ai"},"body":"ok"}]},
 {"number":3,"title":"fix: a","mergedAt":"`+ago(1)+`"},
 {"number":2,"title":"feat: b","mergedAt":"`+ago(2)+`"},
@@ -68,7 +71,7 @@ exec `+bdPath+` "$@"`)
 	must(t, os.Remove(w.dir+"/bd-create.fail"))
 	out := night()
 	for _, want := range []string{
-		"review escapes: fix #3 blames #1, reviewed by cubic",
+		"review escapes: fix #3 blames #1 (reviewed by cubic) and #6 (reviewed by copilot)",
 		"bd lint: " + epic + " lacks ## Success Criteria",
 		iced + " under " + epic + " is deferred with no date or owner",
 		epic + "'s beads do not add up to its goal: no bead ships it",
@@ -85,11 +88,14 @@ exec `+bdPath+` "$@"`)
 	if strings.Contains(out, "fix #5 blames #4") || !strings.Contains(out, "set aside as not in its diff: #5 on #4, a setting outside the repo changed") {
 		t.Errorf("an escape no reviewer could have seen in the diff was listed, or not set aside:\n%s", out)
 	}
-	if log, _ := os.ReadFile(w.dir + "/state/sdlc/health/log.tsv"); !strings.Contains(string(log), "nightly: review escapes: fix #3 blames #1") {
+	if log, _ := os.ReadFile(w.dir + "/state/sdlc/health/log.tsv"); !strings.Contains(string(log), "nightly: review escapes: fix #3 blames #1 (reviewed by cubic) and #6") {
 		t.Errorf("the health log holds no nightly escape line:\n%s", log)
 	}
 	filed := w.bd("list", "--title-contains", "", "--limit", "0")
-	for _, want := range []string{"Review escape: fix #3 blames #1", "bd lint: " + epic, iced + " under", epic + "'s beads do not add up", "The vault passes mnemd lint"} {
+	if n := strings.Count(filed, "Review escape: fix #3"); n != 1 {
+		t.Errorf("fix #3, blaming #1 and #6, filed %d beads, not one:\n%s", n, filed)
+	}
+	for _, want := range []string{"Review escape: fix #3 blames #1, #6", "bd lint: " + epic, iced + " under", epic + "'s beads do not add up", "The vault passes mnemd lint"} {
 		if !strings.Contains(filed, want) {
 			t.Errorf("no bead %q filed:\n%s", want, filed)
 		}

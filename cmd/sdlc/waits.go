@@ -156,7 +156,7 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (w wait, b bot, wh
 	switch {
 	case p.Draft:
 		return onDraft, bot{}, "it is a draft: gh pr ready " + n + " once it is done"
-	case p.Mergeable == "CONFLICTING":
+	case p.Mergeable == conflicting:
 		return onConflicts, bot{}, "conflicts with main: rebase " + p.Branch + " onto main and push"
 	case ci == "failing":
 		return onFailing, bot{}, "CI is failing: gh pr checks " + n
