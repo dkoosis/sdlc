@@ -413,8 +413,9 @@ func (w *world) script(name, body string) {
 
 // run runs a program in dir with the world's environment and returns its
 // output, stderr included. The program runs in a process group of its own,
-// killed at the test's deadline, when Wait also stops waiting on a
-// background child that holds its output open; world.watch ends the rest.
+// killed at the test's deadline. Wait waits a second at most, once the
+// program exits or is killed, for a background child that holds its output
+// open, and leaves that child to world.watch.
 func (w *world) run(dir, stdin, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	if d, ok := w.t.Deadline(); ok {
@@ -425,9 +426,7 @@ func (w *world) run(dir, stdin, name string, args ...string) (string, error) {
 	cmd.Dir, cmd.Env, cmd.Stdin = dir, w.env, strings.NewReader(stdin)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	if d, ok := w.t.Deadline(); ok {
-		cmd.WaitDelay = max(time.Until(d), time.Second)
-	}
+	cmd.WaitDelay = time.Second // its timer starts at exit too, where Cancel never runs
 	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }

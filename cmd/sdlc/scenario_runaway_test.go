@@ -125,3 +125,19 @@ func TestScenarioSweepEndsWhenItsTestIsKilled(t *testing.T) {
 		}
 	}
 }
+
+// A program that exits and leaves a child holding its output open returns
+// from world.run in a second, not at the test's deadline.
+func TestWorldRunReturnsPastALingeringChild(t *testing.T) {
+	w := &world{t: t, env: os.Environ()}
+	dir := t.TempDir()
+	t.Cleanup(func() { _ = exec.Command("/bin/sh", "-c", `kill "$(cat "$0/child")"`, dir).Run() })
+	start := time.Now()
+	out, _ := w.run(dir, "", "/bin/sh", "-c", "echo hi; sleep 30 & echo $! > child; exit 0")
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("run took %v past the program's exit, want about a second", took)
+	}
+	if out != "hi" {
+		t.Errorf("run printed %q, want hi", out)
+	}
+}
