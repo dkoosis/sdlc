@@ -27,11 +27,12 @@ var (
 	ansi      = regexp.MustCompile("\x1b\\[[0-9;]*m")
 	waiting   = regexp.MustCompile(`: waiting(: | for its CI)`)
 	sweepEnds = regexp.MustCompile(`^(sweep exited: |\[killed\])`)
-	// calm is a bead building or checked, or a PR shipped or merged: the
+	// calm is a bead building or checked, or a PR shipped or merged (alone,
+	// in a batch or while its builder ran): the
 	// board above the prompt and sdlc status show these, so they stay in
 	// the file. Any other line, a shape not seen before among them, is
 	// relayed, so no failure is silent.
-	calm = regexp.MustCompile(`: (building, limit \S+|checking|\S+: shipped as \S+( \([^)]*\))?)$|[:;] merged$`)
+	calm = regexp.MustCompile(`: (building, limit \S+|checking|\S+: (shipped|merged) as \S+( \([^)]*\))?|merged, on its batch's one CI run in #[0-9]+)$|[:;] merged$`)
 )
 
 // watchState is the watch's place: when the sweep's watch first ran, when

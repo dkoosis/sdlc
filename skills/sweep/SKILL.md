@@ -53,6 +53,7 @@ duration and time limit.
 and `<pr>` is `https://github.com/<owner>/<repo>/pull/<n>`, both in the repo
 the sweep runs in, which may not be the session's.
 
-- `sweep ended: …`, then a line for each PR and bead it did: relay them to
-  dk as `✓ **merged** [#1278](<pr>) <title>` and in the forms above. These
-  say what landed and the questions left for him.
+- `sweep ended: …`, then a line for each PR and bead it did: the closing
+  report, the one place the transcript names what landed. Relay each line,
+  what landed as `✓ **merged** [#1278](<pr>) <title>` and the rest in the
+  forms above: these are the questions left for him.

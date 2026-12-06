@@ -163,6 +163,8 @@ mn-pddk The garden tending loop moves its measure in a week, or is cut: building
   Reading the bead.
 mn-pddk The garden tending loop moves its measure in a week, or is cut: opus: no PR opened, see mn-pddk.log (1m45s, $0.59)
   Writing the test.
+#1037 feat: mnemd's recall reads the new index: merged, on its batch's one CI run in #1040
+mn-3ss2.4 mnemd's capture names the session: opus: merged as #1038 (3m2s, $0.40)
 #1036 feat: mnemd's hooks show each nug by the claim it makes: left for dk: CI failed twice on TestScenarioBanner
 `
 
