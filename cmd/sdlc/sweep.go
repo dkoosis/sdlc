@@ -1540,7 +1540,7 @@ func conflictFiles(ctx context.Context, branch string) string {
 	}
 	// merge-tree exits 1 on a conflict, so its output is read either way
 	out, _ := exec.CommandContext(ctx, "git", "merge-tree", "--write-tree", "--name-only", "--no-messages", "origin/main", "origin/"+branch).Output() // #nosec G204 -- git, with argv never given to a shell
-	files := strings.Fields(string(out))
+	files := strings.Split(strings.TrimSpace(string(out)), "\n")
 	if len(files) < 2 { // the first is the merged tree
 		return ""
 	}
