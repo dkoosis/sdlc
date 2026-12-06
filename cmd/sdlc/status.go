@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -323,29 +324,74 @@ func sweepLine(ctx context.Context) string {
 // boardDone is how many done items the board shows.
 const boardDone = 3
 
-// minutes is d to the minute: "32m" under an hour, else "1h 5m" (hm).
+// quietAfter is how long a sweep may print nothing before its board's
+// header warns: the interval of sdlc watch's status line, whose "printed
+// nothing" alarm fires after as long.
+const quietAfter = 30 * time.Minute
+
+// minutes is d to the minute: "32m" under an hour, else "1h04m".
 func minutes(d time.Duration) string {
 	if d < time.Hour {
 		return fmt.Sprintf("%dm", int(d.Minutes()))
 	}
-	return hm(d)
+	return fmt.Sprintf("%dh%02dm", int(d.Hours()), int(d.Minutes())%60)
 }
 
 // sweepBoard is the repo's running sweep as the lines the band above
-// Claude Code's prompt paints (hooks/register.tsx), from the status file
-// and ps alone, so it is quick enough to run every few seconds: a header,
-// then boardRows. sweep: none running when none runs.
+// Claude Code's prompt paints (hooks/register.tsx), from the status file,
+// ps and lsof alone, so it is quick enough to run every few seconds: a
+// header (boardHead), then boardRows. sweep: none running when no live
+// process holds the status file.
 func sweepBoard(ctx context.Context) []string {
 	common, err := commonDir(ctx)
 	p, running := sweepRunning(common)
 	if err != nil || !running {
 		return []string{"sweep: none running"}
 	}
-	head := "▌ sweep · " + filepath.Base(p.Repo)
-	if d := elapsed(ctx, p.PID); d > 0 {
-		head += " · running " + minutes(d)
+	now := time.Now()
+	quiet := time.Duration(-1)
+	if t := lastOutput(ctx, p.PID, sweepStatus(common)); !t.IsZero() {
+		quiet = now.Sub(t)
 	}
-	return append([]string{head}, boardRows(p, time.Now())...)
+	return append([]string{boardHead(filepath.Base(p.Repo), elapsed(ctx, p.PID), quiet)}, boardRows(p, now)...)
+}
+
+// boardHead is the board's first line: the repo, how long its sweep's
+// process has run, and how long since it last wrote; a warning (▲) once
+// that is quietAfter or more. A part that could not be read (zero ran,
+// negative quiet) is left out.
+func boardHead(repo string, ran, quiet time.Duration) string {
+	head := "▌ sweep · " + repo
+	if quiet >= quietAfter {
+		head = "▲ sweep · " + repo
+	}
+	if ran > 0 {
+		head += " · " + minutes(ran)
+	}
+	if quiet >= 0 {
+		head += " · last output " + minutes(quiet) + " ago"
+	}
+	return head
+}
+
+// lastOutput is when the sweep's process pid last wrote: the later of its
+// stdout file's mtime, which lsof finds, and its status file's; zero when
+// neither is read. A stdout that is a pipe has no mtime, so the status
+// file alone counts then.
+func lastOutput(ctx context.Context, pid int, status string) time.Time {
+	var last time.Time
+	if fi, err := os.Stat(status); err == nil {
+		last = fi.ModTime()
+	}
+	out, _ := command(ctx, "lsof", "-p", strconv.Itoa(pid), "-a", "-d", "1", "-Fn")
+	for l := range strings.Lines(out) {
+		if path, ok := strings.CutPrefix(strings.TrimSpace(l), "n"); ok {
+			if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() && fi.ModTime().After(last) {
+				last = fi.ModTime()
+			}
+		}
+	}
+	return last
 }
 
 // boardRows is a line for each item of p, most urgent first: each held

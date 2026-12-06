@@ -83,7 +83,7 @@ func TestSweepBoard(t *testing.T) {
 	want := []string{
 		"✗ mn-tpf1.7 the signal file names each client's overdue RTM tasks: no PR opened, see /Users/dkoosis/.local/state/sdlc/sweep/mn-tpf1.7.log (43s, $0.24)",
 		"▲ #1280 feat: page-lines counts RTM tasks per client: left for dk: it waits for dk: the bead asks for a count the RTM list does not hold",
-		"▣ mn-tpf1.6 the signal file lists RTM tasks due today or overdue, by client · 1h 5m",
+		"▣ mn-tpf1.6 the signal file lists RTM tasks due today or overdue, by client · 1h05m",
 		"▣ #900 fix: a fix that only names a call's arguments blames no PR for them · 3m",
 		"☐ #1279 fix: mnemd recall reads the vault once a call: waiting: CI is running: gh pr checks 1279",
 		"✓ #1278 fix: mnemd page-lines shows a face page's RTM count again · merged",
@@ -125,8 +125,30 @@ func TestSweepBoard(t *testing.T) {
 	out.Reset()
 	must(t, Status{Sweep: true}.run(t.Context(), &out))
 	// ps says the test has run 0s in its first second, and the header then leaves its time out.
-	if head := "▌ sweep · " + filepath.Base(x); !strings.HasPrefix(out.String(), head) {
-		t.Errorf("a running sweep's board starts %q, want %q", out.String(), head)
+	if head := "▌ sweep · " + filepath.Base(x); !strings.HasPrefix(out.String(), head) || !strings.Contains(out.String(), " · last output 0m ago\n") {
+		t.Errorf("a running sweep's board starts %q, want %q and its last output", out.String(), head)
+	}
+	// The pulse is read from what the process wrote, not from what it says:
+	// a status file untouched for 40 minutes (go test's stdout is a pipe) warns.
+	old := time.Now().Add(-40 * time.Minute)
+	must(t, os.Chtimes(sweepStatus(running.Common), old, old))
+	out.Reset()
+	must(t, Status{Sweep: true}.run(t.Context(), &out))
+	if head := "▲ sweep · " + filepath.Base(x); !strings.HasPrefix(out.String(), head) || !strings.Contains(out.String(), " · last output 40m ago\n") {
+		t.Errorf("a quiet sweep's board starts %q, want %q and its last output 40m ago", out.String(), head)
+	}
+	for _, c := range []struct {
+		ran, quiet time.Duration
+		want       string
+	}{
+		{64 * time.Minute, 3 * time.Minute, "▌ sweep · mnemd · 1h04m · last output 3m ago"},
+		{64 * time.Minute, quietAfter - time.Second, "▌ sweep · mnemd · 1h04m · last output 29m ago"},
+		{64 * time.Minute, 42 * time.Minute, "▲ sweep · mnemd · 1h04m · last output 42m ago"},
+		{0, -1, "▌ sweep · mnemd"},
+	} {
+		if got := boardHead("mnemd", c.ran, c.quiet); got != c.want {
+			t.Errorf("boardHead(%v, %v) = %q, want %q", c.ran, c.quiet, got, c.want)
+		}
 	}
 	running.end("time's up")
 	out.Reset()

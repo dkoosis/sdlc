@@ -4,7 +4,7 @@ import { POLL_MS, boardOf, githubUrl, hrefOf, piecesOf } from './register'
 
 // What `sdlc status --sweep` prints for a running sweep (cmd/sdlc TestSweepBoard pins the words).
 const BOARD = [
-  '▌ sweep · mnemd · running 53m',
+  '▌ sweep · mnemd · 53m · last output 3m ago',
   "✗ mn-tpf1.7 the signal file names each client's overdue RTM tasks: no PR opened, see /Users/dkoosis/.local/state/sdlc/sweep/mn-tpf1.7.log (43s, $0.24)",
   '▲ #1280 feat: page-lines counts RTM tasks per client: left for dk: it waits for dk: the bead asks for a count the RTM list does not hold',
   '▣ mn-tpf1.6 the signal file lists RTM tasks due today or overdue, by client · 32m',
@@ -17,6 +17,13 @@ const LINKS = { root: '/Users/dkoosis/Projects/dk/mnemd', repoUrl: 'https://gith
 test('the board is the lines under the gutter header; no sweep is no board', () => {
   expect(boardOf(`${BOARD}\n`)).toHaveLength(6)
   expect(boardOf('sweep: none running\n')).toEqual([])
+  // A sweep quiet past sdlc watch's alarm opens with a warning header, painted as one.
+  const quiet = boardOf('▲ sweep · mnemd · 1h04m · last output 42m ago\n')
+  expect(quiet).toHaveLength(1)
+  expect(piecesOf(quiet[0] ?? '', LINKS)).toEqual([
+    { text: '▲', color: '#d7af5f', bold: true },
+    { text: ' sweep · mnemd · 1h04m · last output 42m ago', color: '#d7af5f', bold: true },
+  ])
   expect(boardOf('')).toEqual([])
 })
 
@@ -87,7 +94,7 @@ test('while a sweep runs the band shows its board, linked; when it ends the band
   await start($)
   await clock.advance(0)
   const ui = await $.ui.mount(BAND)
-  expect((await ui.find({ type: 'Text', text: /sweep · mnemd/ }))?.text).toBe('▌ sweep · mnemd · running 53m')
+  expect((await ui.find({ type: 'Text', text: /sweep · mnemd/ }))?.text).toBe('▌ sweep · mnemd · 53m · last output 3m ago')
   expect((await ui.find({ type: 'Link', text: 'mn-tpf1.6' }))?.props.href).toBe(
     'http://127.0.0.1:7777/?repo=%2FUsers%2Fdkoosis%2FProjects%2Fdk%2Fmnemd&bead=mn-tpf1.6',
   )

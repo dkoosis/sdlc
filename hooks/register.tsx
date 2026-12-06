@@ -37,10 +37,10 @@ const PAINT: Record<string, { glyph: Paint; rest: Paint }> = {
   '✓': { glyph: { color: PASS }, rest: { dimColor: true } },
 }
 
-/** The board's lines from the command's output: none unless it opens with the gutter, as `sweep: none running` does not. */
+/** The board's lines from the command's output: none unless it opens with its header (▌, or ▲ when the sweep has gone quiet), as `sweep: none running` does not. */
 export function boardOf(stdout: string): Board {
   const lines = stdout.split('\n').filter(l => l.trim())
-  return lines[0]?.startsWith('▌') ? lines : []
+  return /^[▌▲] sweep · /.test(lines[0] ?? '') ? lines : []
 }
 
 export type Links = { root: string; repoUrl?: string }
