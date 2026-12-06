@@ -335,8 +335,14 @@ func stray(exe, onPath, home string) string {
 // home, or one with no marker, the copy installed now, is left alone; a
 // failure is ignored, as the hook must still run.
 func keepPluginFolder(root, home string, now time.Time) {
-	cache := filepath.Join(home, ".claude", "plugins", "cache") + string(filepath.Separator)
-	if root == "" || home == "" || !strings.HasPrefix(filepath.Clean(root), cache) {
+	if root == "" || home == "" {
+		return
+	}
+	cache := filepath.Join(home, ".claude", "plugins", "cache")
+	if resolved, err := filepath.EvalSymlinks(cache); err == nil {
+		cache = resolved // root comes from selfPath, symlinks resolved
+	}
+	if !strings.HasPrefix(filepath.Clean(root), cache+string(filepath.Separator)) {
 		return
 	}
 	marker := filepath.Join(root, ".orphaned_at")
