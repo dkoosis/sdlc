@@ -627,7 +627,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			if err := claim(ctx, b); err != nil {
 				starting.Unlock()
 				_ = slot.Close()
-				d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "left", Why: "not claimed: " + err.Error()}
+				d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: outcomeLeft, Why: "not claimed: " + err.Error()}
 				if err := write(out, b.ID+" "+b.Title+": skipped, "+d.Why+"\n"); err != nil {
 					fail(err)
 					continue
@@ -1364,7 +1364,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	head += headSb1279.String()
 	// said is the PR's line and its entry in the status
 	said := func(outcome, why string) (string, item) {
-		if outcome == "left" && p.Mergeable == conflicting {
+		if outcome == outcomeLeft && p.Mergeable == conflicting {
 			why += conflictFiles(ctx, p.Branch)
 		}
 		return head + why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcome, Why: why, PR: p.Number}
@@ -1376,7 +1376,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		case err != nil:
 			return said("failed", err.Error())
 		case blocked:
-			return said("left", "left for dk: "+line)
+			return said(outcomeLeft, "left for dk: "+line)
 		case line != "":
 			return said("waiting", line)
 		}
@@ -1467,14 +1467,14 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			left := fmt.Sprintf("left for dk after %d rounds of fixes: %s", fixRounds, why)
 			b, ok := s.prBead(ctx, p)
 			if !ok {
-				return said("left", left)
+				return said(outcomeLeft, left)
 			}
 			line, settled, err := s.triageRun(ctx, out, b, fmt.Sprintf("its PR #%d is refused after %d rounds of fixes: %s", p.Number, fixRounds, why), true)
 			if err != nil {
 				line = "not triaged: " + err.Error()
 			}
 			if err := write(out, head+"triaged: "+line+"\n"); err != nil || !settled {
-				return said("left", left)
+				return said(outcomeLeft, left)
 			}
 			s.status.set(func() { rounds[p.Number]-- }) // one more round
 		default:
@@ -1484,11 +1484,11 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			f := s
 			f.oneFix = s.oneFix && rounds[p.Number]+1 < fixRounds
 			if fail := f.fix(ctx, out, p, head+doing+"\n"); fail == errLeft.Error() {
-				return said("left", "stopped: "+fail)
+				return said(outcomeLeft, "stopped: "+fail)
 			} else if fail == errNoSlot.Error() { // not dk's call (sdlc-vcgj)
 				return said("waiting", "waiting: "+fail+", until the sweep's time was up; its next pass answers it")
 			} else if fail != "" {
-				return said("left", "left for dk: "+fail)
+				return said(outcomeLeft, "left for dk: "+fail)
 			}
 			s.status.set(func() { rounds[p.Number]++ })
 			if f.oneFix { // its CI runs while the beads build
@@ -1505,11 +1505,11 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	switch do {
 	case sweepMerge:
 		if held := heldLocally(ctx, p); held != "" {
-			return said("left", "left for dk: "+held)
+			return said(outcomeLeft, "left for dk: "+held)
 		}
 		replayed, ran, why := s.replayGate(ctx, out, head, p)
 		if why != "" {
-			return said("left", strings.Join(append(replayed, "left for dk: "+why), "; "))
+			return said(outcomeLeft, strings.Join(append(replayed, "left for dk: "+why), "; "))
 		}
 		if ran {
 			// a replay can run an hour: main, a finding or a bot may have
@@ -1549,11 +1549,11 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		}
 		return said("waiting", "waiting: "+why)
 	case ciLeft:
-		return said("left", "left for dk: no CI started on its head, though sdlc closed and reopened it: gh pr checks "+n)
+		return said(outcomeLeft, "left for dk: no CI started on its head, though sdlc closed and reopened it: gh pr checks "+n)
 	case "skip":
 		return said("skipped", "skipped: "+why)
 	}
-	return said("left", "left for dk: "+why)
+	return said(outcomeLeft, "left for dk: "+why)
 }
 
 // isConflict says whether err is gh pr update-branch's refusal of a PR
@@ -1937,22 +1937,45 @@ var reopenPause = 2 * time.Second
 // checkRun is one check as gh pr checks --json gives it.
 type checkRun struct{ Name, Bucket string }
 
+// checksPoll is how often watchChecks asks GitHub for a PR's checks.
+var checksPoll = 10 * time.Second
+
+// checksReadTries is how many failed reads in a row end watchChecks' wait:
+// about a minute of them at checksPoll.
+const checksReadTries = 6
+
 // watchChecks waits for PR n's CI to finish, asking GitHub every 10s, as gh
 // pr checks --watch does. sdlc's own statuses (sdlc/review, sdlc/gate) are not
 // CI, and the watch waits on CI alone. Right after a push GitHub may show no
 // check yet, so it asks again each second until a check shows or checksWait
 // passes. Once checks show, it waits as
-// long as CI runs or ctx lasts. It says none when each read it made worked
-// and no check showed in checksWait: no CI started.
+// long as CI runs or ctx lasts. A gh call that fails, as on a 502 or a TLS
+// timeout, is tried again at the next poll; only checksReadTries failed in a
+// row end the wait, since a batch that quit on one would land its PRs one at
+// a time just as its run passed (sdlc-vd36). It says none when each read it
+// made worked and no check showed in checksWait: no CI started.
 func watchChecks(ctx context.Context, n string) (none bool) {
 	stop := time.Now().Add(checksWait)
+	failed := 0
 	for {
 		var checks []checkRun
-		err := ghJSON(ctx, &checks, "pr", "checks", n, "--json", "name,bucket")
+		raw, err := command(ctx, "gh", "pr", "checks", n, "--json", "name,bucket")
+		switch {
 		//nolint:gocritic // gh reports no checks only as text; it has no typed error
-		if err != nil && !strings.Contains(err.Error(), "no checks reported") {
+		case err != nil && !strings.Contains(err.Error(), "no checks reported"):
+			if failed++; failed >= checksReadTries || ctx.Err() != nil {
+				return false // the read after says what CI said
+			}
+			select {
+			case <-ctx.Done():
+				return false
+			case <-time.After(checksPoll):
+			}
+			continue
+		case err == nil && decode(raw, &checks) != nil:
 			return false // the read after says what CI said
 		}
+		failed = 0
 		checks = slices.DeleteFunc(checks, func(c checkRun) bool { return strings.HasPrefix(c.Name, "sdlc/") })
 		// a bot posts its skip seconds after a head moves, before CI shows,
 		// so a skip alone ends the wait only once checksWait has passed
@@ -1966,7 +1989,7 @@ func watchChecks(ctx context.Context, n string) (none bool) {
 		case len(checks) > 0 && !slices.ContainsFunc(checks, func(c checkRun) bool { return c.Bucket == "pending" }):
 			return false
 		}
-		wait := 10 * time.Second
+		wait := checksPoll
 		if len(checks) == 0 {
 			wait = time.Second
 		}
