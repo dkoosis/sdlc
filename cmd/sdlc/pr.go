@@ -117,6 +117,9 @@ func (p pr) hasCI() bool {
 	return slices.ContainsFunc(p.Checks, func(c check) bool { return !notCI(c) })
 }
 
+// ciRunning is what ci says of CI that has not finished.
+const ciRunning = "running"
+
 // ci is the PR's checks in one word: failing, running or green. A PR with
 // no checks yet is running: main requires the check job. A run that a newer
 // run of the same check replaced is not read: GitHub cancels the first of
@@ -137,7 +140,7 @@ func (p pr) ci() string {
 		}
 	}
 	if running {
-		return "running"
+		return ciRunning
 	}
 	return "green"
 }

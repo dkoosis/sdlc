@@ -197,6 +197,36 @@ func TestScenarioSweepBatchHandsOn(t *testing.T) {
 	}
 }
 
+// A timed sweep builds while its batch's CI runs, and comes back and lands
+// the batch on that one run once it has passed, with no second push of the
+// batch (sdlc-neyr). The batch's CI ends only once the bead's builder has
+// started: a sweep that waits for it first builds nothing before its time is
+// up.
+func TestScenarioSweepBuildsWhileBatchCIRuns(t *testing.T) {
+	w, _ := batchWorld(t, `[{"status":"IN_PROGRESS","conclusion":""}]`)
+	w.bd("create", "Build four", "--silent")
+	g, err := os.ReadFile(w.dir + "/bin/.gh")
+	must(t, err)
+	w.script("gh", ciEndsOnBuild(string(g)))
+	// the builder starts: the batch's CI passes on the head it was pushed at
+	w.script("claude", noPlugins+`case "$(cat)" in *"Build bead"*) printf '%s' '`+green+`' > "$WORLD/gh/batch-ci"; jq -c '.statusCheckRollup=`+green+`' "$WORLD/gh/pr-view-9" > "$WORLD/v" && mv "$WORLD/v" "$WORLD/gh/pr-view-9"; git -C "$WORLD/origin.git" rev-parse sdlc-batch > "$WORLD/batch-head"; touch "$WORLD/built";; esac`)
+	w.env = append(w.env, "SDLC_CHECKS_WAIT=5s") // a sweep that fails this ends sooner
+	got, _ := w.sdlc("", "sweep", "-t", "90s")
+	building := strings.Index(got, ": building, limit")
+	if !strings.HasPrefix(got, "batch of #5, #6 and #7: testing them together on main in #9") || building < 0 {
+		t.Fatalf("want the batch pushed, then a bead built:\n%s", got)
+	}
+	for _, n := range []string{"5", "6", "7"} {
+		if at := strings.Index(got, "#"+n+" feat: feat"+n+": merged, on its batch's one CI run in #9\n"); at < building {
+			t.Errorf("#%s did not land on its batch's run after the bead began:\n%s", n, got)
+		}
+	}
+	at, _ := os.ReadFile(w.dir + "/batch-head")
+	if now := w.must(w.dir, "git", "-C", w.dir+"/origin.git", "rev-parse", "sdlc-batch"); len(at) == 0 || strings.TrimSpace(string(at)) != now {
+		t.Errorf("the batch was pushed again after its CI began, at %s, now %s", at, now)
+	}
+}
+
 // A batch PR whose only checks skipped it, as a workflow that skips drafts
 // does, ran no CI: it lands none of its PRs.
 func TestScenarioSweepBatchSkipped(t *testing.T) {
