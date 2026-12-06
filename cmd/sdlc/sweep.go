@@ -1339,7 +1339,11 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			s.status.set(func() { rounds[p.Number]-- }) // one more round
 		default:
 			doing, _ := fixPrompt(p)
-			if fail := s.fix(ctx, out, p, head+doing+"\n"); fail == errLeft.Error() {
+			// the build comes back only to a PR with a round left, so a
+			// PR's last round waits for its CI here
+			f := s
+			f.oneFix = s.oneFix && rounds[p.Number]+1 < fixRounds
+			if fail := f.fix(ctx, out, p, head+doing+"\n"); fail == errLeft.Error() {
 				return said("left", "stopped: "+fail)
 			} else if fail == errNoSlot.Error() { // not dk's call (sdlc-vcgj)
 				return said("waiting", "waiting: "+fail+", until the sweep's time was up; its next pass answers it")
@@ -1347,7 +1351,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 				return said("left", "left for dk: "+fail)
 			}
 			s.status.set(func() { rounds[p.Number]++ })
-			if s.oneFix { // its CI runs while the beads build
+			if f.oneFix { // its CI runs while the beads build
 				s.shipped[p.Number] = true
 				return said("waiting", "waiting: its fix is pushed; the sweep builds and comes back to it once its CI has run")
 			}
