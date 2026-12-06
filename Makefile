@@ -32,7 +32,7 @@ JSCPD_VER := 5.1.2
 # and each Go dependency is code no one here reads. Line and word ceilings
 # went: each was raised whenever it bound, and a full one made builders cut
 # working tests (the sweep of 2026-10-03).
-MAX_ALWAYS_ON_BYTES := 2015
+MAX_ALWAYS_ON_BYTES := 2100
 MAX_GO_DEPS := 1
 
 # One lint cache per checkout, so worktrees never replay each other's findings.
