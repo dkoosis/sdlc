@@ -890,7 +890,7 @@ func TestScenarioSweepFixWaitsForSlot(t *testing.T) {
 		built bool
 		want  string
 	}{
-		"a slot frees":    {free: 3 * time.Second, t: "30s", built: true, want: "#5 feat: x: answering its review\n#5 feat: x: merged\n"},
+		"a slot frees":    {free: 3 * time.Second, t: "30s", built: true, want: "#5 feat: x: answering its review\n#5 feat: x: waiting: its fix is pushed"},
 		"no slot by then": {t: "3s", want: "#5 feat: x: waiting: all 5 builder slots on this machine are held, by other sweeps or sdlc health, until the sweep's time was up; its next pass answers it\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -946,6 +946,48 @@ func TestScenarioSweepFixWaitsAfterOtherPRs(t *testing.T) {
 	if merged < 0 || waiting < merged {
 		t.Errorf("want #6 merged, then #5 waiting for a slot:\n%s", got)
 	}
+}
+
+// A PR whose CI keeps failing holds up neither the green PRs after it nor
+// the beads: its fix waits until every other PR has had its step, and a
+// timed sweep gives it one round before it builds, then comes back to it,
+// even when main's red builds nothing (sdlc-vejz).
+func TestScenarioSweepFailingCIHoldsUpNothing(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false},{"number":6,"isDraft":false}]`)
+	w.write("gh/pr-view-5", strings.Replace(pull(5, ""), "SUCCESS", "FAILURE", 1))
+	w.write("gh/pr-view-6", pull(6, ""))
+	w.script("claude", noPlugins+"cat > /dev/null\n") // its fixes never turn #5 green
+	got, _ := w.sdlc("", "sweep", "-t", "60s")
+	merged, fixing, building := strings.Index(got, "#6 feat: x: merged"), strings.Index(got, "#5 feat: x: fixing its CI"), strings.Index(got, ": building, limit")
+	if merged < 0 || fixing < merged || building < fixing {
+		t.Fatalf("want #6 merged, then #5's fix, then a bead built:\n%s", got)
+	}
+	if n := strings.Count(got[:building], "#5 feat: x: fixing its CI"); n != 1 {
+		t.Errorf("#5 had %d rounds of fixes before the bead built, want 1:\n%s", n, got)
+	}
+
+	t.Run("main is red", func(t *testing.T) {
+		w := newWorld(t)
+		w.epic()
+		w.branch()
+		w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+		w.write("gh/pr-view-5", strings.Replace(pull(5, ""), "SUCCESS", "FAILURE", 1))
+		w.write("gh/run-list", `[{"databaseId":41,"conclusion":"failure"}]`)
+		w.write("gh/run-view-41", `{"jobs":[{"name":"test","conclusion":"failure"}]}`)
+		// the fix's CI is still running when the build halts, and passes
+		// on the sweep's second read of its checks
+		w.write("gh/pr-view-5-green", pull(5, ""))
+		w.script("claude", noPlugins+"cat > /dev/null\n"+`printf '%s' '`+strings.Replace(pull(5, ""), green, `[{"status":"IN_PROGRESS","conclusion":""}]`, 1)+`' > "$WORLD/gh/pr-view-5"`+"\n")
+		w.script("gh", strings.Replace(fakes["gh"], `"pr comment")`, `"pr checks") if [ -e "$WORLD/ci-read" ]; then cp "$WORLD/gh/pr-view-5-green" "$WORLD/gh/pr-view-5"; echo '[{"name":"check","bucket":"pass"}]'; else touch "$WORLD/ci-read"; echo '[{"name":"check","bucket":"pending"}]'; fi; exit 0;;
+"pr comment")`, 1))
+		got, _ := w.sdlc("", "sweep", "-t", "60s")
+		if !strings.Contains(got, "#5 feat: x: merged\n") || !strings.HasSuffix(got, "no bead built: main is red: test fails") {
+			t.Fatalf("want #5 merged once its fix is green, though main's red builds nothing:\n%s", got)
+		}
+	})
 }
 
 // The builder works on the PR's branch as GitHub holds it: a commit pushed
@@ -1127,7 +1169,7 @@ kill -`+sig+` $PPID; sleep 10
 func TestScenarioSweepStopsOnChangesAfterFix(t *testing.T) {
 	for name, tt := range map[string]struct{ builder, want, on string }{
 		"changes left": {"echo '// unsaved' >> main.go\n", "#5 feat: x: stopped: the builder left uncommitted changes\n", "feat"},
-		"clean":        {"echo '{}' > \"$WORLD/gh/threads\"\n", "#5 feat: x: answering its review\n#5 feat: x: merged\n", "main"},
+		"clean":        {"echo '{}' > \"$WORLD/gh/threads\"\n", "#5 feat: x: merged\n", "main"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
