@@ -445,13 +445,17 @@ exit 1`)
 // ships #8 with a finding; Slow ends only once #8's fix has started, and
 // the fix waits up to 10s for sdlc status to stop naming Slow. When Slow
 // leaves changes, its stop line prints then, and Later, ready in a third
-// epic, is not started once the fix ends.
+// epic at a lower priority, is not started once the fix ends.
 func TestScenarioSweepBuilderEndsDuringAnotherPR(t *testing.T) {
 	for name, dirty := range map[string]bool{"clean": false, "left changes": true} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			ids := w.epics([]string{"Ship", "Slow", "Later"}, 1, 1, 1)
 			ship, slow, later := ids[0], ids[1], ids[2]
+			// bd ready breaks a tie of equal creation times either way, and
+			// Later picked before Slow left Slow to start after the fix
+			// (sdlc-nfp7): Later's lower priority picks it last.
+			w.bd("update", later, "--priority", "3")
 			if dirty {
 				w.write("dirty", "")
 			}
