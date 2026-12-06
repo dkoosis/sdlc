@@ -209,7 +209,7 @@ func fixPrompt(p pr) (doing, prompt string) {
 	checkedOut := " (" + p.Title + "). Its branch, " + p.Branch + ", is checked out. No one is watching, so ask no questions.\n"
 	tail := " Do not merge the PR. " + shipGate + "\nLeave no uncommitted changes."
 	switch {
-	case p.Mergeable == "CONFLICTING":
+	case p.Mergeable == conflicting:
 		return "rebasing it onto main", "Rebase PR #" + n + checkedOut +
 			"1. Rebase it onto main: git fetch origin main, then git rebase origin/main. Resolve each conflict so both sides' changes stand, and run the tests of the files you resolved; sdlc ship runs make check (R40).\n" +
 			"2. Push: sdlc ship --closes none --title '" + title + "' < /dev/null." + tail

@@ -617,6 +617,46 @@ func TestScenarioSweepUpdateFailsCI(t *testing.T) {
 	}
 }
 
+// A PR GitHub cannot bring up to main, for a conflict it had not yet
+// marked, goes to the builder to bring up to main; once it has pushed, the
+// sweep merges the PR as any other. One the builder cannot resolve is left
+// open with the files in conflict named (sdlc-viza).
+func TestScenarioSweepConflictGoesToBuilder(t *testing.T) {
+	for name, c := range map[string]struct{ builder, want string }{
+		"resolved": {
+			builder: `rm "$WORLD/gh/update-fails" "$WORLD/gh/behind"`,
+			want:    "#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: rebasing it onto main\n#5 feat: x: merged\n",
+		},
+		"not resolved": {
+			builder: "exit 0",
+			want:    "#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: rebasing it onto main\n#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: rebasing it onto main\n#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: left for dk after 2 rounds of fixes: conflicts with main: rebase feat onto main and push; files in conflict: cmd/x.go\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch()
+			// main changes the line feat changed, so the two conflict
+			w.write("work/cmd/x.go", "package main\n// main\n")
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "main")
+			w.git("push", "-q", "origin", "main")
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+			w.write("gh/pr-view-5", pull(5, ""))
+			w.write("gh/behind", "1\n")
+			w.write("gh/update-fails", "")
+			w.script("claude", noPlugins+"cat > /dev/null\n"+c.builder+"\n")
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			if err != nil || !strings.HasPrefix(got+"\n", c.want) {
+				t.Fatalf("got %v\n%s\nwant\n%s", err, got, c.want)
+			}
+			if merged := strings.Contains(w.calls(), "pr merge"); merged != (name == "resolved") {
+				t.Errorf("merged #5: %v; calls:\n%s", merged, w.calls())
+			}
+		})
+	}
+}
+
 // A PR brought up to main may show no check at first: gh pr checks says so
 // and exits, and the sweep waits for the check to show and finish, then
 // merges the PR, not leaves it waiting (sdlc-bxi).
