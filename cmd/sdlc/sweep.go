@@ -839,7 +839,9 @@ func (l *syncWriter) Write(p []byte) (int, error) {
 // left, for CI that runs (sdlc-8cc3), once for each head, so a hung check is
 // not waited on again; it gives a PR the sweep can act on (failing CI, a
 // finding, a conflict, a merge) its step, once for each head and step
-// (sdlc-1ilk), when the PR is the sweep's own. It says whether it acted on
+// (sdlc-1ilk), when the PR is the sweep's own. PRs it would merge anyway it
+// lands on one CI run first (batch), as a batch the opening pass left to its
+// CI (sdlc-neyr). It says whether it acted on
 // any, and names each PR it could not act on, with why: another bead's,
 // waiting for dk, its rounds of fixes used up, or already seen to at its
 // head.
@@ -857,6 +859,15 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 		if mine, err = s.scopePRs(ctx); err != nil {
 			return false, nil, err
 		}
+	}
+	// a batch the opening pass left to its CI is waited for and lands here
+	landed, err := s.batch(ctx, out, slices.Sorted(maps.Keys(nums)), mine, bench)
+	if err != nil {
+		return false, nil, err
+	}
+	for n := range landed {
+		delete(nums, n)
+		acted = true
 	}
 	for _, n := range slices.Sorted(maps.Keys(nums)) {
 		p, threads, err := readPR(ctx, strconv.Itoa(n))
@@ -1369,6 +1380,12 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		}
 		return head + why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcome, Why: why, PR: p.Number}
 	}
+	// comeBack leaves the PR to its CI, which runs while the beads build:
+	// the build's passes over what the sweep shipped come back to it
+	comeBack := func(what string) (string, item) {
+		s.shipped[p.Number], s.fixed[p.Number] = true, true
+		return said("waiting", "waiting: "+what+"the sweep builds and comes back to it once its CI has run")
+	}
 	do, b, why := sweepStep(p, threads, bench)
 	w, _, _ := waitsOn(p, threads, bench)
 	if mayUnstick(w) { // a stalled run is rerun once, as sdlc merge does
@@ -1431,7 +1448,13 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		case do == "update" && updated: // main moved again while its CI ran
 			return said("waiting", "brought up to main; its CI runs again")
 		case do == "update":
-			if err := write(out, head+"bringing it up to main and waiting for its CI\n"); err != nil {
+			// the opening pass of a timed sweep builds while its CI runs
+			later := s.oneFix && rounds[p.Number] < fixRounds
+			doing := "bringing it up to main and waiting for its CI"
+			if later {
+				doing = "bringing it up to main"
+			}
+			if err := write(out, head+doing+"\n"); err != nil {
 				return said("failed", err.Error())
 			}
 			if _, err := command(ctx, "gh", "pr", "update-branch", n); isConflict(err) {
@@ -1449,6 +1472,9 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 				return said("failed", "brought up to main, but its head is not read: "+err.Error())
 			} else if !moved {
 				return said("waiting", fmt.Sprintf("brought up to main, but its head on GitHub is still %s after %s", p.Head, checksWait))
+			}
+			if later {
+				return comeBack("")
 			}
 			// the read below says what CI said
 			if none := s.watchCI(ctx, n); none && p.hasCI() {
@@ -1491,9 +1517,8 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 				return said("left", "left for dk: "+fail)
 			}
 			s.status.set(func() { rounds[p.Number]++ })
-			if f.oneFix { // its CI runs while the beads build
-				s.shipped[p.Number], s.fixed[p.Number] = true, true
-				return said("waiting", "waiting: its fix is pushed; the sweep builds and comes back to it once its CI has run")
+			if f.oneFix {
+				return comeBack("its fix is pushed; ")
 			}
 		}
 		if p, threads, err = readPR(ctx, n); err != nil {
