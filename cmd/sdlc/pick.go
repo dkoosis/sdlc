@@ -186,7 +186,7 @@ func keptEpics(ctx context.Context, all, cands []bead, prs []pr, tried map[strin
 			}
 		}
 		tried[e.ID] = true
-		d := item{Kind: kindBead, ID: e.ID, Title: e.Title, Outcome: "left", Why: why}
+		d := item{Kind: kindBead, ID: e.ID, Title: e.Title, Outcome: outcomeLeft, Why: why}
 		if p := prFor(prs, e.ID); p != nil {
 			d.Why, d.PR = why+"; in PR "+p.ref(), localPR(p)
 		}
@@ -428,7 +428,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 		}
 		seen[b.ID] = true
 		w, num := why(*b, false)
-		skipped = append(skipped, item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "left", Why: w, PR: num})
+		skipped = append(skipped, item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: outcomeLeft, Why: w, PR: num})
 	}
 	return bead{}, false, skipped
 }

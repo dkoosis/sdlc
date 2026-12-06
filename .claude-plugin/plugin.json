@@ -1,6 +1,7 @@
 {
   "name": "sdlc",
-  "description": "Keeps every session pointed at dk's goal: a banner with the North Star, the epic, the last handoff and the next step, and one skill for each thing sdlc writes or does.",
+  "description": "Keeps every session pointed at dk's goal: a banner with the North Star, the epic, the last handoff and the next step, and one skill for each thing sdlc writes or does. While a sweep runs, a mod paints its state in the band above the prompt.",
+  "types": "./types/index.d.ts",
   "author": {
     "name": "dkoosis"
   }
