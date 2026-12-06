@@ -323,8 +323,16 @@ func TestEscapes(t *testing.T) {
 	commit("feat: x (#194)", map[string]string{"x.go": "package a\n\nfunc X(a []int) bool {\n\treturn !any(a, func(b int) bool {\n\t\treturn has(b)\n\t})\n}\n"})
 	commit("fix: x (#195)", map[string]string{"x.go": "package a\n\nfunc X(a []int) bool {\n\tstale := func(a []int) bool { return len(a) > 9 }\n\treturn !any(a, func(b int) bool {\n\t\treturn has(b)\n\t}) && !stale(a)\n}\n"})
 	commit("fix: x (#196)", map[string]string{"x.go": "package a\n\nfunc X(a []int) bool {\n\tstale := func(a []int) bool { return len(a) > 9 }\n\treturn !any(a, func(b int) bool {\n\t\treturn has(b)\n\t}) && !stale(a) && len(a) > 0\n}\n"})
-	if got, err := readFixes(t.Context(), []pr{{Number: 195}, {Number: 196}}); err != nil || len(got) != 2 || len(got[0].wrote) != 0 || !slices.Equal(got[1].wrote, []string{"(#195)"}) {
-		t.Fatalf("readFixes = %+v, %v, want #195 to blame no one and #196 to blame #195", got, err)
+	// The same, with "&& !x" inserted before an "&& !" the line had, which
+	// reads as "x && !" inserted one clause later (sdlc's fix #851 added
+	// "&& !split(…)" before #843's "&& !moved(path, old)"): #296 blames no one.
+	commit("fix: x (#296)", map[string]string{"x.go": "package a\n\nfunc X(a []int) bool {\n\tstale := func(a []int) bool { return len(a) > 9 }\n\treturn !any(a, func(b int) bool {\n\t\treturn has(b)\n\t}) && !fresh(a) && !stale(a) && len(a) > 0\n}\n\nfunc fresh(a []int) bool {\n\treturn len(a) < 2\n}\n"})
+	// An "&&" inside a string the fix changes, past an escaped quote, is no clause: #298 still
+	// blames #297.
+	commit("feat: q (#297)", map[string]string{"q.go": "package a\n\nfunc Q(s string) bool {\n\treturn strings.Contains(s, \"say \\\" && done\")\n}\n"})
+	commit("fix: q (#298)", map[string]string{"q.go": "package a\n\nfunc Q(s string) bool {\n\treturn strings.Contains(s, \"say \\\" && \"+status()+\" && done\")\n}\n\nfunc status() string {\n\treturn \"open\"\n}\n"})
+	if got, err := readFixes(t.Context(), []pr{{Number: 195}, {Number: 196}, {Number: 296}, {Number: 298}}); err != nil || len(got) != 4 || len(got[0].wrote) != 0 || !slices.Equal(got[1].wrote, []string{"(#195)"}) || len(got[2].wrote) != 0 || !slices.Equal(got[3].wrote, []string{"(#297)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #195 and #296 to blame no one, #196 to blame #195 and #298 #297", got, err)
 	}
 	// A fix that cuts a line down to its own tail, the cut line starting with
 	// the tail's first letter, blames the PR that wrote it and does not panic
