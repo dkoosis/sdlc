@@ -80,7 +80,7 @@ func TestSweepBoard(t *testing.T) {
 			{Kind: "pr", ID: "1280", Title: "feat: page-lines counts RTM tasks per client", Outcome: "left", Why: "left for dk: it waits for dk: the bead asks for a count the RTM list does not hold", PR: 1280},
 			{Kind: "pr", ID: "1278", Title: "fix: mnemd page-lines shows a face page's RTM count again", Outcome: "merged", Why: "merged", PR: 1278},
 			{Kind: "pr", ID: "909", Title: "feat: sdlc watch prints only lines that need dk, not building, shipped or merged", Outcome: "waiting", Why: "waiting: CI is running: gh pr checks 909", PR: 909},
-			{Kind: kindBead, ID: "mn-tpf1.7", Title: "the signal file names each client's overdue RTM tasks", Outcome: "failed", Why: "no PR opened, see /Users/someone/.local/state/sdlc/sweep/mn-tpf1.7.log (6m20s, $0.46)"},
+			{Kind: kindBead, ID: "mn-tpf1.7", Title: "the signal file names each client's overdue RTM tasks", Outcome: "failed", Why: "no PR opened, see /Users/someone/.local/state/sdlc/sweep/mn-tpf1.7.log (6m20s, $0.46, review $0.12)"},
 			{Kind: kindBead, ID: "sdlc-v2y3.43", Title: "Review escape: fix #860 blames #514, reviewed by pre-push+test", Outcome: "failed", Why: "no PR opened, see /Users/someone/.local/state/sdlc/sweep/sdlc-v2y3.43.log (43s, $0.24)"},
 		},
 	}

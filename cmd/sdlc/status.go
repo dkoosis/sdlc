@@ -466,8 +466,10 @@ var ccType = regexp.MustCompile(`^[a-z]+(\([^)]*\))?!?: `)
 // does not act on.
 func bareTitle(t string) string { return ccType.ReplaceAllString(t, "") }
 
-// builderTook is the builder's run time and cost a reason ends with: " (6m20s, $0.46)".
-var builderTook = regexp.MustCompile(` \(\d[\dhmsµ.]*(, \$\d+\.\d\d)?\)$`)
+// builderTook is the builder's run time and cost a reason ends with:
+// " (6m20s, $0.46)", and its pre-push review's cost when one ran:
+// " (6m20s, $0.46, review $0.12)".
+var builderTook = regexp.MustCompile(` \(\d[\dhmsµ.]*(, \$\d+\.\d\d)?(, review \$\d+\.\d\d)?\)$`)
 
 // heldWhy is a held or failed row's reason whole, but for its builder's
 // run time and cost, and with the home directory written ~.
