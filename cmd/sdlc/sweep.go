@@ -677,6 +677,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		// stops, as main went red or the cap ran out; not once a builder
 		// left changes, when no builder runs
 		if len(s.fixed) > 0 && !left && !leftEnded.Load() {
+			for n := range s.fixed { // as a fix's own wait, which oneFix skipped
+				s.watchCI(ctx, strconv.Itoa(n))
+			}
 			if err := s.sweepPRs(ctx, out, s.fixed, rounds); err != nil {
 				return err
 			}

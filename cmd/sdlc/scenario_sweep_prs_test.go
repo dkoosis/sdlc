@@ -924,8 +924,12 @@ func TestScenarioSweepFailingCIHoldsUpNothing(t *testing.T) {
 		w.write("gh/pr-view-5", strings.Replace(pull(5, ""), "SUCCESS", "FAILURE", 1))
 		w.write("gh/run-list", `[{"databaseId":41,"conclusion":"failure"}]`)
 		w.write("gh/run-view-41", `{"jobs":[{"name":"test","conclusion":"failure"}]}`)
-		// the fix turns #5 green
-		w.script("claude", noPlugins+"cat > /dev/null\n"+`printf '%s' '`+pull(5, "")+`' > "$WORLD/gh/pr-view-5"`+"\n")
+		// the fix's CI is still running when the build halts, and passes
+		// on the sweep's second read of its checks
+		w.write("gh/pr-view-5-green", pull(5, ""))
+		w.script("claude", noPlugins+"cat > /dev/null\n"+`printf '%s' '`+strings.Replace(pull(5, ""), green, `[{"status":"IN_PROGRESS","conclusion":""}]`, 1)+`' > "$WORLD/gh/pr-view-5"`+"\n")
+		w.script("gh", strings.Replace(fakes["gh"], `"pr comment")`, `"pr checks") if [ -e "$WORLD/ci-read" ]; then cp "$WORLD/gh/pr-view-5-green" "$WORLD/gh/pr-view-5"; echo '[{"name":"check","bucket":"pass"}]'; else touch "$WORLD/ci-read"; echo '[{"name":"check","bucket":"pending"}]'; fi; exit 0;;
+"pr comment")`, 1))
 		got, _ := w.sdlc("", "sweep", "-t", "60s")
 		if !strings.Contains(got, "#5 feat: x: merged\n") || !strings.HasSuffix(got, "no bead built: main is red: test fails") {
 			t.Fatalf("want #5 merged once its fix is green, though main's red builds nothing:\n%s", got)
