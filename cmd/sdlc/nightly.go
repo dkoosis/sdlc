@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -64,7 +65,7 @@ func (h Health) nightly(ctx context.Context, out io.Writer, start time.Time) {
 		}
 		for _, check := range []func() nightCheck{
 			func() nightCheck { return h.escapes(ctx, dir, start) },
-			func() nightCheck { said, found := lintEpics(ctx, all); return nightCheck{said, found, nil} },
+			func() nightCheck { said, found := h.lintEpics(ctx, dir, all); return nightCheck{said, found, nil} },
 			func() nightCheck { return h.epicCheck(ctx, dir, all, start) },
 		} {
 			c := check()
@@ -307,9 +308,16 @@ func openEpics(all []bead) (epics []bead, under map[string][]bead) {
 }
 
 // lintEpics runs bd lint on each open epic and its open beads, and finds one
-// bead for each it faults.
-func lintEpics(ctx context.Context, all []bead) (string, []nightFinding) {
+// bead for each it faults. A bead typed bug but written as a task (its body
+// opens with a goal, as the task recipe writes it, not with Happened:, as the
+// bug recipe does) lacks Steps to Reproduce only for its type: it is retyped
+// task, not filed (sdlc-xotn).
+func (h Health) lintEpics(ctx context.Context, dir string, all []bead) (string, []nightFinding) {
 	epics, under := openEpics(all)
+	byID := map[string]*bead{}
+	for i := range all {
+		byID[all[i].ID] = &all[i]
+	}
 	var ids []string
 	for i := range epics {
 		ids = append(ids, epics[i].ID)
@@ -336,14 +344,58 @@ func lintEpics(ctx context.Context, all []bead) (string, []nightFinding) {
 	if len(r.Results) == 0 {
 		return fmt.Sprintf("bd lint: %s of open epics clean", plural(len(ids), "bead")), nil
 	}
-	var said []string
+	var said, retyped []string
 	var found []nightFinding
 	for _, f := range r.Results {
+		if b := byID[f.ID]; b != nil && writtenAsTask(b) && slices.ContainsFunc(f.Missing, func(m string) bool { return strings.Contains(m, "Steps to Reproduce") }) {
+			if h.DryRun {
+				retyped = append(retyped, f.ID)
+			} else if _, err := commandIn(ctx, dir, "bd", "update", f.ID, "--type", "task"); err == nil {
+				retyped = append(retyped, f.ID)
+			} else {
+				said = append(said, f.ID+" not retyped task: "+oneLine(err.Error()))
+			}
+			if f.Missing = slices.DeleteFunc(f.Missing, func(m string) bool { return strings.Contains(m, "Steps to Reproduce") }); len(f.Missing) == 0 {
+				continue
+			}
+		}
 		line := f.ID + " lacks " + strings.Join(f.Missing, ", ")
 		said = append(said, line)
 		found = append(found, nightFinding{"bd lint: " + line, "bd lint finds " + line + ". Add the section, written from the bead's goal."})
 	}
+	if len(retyped) > 0 {
+		verb := "retyped task"
+		if h.DryRun {
+			verb = "would retype task"
+		}
+		said = append(said, verb+", written as one: "+strings.Join(retyped, ", "))
+	}
+	if len(said) == 0 {
+		return fmt.Sprintf("bd lint: %s of open epics clean", plural(len(ids), "bead")), nil
+	}
 	return "bd lint: " + strings.Join(said, "; "), found
+}
+
+// writtenAsTask reports whether b, typed bug, is written as a task: its body
+// opens with a goal and says nothing of what happened.
+func writtenAsTask(b *bead) bool {
+	d := strings.TrimSpace(b.Description)
+	return b.Type == "bug" && strings.HasPrefix(d, "## Goal") && !strings.Contains(d, "Happened:")
+}
+
+// beadIDInProse matches a bead ID in prose: a prefix, which may hold hyphens,
+// a hash and any child numbers.
+var beadIDInProse = regexp.MustCompile(`\b[a-z][a-z0-9]*(?:-[a-z0-9]+)+(?:\.[0-9]+)*\b`)
+
+// goalLine is the first line of b's goal, clipped: what the bead delivers,
+// which its title may name only in part.
+func goalLine(b *bead) string {
+	for l := range strings.SplitSeq(b.Description, "\n") {
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") {
+			return clip(l, 200)
+		}
+	}
+	return ""
 }
 
 // epicCheck finds each bead under an open epic deferred with no date or
@@ -379,7 +431,26 @@ func (h Health) epicCheck(ctx context.Context, dir string, all []bead, start tim
 		asked++
 		fmt.Fprintf(&prompt, "\n## Epic %s: %s\n\n%s\n\nIts beads:\n", e.ID, e.Title, e.Description)
 		for j := range bs {
-			fmt.Fprintf(&prompt, "- %s [%s] %s\n", bs[j].ID, bs[j].Status, bs[j].Title)
+			fmt.Fprintf(&prompt, "- %s [%s] %s", bs[j].ID, bs[j].Status, bs[j].Title)
+			if g := goalLine(&bs[j]); g != "" {
+				fmt.Fprintf(&prompt, ": %s", g)
+			}
+			prompt.WriteString("\n")
+		}
+		// a part of the goal a bead outside the epic delivers is not missing:
+		// the beads that name the epic, and those its goal names (sdlc-xotn)
+		var elsewhere []string
+		for k := range all {
+			o := &all[k]
+			if o.ID == e.ID || o.Parent == e.ID {
+				continue
+			}
+			if slices.Contains(beadIDInProse.FindAllString(o.Description, -1), e.ID) || slices.Contains(beadIDInProse.FindAllString(e.Description, -1), o.ID) {
+				elsewhere = append(elsewhere, fmt.Sprintf("- %s [%s] %s: %s\n", o.ID, o.Status, o.Title, goalLine(o)))
+			}
+		}
+		if len(elsewhere) > 0 {
+			prompt.WriteString("\nBeads outside it that name it or that its goal names:\n" + strings.Join(elsewhere, ""))
 		}
 	}
 	// the epics are judged against the North Star itself, not only for naming
@@ -459,7 +530,7 @@ func changedAfter(b *bead, t time.Time) bool {
 // a cheaper model makes well, each night.
 const epicCheckModel = "sonnet"
 
-const epicCheckPrompt = `You check epics. For each epic below, read its goal and the titles of its beads, and judge whether the beads, once built, add up to the goal: no part of the goal is left with no bead, and no bead serves none of it. A bead marked [closed] is built: count what it delivered toward the goal, and never name it as the bead to cut. Judge too whether the epic still serves the project's North Star, given at the end: its goal names a measure of that North Star ("North Star measure:") and, once met, would move that measure in its direction; an epic that names no measure, or one the North Star does not hold, does not. Answer with a JSON array alone, one object per epic: [{"epic":"<id>","adds_up":true|false,"why":"<one sentence naming the part of the goal with no bead, or the bead that serves none>","cut":"<the id of the bead that serves none of the goal, else \"\">","serves":true|false,"serves_why":"<one sentence on the measure it moves, or why it moves none>"}].
+const epicCheckPrompt = `You check epics. For each epic below, read its goal and the titles of its beads, and judge whether the beads, once built, add up to the goal: no part of the goal is left with no bead, and no bead serves none of it. Read each bead by its goal, given after its title, not by its title alone. A part of the goal that a bead outside the epic delivers, listed under it, is not missing. A bead marked [closed] is built: count what it delivered toward the goal, and never name it as the bead to cut. Judge too whether the epic still serves the project's North Star, given at the end: its goal names a measure of that North Star ("North Star measure:") and, once met, would move that measure in its direction; an epic that names no measure, or one the North Star does not hold, does not. Answer with a JSON array alone, one object per epic: [{"epic":"<id>","adds_up":true|false,"why":"<one sentence naming the part of the goal with no bead, or the bead that serves none>","cut":"<the id of the bead that serves none of the goal, else \"\">","serves":true|false,"serves_why":"<one sentence on the measure it moves, or why it moves none>"}].
 `
 
 // vaultLint runs mnemd lint in the vault, when it is a nugbase, and finds one
