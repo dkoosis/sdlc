@@ -122,7 +122,9 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 
 // stillRunning names what a wrap would leave running: the repo's sweep, if
 // its pid is alive and its status file not ended, and each worktree but root
-// locked by a live "(pid N". It names; the session decides.
+// locked by a live "(pid N" that is not the session wrap runs in: Claude Code
+// locks a worktree it makes for an agent with its own pid. It names; the
+// session decides.
 func stillRunning(ctx context.Context, root string) string {
 	var out strings.Builder
 	who := func(pid int) string { return fmt.Sprintf("(pid %d, %s)", pid, hm(elapsed(ctx, pid))) }
@@ -136,12 +138,28 @@ func stillRunning(ctx context.Context, root string) string {
 		fmt.Fprintf(&out, "still running: sdlc sweep %s%s: stop it or say why it runs on\n", who(p.PID), on.String())
 	}
 	list, _ := command(ctx, "git", "worktree", "list", "--porcelain")
+	mine := ancestors(ctx)
 	for _, wt := range worktrees(list) {
-		if pid, ok := lockPid(wt.reason); ok && wt.path != root && alive(pid) {
+		if pid, ok := lockPid(wt.reason); ok && wt.path != root && alive(pid) && !mine[pid] {
 			fmt.Fprintf(&out, "still running: %s %s: stop it or say why it runs on\n", wt.path, who(pid))
 		}
 	}
 	return out.String()
+}
+
+// ancestors is the set of wrap's parent, its parent and so on to init: the
+// session wrap runs in is one of them.
+func ancestors(ctx context.Context) map[int]bool {
+	seen := map[int]bool{}
+	for pid := os.Getppid(); pid > 1 && !seen[pid]; {
+		seen[pid] = true
+		out, err := command(ctx, "ps", "-o", "ppid=", "-p", strconv.Itoa(pid))
+		if err != nil {
+			break
+		}
+		pid, _ = strconv.Atoi(strings.TrimSpace(out))
+	}
+	return seen
 }
 
 // hm prints d as "<h>h <m>m".
