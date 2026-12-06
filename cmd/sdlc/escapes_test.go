@@ -417,6 +417,29 @@ func TestEscapes(t *testing.T) {
 		!slices.Equal(got[3].wrote, []string{"(#65)"}) || !slices.Equal(got[4].wrote, []string{"(#65)"}) {
 		t.Fatalf("readFixes = %+v, %v, want #62 to blame no one, #63 and #64 #61, #66 and #67 #65", got, err)
 	}
+	// A fix that turns a call's place-held arguments into named fields,
+	// each value kept, blames no one for the argument lines (sdlc's fix
+	// #855 turned #809's "}, peer != \"\", func(wt, branch string) bool {"
+	// into "unattended: peer != \"\"" and "t.occupied = func(…"): #401
+	// blames only #399, who wrote the call's first line. One that changes a
+	// value as it does so (#402) still blames #400.
+	tidyCall := func(quiet string) string {
+		return "package a\n\nfunc Clean(ctx context.Context, peer string, fetch bool) {\n\tgot := tidy(ctx, func(b string) bool {\n\t\treturn b != \"\"\n\t}, " + quiet + ", func(wt, branch string) bool {\n\t\treturn wt == branch\n\t}, fetch, func(b string) bool { return closed(ctx, b) })\n\tuse(got)\n}\n"
+	}
+	commit("feat: tidy (#399)", map[string]string{"t1.go": tidyCall("peer == \"x\""), "t2.go": tidyCall("peer == \"x\"")})
+	commit("fix: tidy (#400)", map[string]string{"t1.go": tidyCall("peer != \"\""), "t2.go": tidyCall("peer != \"\"")})
+	named := func(quiet string) string {
+		return "package a\n\nfunc Clean(ctx context.Context, peer string, fetch bool) {\n\tt := &tidier{ctx: ctx, quiet: " + quiet + ", fetch: fetch}\n\tt.prs = func(b string) bool {\n\t\treturn b != \"\"\n\t}\n\tt.occupied = func(wt, branch string) bool {\n\t\treturn wt == branch\n\t}\n\tt.closed = func(b string) bool { return closed(ctx, b) }\n\tgot := t.tidy()\n\tuse(got)\n}\n"
+	}
+	commit("fix: tidy (#401)", map[string]string{"t1.go": named("peer != \"\"")})
+	commit("fix: tidy (#402)", map[string]string{"t2.go": named("peer == \"\"")})
+	// A fix that drops an argument from a call, and names the same value
+	// in another function, still blames the line it dropped (#405 blames #404).
+	commit("feat: run (#404)", map[string]string{"r.go": "package a\n\nfunc Run(ctx context.Context, fetch bool) {\n\tgot := run(ctx, func() {\n\t\tuse()\n\t}, fetch)\n\tuse(got)\n}\n"})
+	commit("fix: run (#405)", map[string]string{"r.go": "package a\n\nfunc Run(ctx context.Context, fetch bool) {\n\tgot := run(ctx, func() {\n\t\tuse()\n\t})\n\tuse(got)\n}\n\nfunc other(fetch bool) {\n\tuse(opts{fetch: fetch})\n}\n"})
+	if got, err := readFixes(t.Context(), []pr{{Number: 401}, {Number: 402}, {Number: 405}}); err != nil || len(got) != 3 || !slices.Equal(got[0].wrote, []string{"(#399)"}) || !slices.Equal(got[1].wrote, []string{"(#399)", "(#400)"}) || !slices.Equal(got[2].wrote, []string{"(#404)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #401 to blame #399 alone, #402 #399 and #400, and #405 #404", got, err)
+	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {
 		s := say{}
