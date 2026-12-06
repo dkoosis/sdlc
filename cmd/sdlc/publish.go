@@ -331,7 +331,8 @@ func stray(exe, onPath, home string) string {
 // .orphaned_at, and Claude Code deletes it once the marker's mtime is 14 days
 // old (Claude Code 2.1.337). A session left open past that lost every sdlc
 // hook. Each hook run stamps the marker anew, so the folder goes only 14 days
-// after the last session using it stops. A root outside the plugin cache under
+// after the last hook run from it: a session left open with no turn for 14
+// days still loses its folder, as no hook runs to stamp it. A root outside the plugin cache under
 // home, or one with no marker, the copy installed now, is left alone; a
 // failure is ignored, as the hook must still run.
 func keepPluginFolder(root, home string, now time.Time) {
