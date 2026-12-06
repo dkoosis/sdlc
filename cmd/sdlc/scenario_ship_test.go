@@ -35,7 +35,7 @@ func TestScenarioShip(t *testing.T) {
 	}
 	// a second push, while GitHub goes on showing the old head and its files:
 	// not rated, and ship says so
-	w.write("gh/pr-list-open", `[{"number":9}]`)
+	w.write("gh/pr-list-open", `[{"number":9,"body":"Why.\n\nCloses: `+bead+`\n"}]`)
 	w.write("work/cmd/y.go", "package main\n")
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "more")
@@ -875,6 +875,17 @@ func TestScenarioShipUpdatesPrePushOnEmptyStdin(t *testing.T) {
 	last = calls[strings.LastIndex(calls, "pr edit 9 --body "):]
 	if strings.Count(last, "Closes: "+other) != 1 || strings.Contains(last, "Closes: "+bead) || strings.Count(last, "## Pre-push review") != 1 || !strings.Contains(last, "Meets R1.") {
 		t.Errorf("want the body closing only %s; got\n%s", other, last)
+	}
+	// nor does a body ship did not write, with no Pre-push review section, keep the old bead
+	w.write("gh/pr-list-open", string(marshalOrPanic([]map[string]any{{"number": 9, "body": "By hand.\n\nCloses: " + bead + "\n"}})))
+	readAnswers(w, 0.30, `{"findings":0}`)
+	if got, err := w.sdlc("", "ship", "--closes", other, "--title", "feat: ship gates the push"); err != nil {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	calls = w.calls()
+	last = calls[strings.LastIndex(calls, "pr edit 9 --body "):]
+	if !strings.HasPrefix(last, "pr edit 9 --body By hand.\n\nCloses: "+other+"\n") || strings.Contains(last, "Closes: "+bead) {
+		t.Errorf("want the hand-written body closing only %s; got\n%s", other, last)
 	}
 }
 

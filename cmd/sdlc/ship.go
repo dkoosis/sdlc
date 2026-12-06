@@ -21,7 +21,8 @@ import (
 // checks it and replaces the PR's, first dropping the Pre-push review
 // section and Closes lines it wrote, so the PR's own body may be given back
 // (sdlc-ofbz); given none, it replaces the body's
-// Pre-push review section and, when --closes names beads, its Closes lines. It pushes nothing while make check fails
+// Pre-push review section and, when --closes names beads other than
+// those it closes, its Closes lines. It pushes nothing while make check fails
 // or a test a ticked clause names fails (clauseTests), or passes on
 // origin/main though the branch adds or changes it (redFirst), or a line it
 // adds holds a phrase the project's terms avoid (vocabulary), or a pre-push review
@@ -174,8 +175,8 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		body = withCloses(strings.TrimSpace(string(text))+"\n\n## Pre-push review\n\n"+section, closes)
 	} else {
 		body = withSection(open[0].Body, section)
-		if body != "" && len(closes) > 0 { // the beads named stand for the Closes lines ship wrote (sdlc-os4o)
-			body = withCloses(closesLine.ReplaceAllString(body, ""), closes)
+		if named := beadIDs(closes); len(named) > 0 && !sameBeads(named, onPR) { // the beads named stand for the PR's Closes lines (sdlc-os4o)
+			body = withCloses(closesLine.ReplaceAllString(cmp.Or(body, open[0].Body), ""), closes)
 		}
 	}
 	if len(open) > 0 { // #689 on mnemd merged while its ship ran
@@ -384,6 +385,23 @@ func checkBody(text string, closes []bead) error {
 		}
 	}
 	return errors.Join(faults...)
+}
+
+// beadIDs is the id of each bead in bs.
+func beadIDs(bs []bead) []string {
+	ids := make([]string, len(bs))
+	for i := range bs {
+		ids[i] = bs[i].ID
+	}
+	return ids
+}
+
+// sameBeads is whether a and b hold the same strings, in any order.
+func sameBeads(a, b []string) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(slices.Compact(a), slices.Compact(b))
 }
 
 // withCloses is text with a Closes line for each bead under it.
