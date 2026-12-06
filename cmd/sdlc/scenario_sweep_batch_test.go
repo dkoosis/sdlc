@@ -150,3 +150,16 @@ func TestScenarioSweepBatchStopsWhenMainMoves(t *testing.T) {
 		t.Errorf("#6 did not go the one-at-a-time way; calls:\n%s", c)
 	}
 }
+
+// A batch PR whose only checks skipped it, as a workflow that skips drafts
+// does, ran no CI: it lands none of its PRs.
+func TestScenarioSweepBatchSkipped(t *testing.T) {
+	w, _ := batchWorld(t, `[{"status":"COMPLETED","conclusion":"SKIPPED"}]`)
+	w.env = append(w.env, "SDLC_CHECKS_WAIT=1s")
+	got, err := w.sdlc("", "sweep", "-t", "0")
+	want := "batch of #5, #6 and #7: testing them together on main in #9, waiting for its CI, limit 1h0m0s\n" +
+		"batch of #5, #6 and #7: no CI check passed in #9, as one that skips a draft: landing them one at a time\n"
+	if err != nil || !strings.HasPrefix(got+"\n", want) {
+		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
+	}
+}

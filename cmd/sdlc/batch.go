@@ -4,9 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // batchBranch is the branch a sweep pushes its batch to: main with each
@@ -34,7 +35,8 @@ const batchRef = "refs/sdlc-batch/"
 // It returns the PRs it landed; its error is a write's.
 func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[int]bool, bench map[string]bool) (map[int]bool, error) {
 	landed := map[int]bool{}
-	if len(nums) < 2 || !ciOnPRs(ctx) {
+	// a sweep with no time left to wait for CI pushes no batch it cannot wait on
+	if len(nums) < 2 || s.ciLimit() <= 0 || !ciOnPRs(ctx) {
 		return landed, nil
 	}
 	var ready []pr
@@ -67,11 +69,24 @@ func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[in
 	if err := write(out, head0+"testing them together on main in #"+bn+", waiting for its CI, limit "+limitText(limit)+"\n"); err != nil {
 		return landed, err
 	}
-	if limit > 0 {
-		wctx, cancel := context.WithTimeout(ctx, limit)
-		watchChecks(wctx, bn)
-		cancel()
+	// a batch PR a stopped sweep left open shows its old head's checks
+	// until GitHub moves it to the push's
+	wctx, cancel := context.WithTimeout(ctx, limit)
+	for stop := time.Now().Add(checksWait); ; {
+		var at pr
+		if ghJSON(wctx, &at, "pr", "view", bn, "--json", "headRefOid") != nil || at.Head == head || time.Now().After(stop) {
+			break
+		}
+		select {
+		case <-wctx.Done():
+		case <-time.After(newHeadPoll):
+		}
+		if wctx.Err() != nil {
+			break
+		}
 	}
+	watchChecks(wctx, bn)
+	cancel()
 	if err := ctx.Err(); err != nil {
 		return landed, err
 	}
@@ -83,6 +98,8 @@ func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[in
 		why = "#" + bn + "'s head is " + shortSHA(b.Head) + ", not the batch's " + shortSHA(head)
 	case b.ci() != "green":
 		why = "its CI in #" + bn + " is " + b.ci()
+	case !slices.ContainsFunc(b.Checks, func(c check) bool { return !notCI(c) && (c.Conclusion == "SUCCESS" || c.State == "SUCCESS") }):
+		why = "no CI check passed in #" + bn + ", as one that skips a draft"
 	}
 	if why != "" {
 		return landed, write(out, head0+why+": landing them one at a time\n")
@@ -116,7 +133,14 @@ func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[in
 			} `json:"mergeCommit"`
 		}
 		if ghJSON(ctx, &merged, "pr", "view", n, "--json", "mergeCommit") == nil && merged.Commit.Oid != "" {
-			want = merged.Commit.Oid
+			// it merged onto what main was when it landed: on a push by
+			// anyone else since the check above, the next check stops
+			parent, err := command(ctx, "gh", "api", "repos/{owner}/{repo}/commits/"+merged.Commit.Oid, "--jq", ".parents[0].sha")
+			if err != nil || parent != want {
+				want = "a main CI ran on"
+			} else {
+				want = merged.Commit.Oid
+			}
 		}
 		why := "merged, on its batch's one CI run in #" + bn
 		if err != nil { // merged, but a step after it failed
@@ -169,17 +193,11 @@ func buildBatch(ctx context.Context, ready []pr) (in []pr, base, head, why strin
 	if err != nil {
 		return nil, "", "", "main is not read: " + err.Error()
 	}
-	dir, err := os.MkdirTemp("", "sdlc-batch-")
+	dir, remove, err := lockedWorktree(ctx, "sdlc-batch-", base) // locked, so tidy leaves it
 	if err != nil {
-		return nil, "", "", err.Error()
-	}
-	_ = os.Remove(dir) // git worktree add makes it
-	if _, err := command(ctx, "git", "worktree", "add", "-q", "--detach", dir, base); err != nil {
 		return nil, "", "", "no worktree for it: " + oneLine(err.Error())
 	}
-	defer func() {
-		_, _ = command(context.WithoutCancel(ctx), "git", "worktree", "remove", "--force", dir)
-	}()
+	defer remove()
 	for i := range ready {
 		p := &ready[i]
 		sha, err := command(ctx, "git", "rev-parse", batchRef+strconv.Itoa(p.Number))
