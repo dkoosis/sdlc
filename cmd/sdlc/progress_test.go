@@ -102,11 +102,13 @@ func TestSweepBoard(t *testing.T) {
 		{Kind: "pr", ID: "12", Title: "fix: a", Outcome: ciPutOff, Why: "CI put off: it runs after the batch"},
 		{Kind: "pr", ID: "13", Title: "fix: b", Outcome: "skipped", Why: "skipped: a draft"},
 		{Kind: "pr", ID: "14", Title: "fix: c", Outcome: "failed", Why: "not merged: exit 1\nthe base branch policy prohibits the merge"},
+		{Kind: kindBead, ID: "x-1", Title: "a bead whose PR merged while it built", Outcome: "shipped"},
 	}}
 	want = []string{
 		"✗ #14 fix: c: not merged: exit 1 the base branch policy prohibits the merge",
 		"☐ #13 fix: b: skipped: a draft",
 		"☐ #12 fix: a: CI put off: it runs after the batch",
+		"✓ x-1 a bead whose PR merged while it built · shipped",
 	}
 	if got := boardRows(p, now); !slices.Equal(got, want) {
 		t.Errorf("board rows:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

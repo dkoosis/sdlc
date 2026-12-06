@@ -65,7 +65,7 @@ export function piecesOf(line: string, links: Links): Piece[] {
 
 /** An origin remote as its GitHub page, or undefined: git@github.com:o/r.git and https://github.com/o/r(.git) alike. */
 export function githubUrl(remote: string): string | undefined {
-  const m = /github\.com[:/]([^/\s]+)\/([^/\s]+?)(\.git)?\/?$/.exec(remote.trim())
+  const m = /^(?:git@github\.com:|ssh:\/\/git@github\.com\/|https:\/\/github\.com\/)([^/\s]+)\/([^/\s]+?)(\.git)?\/?$/.exec(remote.trim())
   return m ? `https://github.com/${m[1]}/${m[2]}` : undefined
 }
 
@@ -131,7 +131,10 @@ export const register: Register = on => {
     const { Box, Text, Link } = $.ui.resolve(e)
     const piece = (p: Piece) =>
       p.href ? (
-        <Link href={p.href}>{p.text}</Link>
+        // Link takes only href and label: its row's paint comes from a Text around it.
+        <Text color={p.color} bold={p.bold} dimColor={p.dimColor}>
+          <Link href={p.href}>{p.text}</Link>
+        </Text>
       ) : (
         <Text color={p.color} bold={p.bold} dimColor={p.dimColor}>
           {p.text}

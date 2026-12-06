@@ -442,6 +442,12 @@ func boardRows(p progress, now time.Time) []string {
 				done = append(done, "✓ "+ref+" · "+d.Outcome)
 			}
 		case "shipped":
+			if d.PR == 0 { // its builder named no PR, so none waits under it here
+				if len(done) < boardDone {
+					done = append(done, "✓ "+ref+" · shipped")
+				}
+				continue
+			}
 			waits = append(waits, "☐ "+ref+": shipped, its PR waits for its step")
 		default: // waiting, skipped, CI put off: the PR is not done
 			waits = append(waits, "☐ "+ref+": "+why)

@@ -56,6 +56,7 @@ test('an origin remote names its GitHub page, by ssh or https', () => {
   expect(githubUrl('git@github.com:dkoosis/sdlc.git\n')).toBe('https://github.com/dkoosis/sdlc')
   expect(githubUrl('https://github.com/dkoosis/sdlc')).toBe('https://github.com/dkoosis/sdlc')
   expect(githubUrl('/some/local/path')).toBeUndefined()
+  expect(githubUrl('https://evilgithub.com/o/r')).toBeUndefined()
 })
 
 const BAND = {
@@ -99,6 +100,9 @@ test('while a sweep runs the band shows its board, linked; when it ends the band
     'http://127.0.0.1:7777/?repo=%2FUsers%2Fdkoosis%2FProjects%2Fdk%2Fmnemd&bead=mn-tpf1.6',
   )
   expect((await ui.find({ type: 'Link', text: '#1278' }))?.props.href).toBe('https://github.com/dkoosis/mnemd/pull/1278')
+  // A link keeps its row's paint: the held PR's number is gold and bold, as its row is.
+  const heldRef = (await ui.findAll({ type: 'Text', text: /#1280$/ })).find(t => t.text.endsWith('/pull/1280#1280'))
+  expect(heldRef?.props).toMatchObject({ color: '#d7af5f', bold: true })
 
   board.out = 'sweep: none running\n'
   await clock.advance(POLL_MS)
