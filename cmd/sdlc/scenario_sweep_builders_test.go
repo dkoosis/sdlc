@@ -452,6 +452,10 @@ func TestScenarioSweepBuilderEndsDuringAnotherPR(t *testing.T) {
 			w := newWorld(t)
 			ids := w.epics([]string{"Ship", "Slow", "Later"}, 1, 1, 1)
 			ship, slow, later := ids[0], ids[1], ids[2]
+			// Slow must start before Later; bd ready orders beads made in
+			// one second by their random ids, so Later's epic comes last
+			// by priority
+			w.bd("update", later, strings.TrimSuffix(later, ".1"), "--priority", "3")
 			if dirty {
 				w.write("dirty", "")
 			}
