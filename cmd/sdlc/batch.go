@@ -1,0 +1,232 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+)
+
+// batchBranch is the branch a sweep pushes its batch to: main with each
+// ready PR merged on top, in PR order, opened as a draft PR so the repo's
+// CI runs on it once for them all.
+const batchBranch = "sdlc-batch"
+
+// batchRef is where a batch's fetched heads are kept while it is built.
+const batchRef = "refs/sdlc-batch/"
+
+// batch lands the PRs among nums that the sweep would merge anyway on one
+// CI run, not one run each (sdlc-yyya): each open PR into main whose only
+// wait, if any, is that it is behind main (waitsOn), whose bead names no
+// replay still due, and whose local branch holds nothing its head lacks.
+// It merges their heads onto main, in order, in a worktree of its own,
+// leaves out one that conflicts there, pushes the result to batchBranch and
+// opens it as a draft PR. When CI on it is green and main has not moved, it
+// lands each PR as sdlc merge does (land), so each merges under its own
+// title and closes its beads, and reads each again first, so a PR that
+// changed since is not landed, nor any after it. When the batch's CI fails
+// or does not finish, it lands none, and the sweep's own pass takes each in
+// turn, which finds the failing one. A repo whose CI does not run on every
+// PR has no run to share, and fewer than two ready PRs nothing to batch.
+// It returns the PRs it landed; its error is a write's.
+func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[int]bool, bench map[string]bool) (map[int]bool, error) {
+	landed := map[int]bool{}
+	if len(nums) < 2 || !ciOnPRs(ctx) {
+		return landed, nil
+	}
+	var ready []pr
+	for _, n := range nums {
+		if only != nil && !only[n] {
+			continue
+		}
+		if p, ok := batchable(ctx, strconv.Itoa(n), bench); ok {
+			ready = append(ready, p)
+		}
+	}
+	if len(ready) < 2 {
+		return landed, nil
+	}
+	in, base, head, why := buildBatch(ctx, ready)
+	head0 := "batch of " + prList(ready) + ": "
+	if why != "" {
+		return landed, write(out, head0+"not tested together: "+why+"; landing them one at a time\n")
+	}
+	if len(in) < 2 {
+		return landed, nil
+	}
+	head0 = "batch of " + prList(in) + ": "
+	bn, err := openBatch(ctx, in)
+	if err != nil {
+		return landed, write(out, head0+"not opened as a PR: "+err.Error()+"; landing them one at a time\n")
+	}
+	defer func() { _, _ = command(context.WithoutCancel(ctx), "gh", "pr", "close", bn, "--delete-branch") }()
+	limit := s.ciLimit()
+	if err := write(out, head0+"testing them together on main in #"+bn+", waiting for its CI, limit "+limitText(limit)+"\n"); err != nil {
+		return landed, err
+	}
+	if limit > 0 {
+		wctx, cancel := context.WithTimeout(ctx, limit)
+		watchChecks(wctx, bn)
+		cancel()
+	}
+	if err := ctx.Err(); err != nil {
+		return landed, err
+	}
+	var b pr
+	switch err := ghJSON(ctx, &b, "pr", "view", bn, "--json", "headRefOid,statusCheckRollup"); {
+	case err != nil:
+		why = "its CI is not read: " + err.Error()
+	case b.Head != head:
+		why = "#" + bn + "'s head is " + shortSHA(b.Head) + ", not the batch's " + shortSHA(head)
+	case b.ci() != "green":
+		why = "its CI in #" + bn + " is " + b.ci()
+	default:
+		if now, err := command(ctx, "git", "ls-remote", "origin", "refs/heads/"+branchMain); err != nil {
+			why = "main is not read: " + err.Error()
+		} else if f := strings.Fields(now); len(f) == 0 || f[0] != base {
+			why = "main moved while its CI ran"
+		}
+	}
+	if why != "" {
+		return landed, write(out, head0+why+": landing them one at a time\n")
+	}
+	for i := range in {
+		n := strconv.Itoa(in[i].Number)
+		p, ok := batchable(ctx, n, bench)
+		if !ok || p.Head != in[i].Head {
+			return landed, nil // the sweep's own pass takes it and each after it
+		}
+		at := fmt.Sprintf("#%d %s: ", p.Number, p.Title)
+		msg, err := land(ctx, p)
+		if msg == "" { // land says nothing only when the PR did not merge
+			return landed, write(out, at+"not merged in its batch: "+oneLine(err.Error())+"; the rest land one at a time\n")
+		}
+		landed[p.Number] = true
+		why := "merged, on its batch's one CI run in #" + bn
+		if err != nil { // merged, but a step after it failed
+			why += "; " + oneLine(err.Error())
+		}
+		if err := s.sweptPR(out, at+why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: "merged", Why: why, PR: p.Number}); err != nil {
+			return landed, err
+		}
+	}
+	return landed, nil
+}
+
+// batchable reads PR n and says whether a batch may take it: it is open,
+// into main, waits on nothing but being behind main, has no replay due and
+// no local commits its head lacks.
+func batchable(ctx context.Context, n string, bench map[string]bool) (pr, bool) {
+	p, threads, err := readPR(ctx, n)
+	if err != nil || p.State != prOpen && p.State != "" || p.Base != branchMain || p.Branch == "" || p.Head == "" {
+		return p, false
+	}
+	if w, _, _ := waitsOn(p, threads, bench); w != onNothing && w != onBehind {
+		return p, false
+	}
+	if id, _, err := unreplayed(ctx, p, nil); id != "" || err != nil {
+		return p, false
+	}
+	return p, heldLocally(ctx, p) == ""
+}
+
+// buildBatch fetches main and each PR's branch, merges each head that is
+// still the one GitHub shows onto main in a worktree of its own, leaves out
+// one that conflicts, and pushes the result to batchBranch. It returns the
+// PRs in the batch, main's commit under it, the batch's commit, and why
+// it could not be built.
+func buildBatch(ctx context.Context, ready []pr) (in []pr, base, head, why string) {
+	specs := make([]string, 0, 4+len(ready))
+	specs = append(specs, "fetch", "-q", "origin", "+refs/heads/"+branchMain+":"+batchRef+branchMain)
+	for i := range ready {
+		specs = append(specs, "+refs/heads/"+ready[i].Branch+":"+batchRef+strconv.Itoa(ready[i].Number))
+	}
+	defer func() {
+		for _, r := range append([]string{branchMain}, prNums(ready)...) {
+			_, _ = command(context.WithoutCancel(ctx), "git", "update-ref", "-d", batchRef+r)
+		}
+	}()
+	if _, err := command(ctx, "git", specs...); err != nil {
+		return nil, "", "", "their branches are not fetched: " + oneLine(err.Error())
+	}
+	base, err := command(ctx, "git", "rev-parse", batchRef+branchMain)
+	if err != nil {
+		return nil, "", "", "main is not read: " + err.Error()
+	}
+	dir, err := os.MkdirTemp("", "sdlc-batch-")
+	if err != nil {
+		return nil, "", "", err.Error()
+	}
+	_ = os.Remove(dir) // git worktree add makes it
+	if _, err := command(ctx, "git", "worktree", "add", "-q", "--detach", dir, base); err != nil {
+		return nil, "", "", "no worktree for it: " + oneLine(err.Error())
+	}
+	defer func() {
+		_, _ = command(context.WithoutCancel(ctx), "git", "worktree", "remove", "--force", dir)
+	}()
+	for i := range ready {
+		p := &ready[i]
+		sha, err := command(ctx, "git", "rev-parse", batchRef+strconv.Itoa(p.Number))
+		if err != nil || sha != p.Head {
+			continue // pushed to since GitHub was read: its own pass sees it
+		}
+		if _, err := command(ctx, "git", "-C", dir, "merge", "-q", "--no-ff", "--no-edit", "-m", fmt.Sprintf("#%d %s", p.Number, p.Title), sha); err != nil {
+			_, _ = command(ctx, "git", "-C", dir, "merge", "--abort")
+			continue // it conflicts with a PR before it: its own pass lands it
+		}
+		in = append(in, *p)
+	}
+	if len(in) < 2 {
+		return in, base, "", ""
+	}
+	if head, err = command(ctx, "git", "-C", dir, "rev-parse", "HEAD"); err != nil {
+		return nil, "", "", "its commit is not read: " + err.Error()
+	}
+	if _, err := command(ctx, "git", "-C", dir, "push", "-q", "-f", "origin", "HEAD:refs/heads/"+batchBranch); err != nil {
+		return nil, "", "", "not pushed: " + oneLine(err.Error())
+	}
+	return in, base, head, ""
+}
+
+// openBatch opens batchBranch as a draft PR into main and returns its
+// number. One left open by a sweep that stopped is used again: the push
+// has already moved its head.
+func openBatch(ctx context.Context, in []pr) (string, error) {
+	title := "sdlc batch: " + prList(in)
+	body := "Do not merge: sdlc sweep tests " + prList(in) + " together on main here, for one CI run in place of one each, and closes this PR once that run ends. Each lands as its own PR.\n"
+	url, err := command(ctx, "gh", "pr", "create", "--draft", "--base", branchMain, "--head", batchBranch, "--title", title, "--body", body)
+	if err == nil {
+		if _, n, ok := strings.Cut(strings.TrimSpace(url), "/pull/"); ok {
+			return n, nil
+		}
+		return "", fmt.Errorf("gh gave no PR: %s", url)
+	}
+	var open pr
+	if ghJSON(ctx, &open, "pr", "view", batchBranch, "--json", "number,state") == nil && open.State == prOpen {
+		return strconv.Itoa(open.Number), nil
+	}
+	return "", err
+}
+
+// prList names ps as "#5, #6 and #7".
+func prList(ps []pr) string {
+	names := make([]string, len(ps))
+	for i := range ps {
+		names[i] = "#" + strconv.Itoa(ps[i].Number)
+	}
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// prNums is each of ps's numbers as text.
+func prNums(ps []pr) []string {
+	ns := make([]string, len(ps))
+	for i := range ps {
+		ns[i] = strconv.Itoa(ps[i].Number)
+	}
+	return ns
+}

@@ -194,8 +194,13 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 	// a sweep of -t 0 builds nothing, so it has no later pass to merge a PR
 	// whose CI still runs: it waits for that CI once the others are seen to
 	first.ciLater = s.T == 0
+	// the PRs it would merge anyway land on one CI run, not one each
+	landed, err := s.batch(ctx, out, nums, only, bench)
+	if err != nil {
+		return err
+	}
 	for _, n := range nums {
-		if only != nil && !only[n] {
+		if only != nil && !only[n] || landed[n] {
 			continue
 		}
 		if err := s.handOn(); err != nil {
