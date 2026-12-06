@@ -220,13 +220,16 @@ func TestScenarioWrapTidyKeepsWorktreesWithoutLoto(t *testing.T) {
 // touched in the last day, and removes it once a day has passed. It keeps a
 // locked worktree, as a review reads (sdlc-8okz.5), and one whose branch
 // has an open PR, named with the PR's number, or whose open PRs gh cannot
-// list (sdlc-3wz6). It forgets
+// list (sdlc-3wz6), even when its lock names a session that has stopped, as
+// Claude Code leaves it (sdlc-v2y3.39). It forgets
 // a worktree whose folder is gone.
 func TestScenarioWrapTidyRemovesFreeWorktrees(t *testing.T) {
 	w := newWorld(t)
 	w.shippedWorktree("free", "free")
 	held := w.work + "/.claude/worktrees/held"
-	w.git("worktree", "add", "-q", held, "-b", "held", "main")
+	stopped := exec.Command("true")
+	must(t, stopped.Run())
+	w.git("worktree", "add", "-q", "--lock", "--reason", fmt.Sprintf("claude agent x (pid %d start Tue Nov 10 11:53:41 2026)", stopped.Process.Pid), held, "-b", "held", "main")
 	w.must(held, "git", "commit", "-q", "--allow-empty", "-m", "built")
 	w.git("push", "-q", "origin", "held")
 	w.write("gh/open-held", "1248")
