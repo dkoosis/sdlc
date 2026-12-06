@@ -313,7 +313,8 @@ func TestScenarioWrapTidyFetchesMergedHead(t *testing.T) {
 
 // wrap names a live sweep and the bead it is on, and each worktree locked by
 // a live pid, with how long each has run; it names nothing whose status file
-// is ended, whose pid is dead, or which is the worktree wrap runs in. The
+// is ended, whose pid is dead, which is the worktree wrap runs in, or whose
+// lock is held by the session wrap runs in, an ancestor of wrap. The
 // lines are compared, with their numbers and names masked, to
 // testdata/wrap-running.golden.
 func TestScenarioWrapNamesWhatStillRuns(t *testing.T) {
@@ -321,10 +322,16 @@ func TestScenarioWrapNamesWhatStillRuns(t *testing.T) {
 	w.env = append(w.env, "CLAUDE_CODE_SESSION_ID=s1")
 	gone := exec.Command("true")
 	must(t, gone.Run())
-	live := fmt.Sprintf("claude agent x (pid %d start Wed Nov 11 00:48:58 2026)", os.Getpid())
-	dead := fmt.Sprintf("claude agent x (pid %d start Wed Nov 11 00:48:58 2026)", gone.Process.Pid)
-	w.git("worktree", "add", "-q", "--lock", "--reason", live, w.dir+"/agent", "-b", "agent", "main")
-	w.git("worktree", "add", "-q", "--lock", "--reason", dead, w.dir+"/dead", "-b", "dead", "main")
+	other := exec.Command("sleep", "60") // another session: live, and no ancestor of wrap
+	must(t, other.Start())
+	t.Cleanup(func() { _ = other.Process.Kill(); _ = other.Wait() })
+	reason := func(pid int) string {
+		return fmt.Sprintf("claude agent x (pid %d start Wed Nov 11 00:48:58 2026)", pid)
+	}
+	w.git("worktree", "add", "-q", "--lock", "--reason", reason(other.Process.Pid), w.dir+"/agent", "-b", "agent", "main")
+	w.git("worktree", "add", "-q", "--lock", "--reason", reason(gone.Process.Pid), w.dir+"/dead", "-b", "dead", "main")
+	// the session wrap runs in made this one for its own agent: the test is wrap's parent
+	w.git("worktree", "add", "-q", "--lock", "--reason", reason(os.Getpid()), w.dir+"/mine", "-b", "mine", "main")
 	for _, dir := range []string{w.work, w.dir + "/agent"} {
 		w.write(strings.TrimPrefix(transcripts(w.dir, dir), w.dir+"/")+"/s1.jsonl", `{"type":"user","timestamp":"2026-01-02T03:04:05.000Z"}`+"\n")
 	}
@@ -373,5 +380,8 @@ func TestScenarioWrapNamesWhatStillRuns(t *testing.T) {
 	}
 	if got := running(w.dir + "/agent"); strings.Contains(got, "agent") {
 		t.Errorf("the worktree wrap runs in: got\n%s", got)
+	}
+	if got := running(w.work); strings.Contains(got, "mine") {
+		t.Errorf("a worktree locked by the session wrap runs in: got\n%s", got)
 	}
 }
