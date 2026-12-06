@@ -39,8 +39,14 @@ const batchRef = "refs/sdlc-batch/"
 // to its CI; its error is a write's.
 func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[int]bool, bench map[string]bool) (map[int]bool, error) {
 	landed := map[int]bool{}
+	// a sweep that handed over to a newer sdlc mid-batch left its batch
+	// pushed: the newer copy lands even the one PR left on its run
+	need := 2
+	if left, err := command(ctx, "git", "ls-remote", "origin", "refs/heads/"+batchBranch); err == nil && left != "" {
+		need = 1
+	}
 	// a sweep with no time left to wait for CI pushes no batch it cannot wait on
-	if len(nums) < 2 || s.ciLimit() <= 0 || !ciOnPRs(ctx) {
+	if len(nums) < need || s.ciLimit() <= 0 || !ciOnPRs(ctx) {
 		return landed, nil
 	}
 	var ready []pr
@@ -52,7 +58,7 @@ func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[in
 			ready = append(ready, p)
 		}
 	}
-	if len(ready) < 2 {
+	if len(ready) < need {
 		return landed, nil
 	}
 	in, base, head, why := buildBatch(ctx, ready)
@@ -60,7 +66,7 @@ func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[in
 	if why != "" {
 		return landed, write(out, head0+"not tested together: "+why+"; landing them one at a time\n")
 	}
-	if len(in) < 2 {
+	if head == "" { // a batch on origin that is not this one may be another sweep's: it is left alone
 		return landed, nil
 	}
 	head0 = "batch of " + prList(in) + ": "
@@ -204,11 +210,37 @@ func batchable(ctx context.Context, n string, bench map[string]bool) (pr, bool) 
 	return p, heldLocally(ctx, p) == ""
 }
 
+// pushedBatch is batchBranch's commit on origin when its tree is head's,
+// else "". A sweep that handed over to a newer sdlc while it waited or
+// landed leaves its batch pushed and its PR open; the newer copy builds the
+// rest on the new main, which holds what landed, so the tree is the one CI
+// ran on. Pushing its own commit of that tree would only run CI again
+// (sdlc-vd36).
+func pushedBatch(ctx context.Context, head string) string {
+	ref := batchRef + "pushed"
+	defer func() { _, _ = command(context.WithoutCancel(ctx), "git", "update-ref", "-d", ref) }()
+	if _, err := command(ctx, "git", "fetch", "-q", "origin", "+refs/heads/"+batchBranch+":"+ref); err != nil {
+		return "" // none pushed
+	}
+	pushed, err := command(ctx, "git", "rev-parse", ref)
+	if err != nil {
+		return ""
+	}
+	want, err1 := command(ctx, "git", "rev-parse", head+"^{tree}")
+	got, err2 := command(ctx, "git", "rev-parse", pushed+"^{tree}")
+	if err1 != nil || err2 != nil || want != got {
+		return ""
+	}
+	return pushed
+}
+
 // buildBatch fetches main and each PR's branch, merges each head that is
 // still the one GitHub shows onto main in a worktree of its own, leaves out
-// one that conflicts, and pushes the result to batchBranch. It returns the
+// one that conflicts, and pushes the result to batchBranch, unless the
+// commit there already has its tree (pushedBatch). It returns the
 // PRs in the batch, main's commit under it, the batch's commit, and why
-// it could not be built.
+// it could not be built. The commit is "" when there is no batch to test:
+// fewer than two PRs merge, and the one left is not on a pushed batch.
 func buildBatch(ctx context.Context, ready []pr) (in []pr, base, head, why string) {
 	specs := make([]string, 0, 4+len(ready))
 	specs = append(specs, "fetch", "-q", "origin", "+refs/heads/"+branchMain+":"+batchRef+branchMain)
@@ -244,20 +276,17 @@ func buildBatch(ctx context.Context, ready []pr) (in []pr, base, head, why strin
 		}
 		in = append(in, *p)
 	}
-	if len(in) < 2 {
+	if len(in) == 0 {
 		return in, base, "", ""
 	}
 	if head, err = command(ctx, "git", "-C", dir, "rev-parse", "HEAD"); err != nil {
 		return nil, "", "", "its commit is not read: " + err.Error()
 	}
-	// the same PRs merged onto the same main, pushed before, are the batch
-	// whose CI a pass left to run: pushing them again would start it over
-	if _, err := command(ctx, "git", "fetch", "-q", "origin", "+refs/heads/"+batchBranch+":"+batchRef+batchBranch); err == nil {
-		was, err1 := command(ctx, "git", "rev-parse", batchRef+batchBranch+"^{tree}")
-		now, err2 := command(ctx, "git", "-C", dir, "rev-parse", "HEAD^{tree}")
-		if pushed, err3 := command(ctx, "git", "rev-parse", batchRef+batchBranch); err1 == nil && err2 == nil && err3 == nil && was == now {
-			return in, base, pushed, ""
-		}
+	if pushed := pushedBatch(ctx, head); pushed != "" {
+		return in, base, pushed, ""
+	}
+	if len(in) < 2 { // one PR is a batch only on a run already pushed
+		return in, base, "", ""
 	}
 	if _, err := command(ctx, "git", "-C", dir, "push", "-q", "-f", "origin", "HEAD:refs/heads/"+batchBranch); err != nil {
 		return nil, "", "", "not pushed: " + oneLine(err.Error())
