@@ -185,20 +185,27 @@ func waitOnPRs(cands []bead, prs []pr, tried map[string]bool, skipped []item, by
 
 // blockedByPR is why b waits on a bead that blocks it and is in an open PR,
 // and that PR's number when it is in this repo; none when no such bead
-// blocks it. A blocker bd lists closed holds nothing.
+// blocks it. A blocker bd lists closed holds nothing; one bd lists open
+// and in no PR holds b past any PR, so none is named.
 func blockedByPR(b bead, prs []pr, byID map[string]bead) (string, int) {
+	why, n := "", 0
 	for _, d := range b.Deps {
 		if d.Type != "blocks" {
 			continue
 		}
-		if on, ok := byID[d.On]; ok && on.Status == statusClosed {
+		on, known := byID[d.On]
+		if known && on.Status == statusClosed {
 			continue
 		}
-		if p := prFor(prs, d.On); p != nil {
-			return "waits on " + d.On + " in PR " + p.ref(), localPR(p)
+		p := prFor(prs, d.On)
+		switch {
+		case p == nil && known:
+			return "", 0
+		case p != nil && why == "":
+			why, n = "waits on "+d.On+" in PR "+p.ref(), localPR(p)
 		}
 	}
-	return "", 0
+	return why, n
 }
 
 // keptEpics is tried with each epic of cands added that is open, has all

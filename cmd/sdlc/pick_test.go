@@ -46,7 +46,10 @@ func TestPickBeadStandalone(t *testing.T) {
 	later := bead{ID: "s-5", Title: "later", Status: statusDeferred, Deps: after.Deps}
 	twice := bead{ID: "s-6", Status: "open", Labels: []string{stoppedTwice}, Deps: after.Deps}
 	theirs := bead{ID: "s-7", Status: statusInProgress, Assignee: "other-session", Deps: after.Deps}
-	all := []bead{inPR, after, later, twice, theirs}
+	// a second blocker, open and in no PR, holds it past s-2's PR
+	open2 := bead{ID: "s-8", Status: "open"}
+	both := bead{ID: "s-9", Status: "open", Deps: []dep{{On: "s-2", Type: "blocks"}, {On: "s-8", Type: "blocks"}}}
+	all := []bead{inPR, after, later, twice, theirs, open2, both}
 	got2 := waitOnPRs(all, prs, nil, nil, indexBeads(all), "sweep-me")
 	want = []item{{Kind: "bead", ID: "s-4", Title: "next", Outcome: "left", Why: "waits on s-2 in PR #7", PR: 7}}
 	if !slices.Equal(got2, want) {
