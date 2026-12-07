@@ -152,8 +152,60 @@ func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bo
 	b, ok, skipped = pickBead(st, bs.ready, prs, tried, bs.all)
 	if !ok {
 		skipped = append(skipped, kept...)
+		skipped = append(skipped, waitOnPRs(cands, prs, tried, skipped, indexBeads(bs.all), st.me)...)
 	}
 	return b, ok, skipped, nil
+}
+
+// waitOnPRs is each open bead of cands, not tried nor in skipped, that a
+// bead in an open PR blocks: it is in no bd ready, so without it the sweep
+// named no PR to wait on and ended while that PR's CI ran (sdlc-4ma3).
+func waitOnPRs(cands []bead, prs []pr, tried map[string]bool, skipped []item, byID map[string]bead, me string) []item {
+	named := map[string]bool{}
+	for _, d := range skipped {
+		named[d.ID] = true
+	}
+	var left []item
+	for k := range cands {
+		b := &cands[k]
+		// a bead this sweep would not build however its blocker lands is
+		// not waited for: deferred, waiting on dk, stopped twice, health's,
+		// in its own PR or claimed by another
+		if b.Type == typeEpic || b.Status == statusClosed || b.Status == statusDeferred || needsDK(*b) || tried[b.ID] || named[b.ID] ||
+			slices.ContainsFunc(b.Labels, func(l string) bool { return l == stoppedTwice || l == labelVariant || l == labelTournament }) ||
+			prFor(prs, b.ID) != nil || (state{me: me}).heldElsewhere(*b) {
+			continue
+		}
+		if why, n := blockedByPR(*b, prs, byID); why != "" {
+			left = append(left, item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: outcomeLeft, Why: why, PR: n})
+		}
+	}
+	return left
+}
+
+// blockedByPR is why b waits on a bead that blocks it and is in an open PR,
+// and that PR's number when it is in this repo; none when no such bead
+// blocks it. A blocker bd lists closed holds nothing; one bd lists open
+// and in no PR holds b past any PR, so none is named.
+func blockedByPR(b bead, prs []pr, byID map[string]bead) (string, int) {
+	why, n := "", 0
+	for _, d := range b.Deps {
+		if d.Type != "blocks" {
+			continue
+		}
+		on, known := byID[d.On]
+		if known && on.Status == statusClosed {
+			continue
+		}
+		p := prFor(prs, d.On)
+		switch {
+		case p == nil && known:
+			return "", 0
+		case p != nil && why == "":
+			why, n = "waits on "+d.On+" in PR "+p.ref(), localPR(p)
+		}
+	}
+	return why, n
 }
 
 // keptEpics is tried with each epic of cands added that is open, has all
@@ -379,6 +431,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	var why func(b bead, inEpic bool) (string, int)
 	why = func(b bead, inEpic bool) (string, int) {
 		sib, sibPR := sibling(b)
+		blocked, blockedPR := blockedByPR(b, prs, known)
 		switch bp := prFor(prs, b.ID); {
 		case bp != nil:
 			return "in PR " + bp.ref(), localPR(bp)
@@ -400,6 +453,8 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			return "deferred to " + deferDate(b.DeferUntil), 0
 		case b.Status == statusDeferred:
 			return "deferred", 0
+		case blocked != "":
+			return blocked, blockedPR
 		case b.Status == statusInProgress && inEpic:
 			return "in progress", 0
 		case b.Type == typeEpic:
