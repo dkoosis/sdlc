@@ -152,7 +152,7 @@ func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bo
 	b, ok, skipped = pickBead(st, bs.ready, prs, tried, bs.all)
 	if !ok {
 		skipped = append(skipped, kept...)
-		skipped = append(skipped, waitOnPRs(cands, prs, tried, skipped, indexBeads(bs.all))...)
+		skipped = append(skipped, waitOnPRs(cands, prs, tried, skipped, indexBeads(bs.all), st.me)...)
 	}
 	return b, ok, skipped, nil
 }
@@ -160,7 +160,7 @@ func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bo
 // waitOnPRs is each open bead of cands, not tried nor in skipped, that a
 // bead in an open PR blocks: it is in no bd ready, so without it the sweep
 // named no PR to wait on and ended while that PR's CI ran (sdlc-4ma3).
-func waitOnPRs(cands []bead, prs []pr, tried map[string]bool, skipped []item, byID map[string]bead) []item {
+func waitOnPRs(cands []bead, prs []pr, tried map[string]bool, skipped []item, byID map[string]bead, me string) []item {
 	named := map[string]bool{}
 	for _, d := range skipped {
 		named[d.ID] = true
@@ -168,9 +168,12 @@ func waitOnPRs(cands []bead, prs []pr, tried map[string]bool, skipped []item, by
 	var left []item
 	for k := range cands {
 		b := &cands[k]
-		// a deferred bead, or one that waits on dk, is not built this sweep
-		// however its blocker lands
-		if b.Type == typeEpic || b.Status == statusClosed || b.Status == statusDeferred || needsDK(*b) || tried[b.ID] || named[b.ID] {
+		// a bead this sweep would not build however its blocker lands is
+		// not waited for: deferred, waiting on dk, stopped twice, health's,
+		// in its own PR or claimed by another
+		if b.Type == typeEpic || b.Status == statusClosed || b.Status == statusDeferred || needsDK(*b) || tried[b.ID] || named[b.ID] ||
+			slices.ContainsFunc(b.Labels, func(l string) bool { return l == stoppedTwice || l == labelVariant || l == labelTournament }) ||
+			prFor(prs, b.ID) != nil || (state{me: me}).heldElsewhere(*b) {
 			continue
 		}
 		if why, n := blockedByPR(*b, prs, byID); why != "" {
