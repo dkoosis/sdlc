@@ -40,6 +40,21 @@ func TestPickBeadStandalone(t *testing.T) {
 	if ok || !slices.Equal(skipped, want) {
 		t.Errorf("got %v %+v, want %+v", ok, skipped, want)
 	}
+	// a bead s-2 blocks waits on s-2's PR, unless it would not be built
+	// once s-2 lands (sdlc-4ma3)
+	after := bead{ID: "s-4", Title: "next", Status: "open", Deps: []dep{{On: "s-2", Type: "blocks"}}}
+	later := bead{ID: "s-5", Title: "later", Status: statusDeferred, Deps: after.Deps}
+	twice := bead{ID: "s-6", Status: "open", Labels: []string{stoppedTwice}, Deps: after.Deps}
+	theirs := bead{ID: "s-7", Status: statusInProgress, Assignee: "other-session", Deps: after.Deps}
+	// a second blocker, open and in no PR, holds it past s-2's PR
+	open2 := bead{ID: "s-8", Status: "open"}
+	both := bead{ID: "s-9", Status: "open", Deps: []dep{{On: "s-2", Type: "blocks"}, {On: "s-8", Type: "blocks"}}}
+	all := []bead{inPR, after, later, twice, theirs, open2, both}
+	got2 := waitOnPRs(all, prs, nil, nil, indexBeads(all), "sweep-me")
+	want = []item{{Kind: "bead", ID: "s-4", Title: "next", Outcome: "left", Why: "waits on s-2 in PR #7", PR: 7}}
+	if !slices.Equal(got2, want) {
+		t.Errorf("waitOnPRs got %+v, want %+v", got2, want)
+	}
 }
 
 // A bead another sweep or session has claimed is passed over, by the
