@@ -48,6 +48,14 @@ type bead struct {
 	DeferUntil  string         `json:"defer_until"`
 	LeaseUntil  string         `json:"lease_expires_at"`
 	Metadata    map[string]any `json:"metadata"`
+	Deps        []dep          `json:"dependencies"`
+}
+
+// dep is a bead that another waits on, and how: bd's "blocks" holds the
+// bead out of bd ready until it closes.
+type dep struct {
+	On   string `json:"depends_on_id"`
+	Type string `json:"type"`
 }
 
 // comment is a note on a bead.

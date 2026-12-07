@@ -152,8 +152,48 @@ func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bo
 	b, ok, skipped = pickBead(st, bs.ready, prs, tried, bs.all)
 	if !ok {
 		skipped = append(skipped, kept...)
+		skipped = append(skipped, waitOnPRs(cands, prs, tried, skipped, indexBeads(bs.all))...)
 	}
 	return b, ok, skipped, nil
+}
+
+// waitOnPRs is each open bead of cands, not tried nor in skipped, that a
+// bead in an open PR blocks: it is in no bd ready, so without it the sweep
+// named no PR to wait on and ended while that PR's CI ran (sdlc-4ma3).
+func waitOnPRs(cands []bead, prs []pr, tried map[string]bool, skipped []item, byID map[string]bead) []item {
+	named := map[string]bool{}
+	for _, d := range skipped {
+		named[d.ID] = true
+	}
+	var left []item
+	for k := range cands {
+		b := &cands[k]
+		if b.Type == typeEpic || b.Status == statusClosed || tried[b.ID] || named[b.ID] {
+			continue
+		}
+		if why, n := blockedByPR(*b, prs, byID); why != "" {
+			left = append(left, item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: outcomeLeft, Why: why, PR: n})
+		}
+	}
+	return left
+}
+
+// blockedByPR is why b waits on a bead that blocks it and is in an open PR,
+// and that PR's number when it is in this repo; none when no such bead
+// blocks it. A blocker bd lists closed holds nothing.
+func blockedByPR(b bead, prs []pr, byID map[string]bead) (string, int) {
+	for _, d := range b.Deps {
+		if d.Type != "blocks" {
+			continue
+		}
+		if on, ok := byID[d.On]; ok && on.Status == statusClosed {
+			continue
+		}
+		if p := prFor(prs, d.On); p != nil {
+			return "waits on " + d.On + " in PR " + p.ref(), localPR(p)
+		}
+	}
+	return "", 0
 }
 
 // keptEpics is tried with each epic of cands added that is open, has all
@@ -379,6 +419,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	var why func(b bead, inEpic bool) (string, int)
 	why = func(b bead, inEpic bool) (string, int) {
 		sib, sibPR := sibling(b)
+		blocked, blockedPR := blockedByPR(b, prs, known)
 		switch bp := prFor(prs, b.ID); {
 		case bp != nil:
 			return "in PR " + bp.ref(), localPR(bp)
@@ -396,6 +437,8 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			return sib, sibPR
 		case sib != "":
 			return "waits on " + busy[epic[b.ID]].id, 0
+		case blocked != "":
+			return blocked, blockedPR
 		case b.Status == statusDeferred && b.DeferUntil != "":
 			return "deferred to " + deferDate(b.DeferUntil), 0
 		case b.Status == statusDeferred:

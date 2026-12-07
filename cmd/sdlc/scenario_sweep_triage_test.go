@@ -311,21 +311,32 @@ case "$p" in "Check epic"*) echo check >> "$WORLD/built"
 	// the only bead left waits on its sibling's PR: the sweep waits for its
 	// CI while it runs (sdlc-8cc3), has the builder fix it once it has failed
 	// (sdlc-1ilk), merges the PR and builds the bead. Left for dk after its
-	// rounds of fixes, the PR is named as why the sweep stops.
+	// rounds of fixes, the PR is named as why the sweep stops. A bead that
+	// depends on a claimed bead in a PR is in no bd ready, and waits on that
+	// PR too (sdlc-4ma3).
 	for name, tc := range map[string]struct {
-		failed, unfixed, bead, late, bot bool
-		want                             string
+		failed, unfixed, bead, late, bot, dep bool
+		want                                  string
 	}{
-		"a bead waits on its sibling's review bot":      {bot: true, want: "#5 feat: x: waiting for cubic's review, limit 3"},
-		"a bead waits on its sibling's CI":              {want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: merged\n"},
-		"a bead waits on its sibling's failed CI":       {failed: true, want: "#5 feat: x: fixing its CI\n#5 feat: x: merged\n"},
-		"a bead waits on its sibling's CI, which fails": {failed: true, late: true, want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: fixing its CI\n#5 feat: x: merged\n"},
-		"a bead's sweep leaves its sibling's PR":        {failed: true, bead: true, want: "no bead left to build: #5 feat: x: not this sweep's to see to: CI is failing: gh pr checks 5"},
-		"a bead waits on a PR left for dk":              {failed: true, unfixed: true, want: "no bead left to build: #5 feat: x: left for dk after 2 rounds of fixes: CI is failing: gh pr checks 5"},
+		"a bead depends on a claimed bead's PR, whose CI runs": {dep: true, want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: merged\n"},
+		"a bead waits on its sibling's review bot":             {bot: true, want: "#5 feat: x: waiting for cubic's review, limit 3"},
+		"a bead waits on its sibling's CI":                     {want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: merged\n"},
+		"a bead waits on its sibling's failed CI":              {failed: true, want: "#5 feat: x: fixing its CI\n#5 feat: x: merged\n"},
+		"a bead waits on its sibling's CI, which fails":        {failed: true, late: true, want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: fixing its CI\n#5 feat: x: merged\n"},
+		"a bead's sweep leaves its sibling's PR":               {failed: true, bead: true, want: "no bead left to build: #5 feat: x: not this sweep's to see to: CI is failing: gh pr checks 5"},
+		"a bead waits on a PR left for dk":                     {failed: true, unfixed: true, want: "no bead left to build: #5 feat: x: left for dk after 2 rounds of fixes: CI is failing: gh pr checks 5"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w, _, epic, b := setUp(t)
-			sib := w.bd("create", "Note lists", "--parent", epic, "--silent")
+			w, other, epic, b := setUp(t)
+			parent := []string{"--parent", epic}
+			if tc.dep { // a bead of no epic, in the whole repo's sweep
+				parent = nil
+			}
+			sib := w.bd(append([]string{"create", "Note lists", "--silent"}, parent...)...)
+			if tc.dep { // its builder's sweep shipped it and ended
+				w.must(w.work, "env", "BEADS_ACTOR=other-session", "bd", "update", sib, "--claim")
+				w.bd("dep", "add", b, sib)
+			}
 			w.git("switch", "-q", "-c", sib+"-note")
 			w.write("work/cmd/x.go", "package main\n// feat\n")
 			w.git("add", "-A")
@@ -377,17 +388,21 @@ case "$p" in "Fix the failing CI"*) `+fix+`;; *) id=$(echo "$p" | sed -n 's/^Bui
 "pr merge 5"*) cp "$WORLD/gh/pr-list-merged-5" "$WORLD/gh/pr-list-merged"; echo '[]' > "$WORLD/gh/pr-list-open";; esac
 `+fakes["gh"])
 			id := epic
-			if tc.bead {
+			switch {
+			case tc.bead:
 				id = b
+			case tc.dep:
+				id = ""
+				w.bd("close", other)
 			}
-			got, err := w.sdlc("", "sweep", id)
+			got, err := w.sdlc("", slices.DeleteFunc([]string{"sweep", id}, func(a string) bool { return a == "" })...)
 			if tc.unfixed || tc.bead {
 				if err != nil || !strings.HasSuffix(got, tc.want) || built(w) != "" || tc.bead && strings.Contains(got, "fixing its CI") {
 					t.Fatalf("want the sweep to stop naming #5 and why, nothing built; built %q; got %v\n%s", built(w), err, got)
 				}
 				return
 			}
-			if err != nil || !strings.Contains(got, tc.want) || !strings.HasPrefix(built(w), b+"\n") {
+			if err != nil || !strings.Contains(got, tc.want) || !strings.HasPrefix(built(w), b+"\n") && (!tc.dep || !strings.Contains(built(w), "\n"+b+"\n")) {
 				t.Fatalf("want #5's CI seen to, #5 merged and %s built; built %q; got %v\n%s", b, built(w), err, got)
 			}
 			if wd, _ := os.ReadFile(w.dir + "/watched"); !tc.failed && !tc.bot && string(wd) != "watched\n" {
