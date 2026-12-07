@@ -29,8 +29,8 @@
 - A check only warning, refusing its own case, advice, spec or host's forward `[[name]]`; a skip flag where nothing proves a person answered.
 - A fallback, second path or exempt input skipping check or review (unowned fault filed by default); searching one of two lists, hosts or fields; trapping SIGTERM, not SIGHUP.
 - A rule run on names, tags or words the folder, structure, language or sense fixes; identity by position or reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
-- A figure or phase gated by an unrelated switch; a replay filtering unlike the code; blame on lines a release rewrites or split moved.
-- A path never asking its repo, or hard-coding a tool's or host's spelling (`~/projects`); a readiness check ignoring the far side.
+- A figure or phase gated by an unrelated switch; a replay filtering unlike the code; blame on lines a release rewrites or split moved (`--ignore-rev` losing moves).
+- A path never asking its repo; hard-coding a tool's or host's spelling (`~/projects`); a readiness check ignoring the far side.
 
 ## Tests that prove less
 
@@ -43,10 +43,10 @@
 - A hand-written scanner where a parser exists, or one layout assumed (qualifiers only before `;`); a format's syntax read as one scalar; a list rebuilt from plain items.
 - Uncapped output to capped readers.
 - A shared map copied whole (journal per nug).
-- A secret written before its mode; a resolved-path check missing a symlink; a schema admitting shapes no client sends; a count or reading with no floor (a build given what -t left); an escape not escaping itself; a delimiter users type; a built file the format never seeks or lists, nor sync carries; a stale install; a build mark naming source by path; state migrated field by field.
+- A secret written before its mode; a resolved-path check missing symlinks; a schema admitting shapes no client sends; a count or reading with no floor (a build given what -t left); an escape not escaping itself; a delimiter users type; a built file the format never seeks or lists, nor sync carries; a stale install; a build mark naming source by path; state migrated field by field.
 
 ## Words reaching a person
 
 - A stop sending users to a person, a fix beyond them, no cause (one hold of three); a diagnosis, not the fix (`waits for dk`, no command); "watch" when action is due; every cause treated alike.
 - A warning or failed job on no data yet; a complaint each pass; one warnings list for log and person; a failure only logged; a claim or help line made false ("no more builders", one starts) or true of one path; a term replaced partly or unapproved.
-- A prompt listing bans, not target and example; a fixed-width clip; one layer's error shown as another's; one flow's words in another; raw internals or codes (`2026-W48`) shown; a status passing for a check never run or beyond its source; a headline from two inputs.
+- A prompt listing bans, not target and example; a fixed-width clip; one layer's error shown as another's; one flow's words in another; raw internals or codes (`2026-W48`) shown; a status passing for checks never run or beyond its source; a headline from two inputs.
