@@ -474,7 +474,10 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		lines := strings.Split(src(path), "\n")
 		for _, f := range fs {
 			n := f.at
-			if _, params, _, ok := funcLists(lines[min(max(n, 1), len(lines))-1]); ok && n+1 < len(lines) && lines[n+1] == "}" {
+			if gone[path+" "+f.name] || n < 1 || n > len(lines) || strings.HasSuffix(lines[n-1], "}") {
+				continue // nor does a function on one line hold a line moved into it
+			}
+			if _, params, _, ok := funcLists(lines[n-1]); ok && n+1 < len(lines) && lines[n+1] == "}" {
 				if e, ok := strings.CutPrefix(strings.TrimSpace(lines[n]), "return "); ok {
 					names := make([]string, len(params))
 					for i, p := range params {
@@ -482,9 +485,6 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 					}
 					returns[f.name] = oneReturn{names, e}
 				}
-			}
-			if gone[path+" "+f.name] || n < 1 || n > len(lines) || strings.HasSuffix(lines[n-1], "}") {
-				continue // nor does a function on one line hold a line moved into it
 			}
 			for i := n; i < len(lines) && lines[i] != "}" && !strings.HasPrefix(lines[i], "func "); i++ {
 				if strings.ContainsFunc(lines[i], unicode.IsLetter) {

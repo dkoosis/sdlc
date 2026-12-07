@@ -453,8 +453,16 @@ func TestEscapes(t *testing.T) {
 	})
 	commit("fix: pad (#411)", map[string]string{"p1.go": pad("padded(lo, hi, last)", "\nfunc padded(a, b, n int) string {\n\treturn fmt.Sprintf(\"%d,%d\", max(1, a-pad), min(n, b+pad))\n}\n")})
 	commit("fix: pad (#412)", map[string]string{"p2.go": pad("spread(lo, hi, last)", "\nfunc spread(a, b, n int) string {\n\treturn fmt.Sprintf(\"%d,%d\", max(1, a-pad), min(n, b+pad+1))\n}\n")})
-	if got, err := readFixes(t.Context(), []pr{{Number: 411}, {Number: 412}}); err != nil || len(got) != 2 || len(got[0].wrote) != 0 || !slices.Equal(got[1].wrote, []string{"(#410)"}) {
-		t.Fatalf("readFixes = %+v, %v, want #411 to blame no one and #412 to blame #410", got, err)
+	// A function the fix only changes the func line of is not one it adds:
+	// moving a part into it still blames (#414 blames #413 and #415).
+	commit("feat: pad (#413)", map[string]string{"p3.go": pad(`fmt.Sprintf("%d,%d", max(1, lo-pad), min(last, hi+pad))`, "")})
+	spaced := func(params string) string {
+		return "package a\n\nfunc spaced(" + params + " int) string {\n\treturn fmt.Sprintf(\"%d,%d\", max(1, a-pad), min(n, b+pad))\n}\n"
+	}
+	commit("feat: pad (#415)", map[string]string{"p4.go": spaced("a, b")})
+	commit("fix: pad (#414)", map[string]string{"p3.go": pad("spaced(lo, hi, last)", ""), "p4.go": spaced("a, b, n")})
+	if got, err := readFixes(t.Context(), []pr{{Number: 411}, {Number: 412}, {Number: 414}}); err != nil || len(got) != 3 || len(got[0].wrote) != 0 || !slices.Equal(got[1].wrote, []string{"(#410)"}) || !slices.Equal(got[2].wrote, []string{"(#413)", "(#415)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #411 to blame no one, #412 to blame #410 and #414 #413 and #415", got, err)
 	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {
