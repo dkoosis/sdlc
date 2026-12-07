@@ -61,12 +61,6 @@ func (t *tidier) git(args ...string) (string, error) {
 // occupied would guess. Unattended, it never switches the
 // checked-out branch, so a merged branch that is checked out stays. Without
 // fetch, it tidies against origin as last fetched.
-func tidy(ctx context.Context, dir string, prs func(branch, state string) ([]string, error), unattended bool, occupied func(wt, branch string) bool, fetch bool, closed func(branch string) bool) (removed, unsaved []string, err error) {
-	t := &tidier{ctx: ctx, dir: dir, prs: prs, unattended: unattended, occupied: occupied, guessed: true, fetch: fetch, closed: closed}
-	return t.tidy()
-}
-
-// tidy is the package's tidy, for a tidier already set up.
 func (t *tidier) tidy() (removed, unsaved []string, err error) {
 	t.here, _ = repoRoot(t.ctx)
 	remotes, rerr := t.git("remote")
