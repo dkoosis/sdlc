@@ -61,8 +61,11 @@ func TestSweepStatusPerRepo(t *testing.T) {
 // The board is the sweep's lines for a person, most urgent first: what
 // is held or failed, what runs, what waits, the last three done. A PR's
 // later outcome replaces its earlier one, a bead that shipped is its PR,
-// and what runs shows once (sdlc-6ajz).
+// and what runs shows once (sdlc-6ajz). Each row is short: no commit
+// type before a title, no command, run time or cost after a reason, and
+// the home directory written ~ (sdlc-uvp9).
 func TestSweepBoard(t *testing.T) {
+	t.Setenv("HOME", "/Users/someone")
 	now := time.Date(2026, 12, 6, 11, 58, 0, 0, time.UTC)
 	since := func(m int) string { return now.Add(-time.Duration(m) * time.Minute).Format(time.RFC3339) }
 	p := progress{
@@ -76,38 +79,48 @@ func TestSweepBoard(t *testing.T) {
 			{Kind: "pr", ID: "900", Title: "fix: a fix that only names a call's arguments blames no PR for them", Outcome: "waiting", Why: "waiting: CI is running", PR: 900},
 			{Kind: "pr", ID: "1280", Title: "feat: page-lines counts RTM tasks per client", Outcome: "left", Why: "left for dk: it waits for dk: the bead asks for a count the RTM list does not hold", PR: 1280},
 			{Kind: "pr", ID: "1278", Title: "fix: mnemd page-lines shows a face page's RTM count again", Outcome: "merged", Why: "merged", PR: 1278},
-			{Kind: "pr", ID: "1279", Title: "fix: mnemd recall reads the vault once a call", Outcome: "waiting", Why: "waiting: CI is running: gh pr checks 1279", PR: 1279},
-			{Kind: kindBead, ID: "mn-tpf1.7", Title: "the signal file names each client's overdue RTM tasks", Outcome: "failed", Why: "no PR opened, see /Users/dkoosis/.local/state/sdlc/sweep/mn-tpf1.7.log (43s, $0.24)"},
+			{Kind: "pr", ID: "909", Title: "feat: sdlc watch prints only lines that need dk, not building, shipped or merged", Outcome: "waiting", Why: "waiting: CI is running: gh pr checks 909", PR: 909},
+			{Kind: kindBead, ID: "mn-tpf1.7", Title: "the signal file names each client's overdue RTM tasks", Outcome: "failed", Why: "no PR opened, see /Users/someone/.local/state/sdlc/sweep/mn-tpf1.7.log (6m20s, $0.46, review $0.12)"},
+			{Kind: kindBead, ID: "sdlc-v2y3.43", Title: "Review escape: fix #860 blames #514, reviewed by pre-push+test", Outcome: "failed", Why: "no PR opened, see /Users/someone/.local/state/sdlc/sweep/sdlc-v2y3.43.log (43s, $0.24)"},
 		},
 	}
 	want := []string{
-		"✗ mn-tpf1.7 the signal file names each client's overdue RTM tasks: no PR opened, see /Users/dkoosis/.local/state/sdlc/sweep/mn-tpf1.7.log (43s, $0.24)",
-		"▲ #1280 feat: page-lines counts RTM tasks per client: left for dk: it waits for dk: the bead asks for a count the RTM list does not hold",
+		"✗ sdlc-v2y3.43 Review escape: fix #860 blames #514, reviewed by pre-push+test: no PR opened, see ~/.local/state/sdlc/sweep/sdlc-v2y3.43.log",
+		"✗ mn-tpf1.7 the signal file names each client's overdue RTM tasks: no PR opened, see ~/.local/state/sdlc/sweep/mn-tpf1.7.log",
+		"▲ #1280 page-lines counts RTM tasks per client: left for dk: it waits for dk: the bead asks for a count the RTM list does not hold",
 		"▣ mn-tpf1.6 the signal file lists RTM tasks due today or overdue, by client · 1h05m",
-		"▣ #900 fix: a fix that only names a call's arguments blames no PR for them · 3m",
-		"☐ #1279 fix: mnemd recall reads the vault once a call: waiting: CI is running: gh pr checks 1279",
-		"✓ #1278 fix: mnemd page-lines shows a face page's RTM count again · merged",
-		"✓ #801 fix: another · merged",
-		"✓ #800 fix: an old one · merged",
+		"▣ #900 a fix that only names a call's arguments blames no PR for them · 3m",
+		"☐ #909 sdlc watch prints only lines that need dk, not building, shipped or merged · CI running",
+		"✓ #1278 mnemd page-lines shows a face page's RTM count again · merged",
+		"✓ #801 another · merged",
+		"✓ #800 an old one · merged",
 	}
 	if got := boardRows(p, now); !slices.Equal(got, want) {
 		t.Errorf("board rows:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	p.Done = append(p.Done, item{Kind: "pr", ID: "802", Title: "fix: a third", Outcome: "merged"})
-	if got := boardRows(p, now); slices.Contains(got, "✓ #800 fix: an old one · merged") {
+	if got := boardRows(p, now); slices.Contains(got, "✓ #800 an old one · merged") {
 		t.Errorf("the board shows a fourth done item: %q", got)
 	}
 	// A PR skipped or put off is not done, and a reason with a command's stderr stays on its row.
 	p = progress{Done: []item{
 		{Kind: "pr", ID: "12", Title: "fix: a", Outcome: ciPutOff, Why: "CI put off: it runs after the batch"},
-		{Kind: "pr", ID: "13", Title: "fix: b", Outcome: "skipped", Why: "skipped: a draft"},
-		{Kind: "pr", ID: "14", Title: "fix: c", Outcome: "failed", Why: "not merged: exit 1\nthe base branch policy prohibits the merge"},
+		{Kind: "pr", ID: "13", Title: "test(sweep)!: b", Outcome: "skipped", Why: "skipped: it is a draft: gh pr ready 13 once it is done"},
+		{Kind: "pr", ID: "15", Title: "fix: d", Outcome: "waiting", Why: "GitHub has not yet said whether it conflicts with main: run sdlc again"},
+		{Kind: kindBead, ID: "x-2", Title: "sweep: a bead whose title has a colon", Outcome: "failed", Why: "not built: exit 1 (6m20s, $0.46); #16 is open on GitHub"},
+		{Kind: "pr", ID: "16", Title: "fix: e", Outcome: "waiting", Why: "replayed pre-push; waiting: CI is running: gh pr checks 16"},
+		{Kind: "pr", ID: "17", Title: "fix: f", Outcome: "failed", Why: "not merged: git exited (128)"},
+		{Kind: "pr", ID: "14", Title: "fix: c", Outcome: "failed", Why: "not merged: exit 1\nthe base branch policy prohibits the merge (it waits for dk: gh pr checks 14)"},
 		{Kind: kindBead, ID: "x-1", Title: "a bead whose PR merged while it built", Outcome: "shipped"},
 	}}
 	want = []string{
-		"✗ #14 fix: c: not merged: exit 1 the base branch policy prohibits the merge",
-		"☐ #13 fix: b: skipped: a draft",
-		"☐ #12 fix: a: CI put off: it runs after the batch",
+		"✗ #14 c: not merged: exit 1 the base branch policy prohibits the merge (it waits for dk: gh pr checks 14)",
+		"✗ #17 f: not merged: git exited (128)",
+		"✗ x-2 sweep: a bead whose title has a colon: not built: exit 1; #16 is open on GitHub",
+		"☐ #16 e · replayed pre-push; CI running",
+		"☐ #15 d · GitHub has not yet said whether it conflicts with main",
+		"☐ #13 b · skipped: it is a draft",
+		"☐ #12 a · CI put off",
 		"✓ x-1 a bead whose PR merged while it built · shipped",
 	}
 	if got := boardRows(p, now); !slices.Equal(got, want) {

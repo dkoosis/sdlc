@@ -417,7 +417,7 @@ func boardRows(p progress, now time.Time) []string {
 	busy := map[string]bool{}
 	for _, d := range inProgress {
 		busy[key(d)] = true
-		row := "▣ " + key(d) + " " + d.Title
+		row := "▣ " + key(d) + " " + bareTitle(d.Title)
 		if since, err := time.Parse(time.RFC3339, d.Since); err == nil {
 			row += " · " + minutes(now.Sub(since))
 		}
@@ -431,12 +431,12 @@ func boardRows(p progress, now time.Time) []string {
 		}
 		seen[k] = true
 		// one line each: a reason may hold a command's stderr
-		ref, why := oneLine(k+" "+d.Title), oneLine(d.Why)
+		ref, why := oneLine(k+" "+bareTitle(d.Title)), oneLine(d.Why)
 		switch d.Outcome {
 		case outcomeLeft:
-			held = append(held, "▲ "+ref+": "+why)
+			held = append(held, "▲ "+ref+": "+heldWhy(why))
 		case "failed":
-			held = append(held, "✗ "+ref+": "+why)
+			held = append(held, "✗ "+ref+": "+heldWhy(why))
 		case "merged", "checked", "triaged":
 			if len(done) < boardDone {
 				done = append(done, "✓ "+ref+" · "+d.Outcome)
@@ -448,12 +448,57 @@ func boardRows(p progress, now time.Time) []string {
 				}
 				continue
 			}
-			waits = append(waits, "☐ "+ref+": shipped, its PR waits for its step")
-		default: // waiting, skipped, CI put off: the PR is not done
-			waits = append(waits, "☐ "+ref+": "+why)
+			waits = append(waits, "☐ "+ref+" · shipped, its PR waits for its step")
+		case ciPutOff:
+			waits = append(waits, "☐ "+ref+" · CI put off")
+		default: // waiting, skipped: the PR is not done
+			waits = append(waits, "☐ "+ref+" · "+waitWords(why))
 		}
 	}
 	return slices.Concat(held, running, waits, done)
+}
+
+// ccType is a Conventional Commits type before a title, of those
+// prTitle allows: "fix: ", "feat(sweep)!: "; not a bead's "sweep: ".
+var ccType = regexp.MustCompile(`^(feat|fix|docs|refactor|test|chore|perf|build|ci|style|revert)(\([^)]*\))?!?: `)
+
+// bareTitle is a title without its Conventional Commits type, which dk
+// does not act on.
+func bareTitle(t string) string { return ccType.ReplaceAllString(t, "") }
+
+// builderTook is the builder's run time and cost in a reason, at its end
+// or before a "; " the sweep adds after it: " (6m20s, $0.46)", and its
+// pre-push review's cost when one ran: " (6m20s, $0.46, review $0.12)".
+// The run time ends in s, as a Go duration does, so a bare " (128)" stays.
+var builderTook = regexp.MustCompile(` \(\d[\dhmsµ.]*s(, \$\d+\.\d\d)?(, review \$\d+\.\d\d)?\)(;|$)`)
+
+// heldWhy is a held or failed row's reason whole, but for its builder's
+// run time and cost, and with the home directory written ~.
+func heldWhy(why string) string {
+	why = builderTook.ReplaceAllString(why, "$3")
+	if home, err := os.UserHomeDir(); err == nil && home != "" && home != "/" {
+		why = strings.ReplaceAll(why, home+"/", "~/")
+	}
+	return why
+}
+
+// agentCmd is the command a wait's reason ends with, for an agent:
+// ": gh pr checks 9", ": gh pr ready 9 once it is done", ": run sdlc again".
+var agentCmd = regexp.MustCompile(`: (gh |run sdlc )[^:;]*$`)
+
+// waitWords is a waiting or skipped PR's reason in its few words: no
+// "waiting: " before it, no command after it; CI is running reads CI running.
+// A wait after a replay is its last part, after the replays and a "; ".
+func waitWords(why string) string {
+	before, last := "", why
+	if i := strings.LastIndex(why, "; "); i >= 0 {
+		before, last = why[:i+2], why[i+2:]
+	}
+	last = agentCmd.ReplaceAllString(strings.TrimPrefix(last, "waiting: "), "")
+	if last == "CI is running" {
+		last = "CI running"
+	}
+	return before + last
 }
 
 // prStep is d alone when it is a PR's step, else none: a builder's Doing is

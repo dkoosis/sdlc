@@ -5,11 +5,11 @@ import { POLL_MS, boardOf, githubUrl, hrefOf, piecesOf } from './register'
 // What `sdlc status --sweep` prints for a running sweep (cmd/sdlc TestSweepBoard pins the words).
 const BOARD = [
   '▌ sweep · mnemd · 53m · last output 3m ago',
-  "✗ mn-tpf1.7 the signal file names each client's overdue RTM tasks: no PR opened, see /Users/dkoosis/.local/state/sdlc/sweep/mn-tpf1.7.log (43s, $0.24)",
-  '▲ #1280 feat: page-lines counts RTM tasks per client: left for dk: it waits for dk: the bead asks for a count the RTM list does not hold',
+  "✗ mn-tpf1.7 the signal file names each client's overdue RTM tasks: no PR opened, see ~/.local/state/sdlc/sweep/mn-tpf1.7.log",
+  '▲ #1280 page-lines counts RTM tasks per client: left for dk: it waits for dk: the bead asks for a count the RTM list does not hold',
   '▣ mn-tpf1.6 the signal file lists RTM tasks due today or overdue, by client · 32m',
-  '☐ #1279 fix: mnemd recall reads the vault once a call: waiting: CI is running: gh pr checks 1279',
-  "✓ #1278 fix: mnemd page-lines shows a face page's RTM count again · merged",
+  '☐ #1279 mnemd recall reads the vault once a call · CI running',
+  "✓ #1278 mnemd page-lines shows a face page's RTM count again · merged",
 ].join('\n')
 
 const LINKS = { root: '/Users/dkoosis/Projects/dk/mnemd', repoUrl: 'https://github.com/dkoosis/mnemd' }
