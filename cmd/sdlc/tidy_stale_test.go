@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -203,4 +204,10 @@ func TestTidyClearsUnstartedBranchOfClosedBead(t *testing.T) {
 	if len(kept) != 1 || !strings.Contains(kept[0], "sdlc-open-a-title has no commit of its own, and its bead is not known to be closed") {
 		t.Errorf("kept = %q, want one line naming sdlc-open-a-title", kept)
 	}
+}
+
+// tidy runs a tidier built from its arguments, as sdlc wrap builds one.
+func tidy(ctx context.Context, dir string, prs func(branch, state string) ([]string, error), unattended bool, occupied func(wt, branch string) bool, fetch bool, closed func(branch string) bool) (removed, unsaved []string, err error) {
+	t := &tidier{ctx: ctx, dir: dir, prs: prs, unattended: unattended, occupied: occupied, guessed: true, fetch: fetch, closed: closed}
+	return t.tidy()
 }
