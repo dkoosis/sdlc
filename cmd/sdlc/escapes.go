@@ -708,6 +708,19 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		}
 		return out
 	}
+	// locals is each name the function that held old line at declares,
+	// its parameters too, in the fixed file, so extracted reads a moved
+	// part's free name as the one it was there only when it is not local.
+	locals := func(path string, at int) map[string]bool {
+		fn, out := scope(path, goDeleted[path][at]), map[string]bool{}
+		lines := files[path] // scope has read it
+		for i := fn - 1; fn > 0 && i < len(lines) && lines[i] != "}" && (i == fn-1 || !strings.HasPrefix(lines[i], "func ")); i++ {
+			for _, n := range declaredNames(lines[i]) {
+				out[n] = true
+			}
+		}
+		return out
+	}
 	return func(path, line string, at int) bool {
 		if !blamable(path, line) || carries[path][at] {
 			return false
@@ -716,9 +729,13 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		if filepath.Ext(path) == ".go" && named(path, old) {
 			return false
 		}
+		var local map[string]bool
+		if filepath.Ext(path) == ".go" {
+			local = locals(path, at)
+		}
 		return !slices.ContainsFunc(added[path], func(a string) bool {
 			return extends(old, a) || makefile(path) && strings.HasPrefix(old, ".PHONY:") && listed(old, a) ||
-				filepath.Ext(path) == ".go" && (reshaped(old, a) || extracted(old, a, returns))
+				filepath.Ext(path) == ".go" && (reshaped(old, a) || extracted(old, a, returns, local))
 		}) && !split(runs[path], old, widened) && !moved(path, old) && (filepath.Ext(path) != ".go" || !unpacked(old, inScope(path, at)))
 	}
 }
@@ -735,8 +752,11 @@ type oneReturn struct {
 // with the call's arguments, each a name, for its parameters: the fix
 // moved the part into the function, and it computes what it did (sdlc's
 // fix #869 moved #867's -L range into padded(lo, hi, last)). A part the
-// fix changes as it moves it still blames.
-func extracted(old, a string, returns map[string]oneReturn) bool {
+// fix changes as it moves it still blames, and so does one whose free
+// name the function that held old declares (local): in the new function
+// that name is another one.
+func extracted(old, a string, returns map[string]oneReturn, local map[string]bool) bool {
+calls:
 	for _, m := range called.FindAllStringSubmatchIndex(a, -1) {
 		f, ok := returns[a[m[2]:m[3]]]
 		end := closing(a[m[1]-1:])
@@ -751,7 +771,13 @@ func extracted(old, a string, returns map[string]oneReturn) bool {
 		at := 0
 		for _, w := range goName.FindAllStringIndex(f.value, -1) {
 			i := slices.Index(f.params, f.value[w[0]:w[1]])
-			if i < 0 || w[0] > 0 && f.value[w[0]-1] == '.' || inLiteral(f.value[:w[0]]) {
+			if w[0] > 0 && f.value[w[0]-1] == '.' || inLiteral(f.value[:w[0]]) {
+				continue
+			}
+			if i < 0 {
+				if local[f.value[w[0]:w[1]]] {
+					continue calls
+				}
 				continue
 			}
 			part.WriteString(f.value[at:w[0]] + args[i])

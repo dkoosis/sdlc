@@ -464,6 +464,16 @@ func TestEscapes(t *testing.T) {
 	if got, err := readFixes(t.Context(), []pr{{Number: 411}, {Number: 412}, {Number: 414}}); err != nil || len(got) != 3 || len(got[0].wrote) != 0 || !slices.Equal(got[1].wrote, []string{"(#410)"}) || !slices.Equal(got[2].wrote, []string{"(#413)", "(#415)"}) {
 		t.Fatalf("readFixes = %+v, %v, want #411 to blame no one, #412 to blame #410 and #414 #413 and #415", got, err)
 	}
+	// A moved part whose free name the old function declares blames: in
+	// the new function that name is the package's (#417 blames #416).
+	shadowed := func(call, fn string) string {
+		return "package a\n\nconst pad = 2\n\nfunc L(lo int) int {\n\tpad := 5\n\treturn " + call + "\n}\n" + fn
+	}
+	commit("feat: pad (#416)", map[string]string{"p5.go": shadowed("lo - pad", "")})
+	commit("fix: pad (#417)", map[string]string{"p5.go": shadowed("sub(lo)", "\nfunc sub(a int) int {\n\treturn a - pad\n}\n")})
+	if got, err := readFixes(t.Context(), []pr{{Number: 417}}); err != nil || len(got) != 1 || !slices.Equal(got[0].wrote, []string{"(#416)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #417 to blame #416", got, err)
+	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {
 		s := say{}
