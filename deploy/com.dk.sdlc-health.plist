@@ -17,6 +17,8 @@
 		<string>@HOME@/Projects/dk/mnemd</string>
 		<string>--tournaments</string>
 		<string>@HOME@/Projects/dk/sdlc</string>
+		<string>--tournaments</string>
+		<string>@HOME@/Projects/dk/cc-plugins</string>
 	</array>
 	<key>StartInterval</key>
 	<integer>900</integer>
