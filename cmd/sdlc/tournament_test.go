@@ -16,13 +16,15 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // tournamentClaude stands in for claude: a first bead's run files
 // $WORLD/variants variant beads (3 unless set) under its epic, each with a
 // hypothesis that the measure its prompt names goes up but the first $WORLD/unstated,
 // and closes its bead, keeping its prompt; it fails with $WORLD/first.fails, and with
-// $WORLD/doubt it labels its bead measure-in-doubt and closes it with that reason. A builder logs
+// $WORLD/doubt it labels its bead measure-in-doubt and closes it with that reason; variant N's
+// title is "variant N, " and $WORLD/title-N when that is set. A builder logs
 // the folder it ran in, its settings and its prompt, and for "variant N" runs
 // $WORLD/variant-N.sh there and commits what it changed. Each costs $1.
 const tournamentClaude = noPlugins + `p=$(cat); epic=$(printf %s "$p" | sed -n 's/^Epic: //p'); first=$(printf %s "$p" | sed -n 's/^First bead: //p')
@@ -32,12 +34,13 @@ if [ -n "$first" ]; then
   [ -e "$WORLD/doubt" ] && { bd update "$first" --add-label measure-in-doubt >/dev/null; bd close "$first" --reason "$(cat "$WORLD/doubt")" >/dev/null; jq -cn '{type:"result",result:"Done.",total_cost_usd:1}'; exit 0; }
   n=$(cat "$WORLD/variants" 2>/dev/null || echo 3); i=0; m=$(printf %s "$p" | sed -n 's/.*Hypothesis: \(.*\) <up or down>.*/\1/p' | head -1)
   while [ "$i" -lt "$n" ]; do i=$((i+1)); d="Hypothesis: $m up, because it is variant $i."; [ "$i" -le "$(cat "$WORLD/unstated" 2>/dev/null || echo 0)" ] && d="what it changes"
-    bd create "variant $i" -t task --parent "$epic" --labels variant --description "$d" --silent >/dev/null; done
+    t="variant $i"; [ -e "$WORLD/title-$i" ] && t="variant $i, $(cat "$WORLD/title-$i")"
+    bd create "$t" -t task --parent "$epic" --labels variant --description "$d" --silent >/dev/null; done
   bd close "$first" >/dev/null
 else
   echo "$PWD" >> "$WORLD/builds"; printf %s "$p" > "$WORLD/variant.prompt"
   while [ $# -gt 0 ]; do [ "$1" = --settings ] && printf '%s\n' "$2" >> "$WORLD/settings"; shift; done
-  n=$(printf %s "$p" | sed -n 's/^Build bead [^ ]* (variant \([0-9]*\)).*/\1/p')
+  n=$(printf %s "$p" | sed -n 's/^Build bead [^ ]* (variant \([0-9]*\)[),].*/\1/p')
   [ -e "$WORLD/variant-$n.sh" ] && { sh "$WORLD/variant-$n.sh" && git add -A && git commit -qm "variant $n"; }
 fi
 jq -cn '{type:"result",result:"Done.",total_cost_usd:1}'`
@@ -314,14 +317,17 @@ echo https://github.com/dk/app/pull/1052`
 
 // scoreWorld is tournamentWorld with the control's scores committed: offer
 // precision 0.6 plain and 0.66 held back, and a second measure, vault hit@5,
-// whose bench reads 0.8 and which had the last tournament; sdlc ship is fakeShip, and each "variant N" whose
-// script is given changes the tree with it.
+// whose bench reads 0.8 and which had the last tournament; sdlc ship is fakeShip, run
+// as the binary itself, while the sdlc on PATH is a stale link that fails; each
+// "variant N" whose script is given changes the tree with it.
 func scoreWorld(t *testing.T, variants ...string) (w *world, app string, health func(args ...string) string) {
 	t.Helper()
 	w, app, earlier, health := tournamentWorld(t)
 	// vault hit@5 had the newest tournament, so offer precision's turn comes first (R63)
 	w.write("state/sdlc/health/tournaments.tsv", earlier+app+"\tap-0\tvault hit@5\tabc123\tclosed\n")
-	w.script("sdlc", fakeShip)
+	w.script("sdlcship", fakeShip)
+	w.env = append(w.env, "SDLC_BIN="+w.dir+"/bin/sdlcship")
+	w.script("sdlc", `echo "$*" >> "$WORLD/path-sdlc"; echo "fork/exec $HOME/.claude/plugins/marketplaces/sdlc/.bin/sdlc: no such file or directory" >&2; exit 1`)
 	w.write("variants", strconv.Itoa(max(3, len(variants))))
 	for i, v := range variants {
 		if v != "" {
@@ -450,6 +456,28 @@ func TestScenarioHealthScoresTournament(t *testing.T) {
 		rows, _ := os.ReadFile(w.dir + "/state/sdlc/health/tournaments.tsv")
 		if !strings.Contains(string(rows), "\t"+winner.ID+"\t"+branchName(winner)+"\twon #1052") || !strings.Contains(string(rows), epic+"\toffer precision\t") {
 			t.Errorf("the row does not record who won:\n%s", rows)
+		}
+	})
+	// a variant bead's title may run past a PR title's 80 characters, and the
+	// sdlc on PATH may be a stale link: the winner ships all the same, titled
+	// within 80, by the binary that runs health
+	t.Run("a winner with a long title", func(t *testing.T) {
+		w, app, health := scoreWorld(t, "echo 0.74 > offer.held")
+		long := strings.Repeat("offers the plan dk last opened, ", 3) + "not one he closed"
+		w.write("title-1", long)
+		out := health()
+		if !strings.Contains(out, " won, 0.74 against the control's 0.66; shipped #1052.\n") {
+			t.Errorf("the winner with a long title did not ship:\n%s", out)
+		}
+		winner := variantsOf(t, w, app, tournamentEpics(t, w, app)[0].ID)["variant 1, "+long]
+		tree := app + "/.claude/worktrees/" + branchName(winner)
+		ships := readLines(w.dir + "/ships")
+		want := tree + " ship --closes " + winner.ID + " --title feat: " + clip(winner.Title, 80)
+		if len(ships) != 1 || strings.Join(ships[0], "\t") != want || utf8.RuneCountInString(clip(winner.Title, 80)) != 80 {
+			t.Errorf("want one ship titled within 80 characters:\n%v\nwant %s", ships, want)
+		}
+		if exists(w.dir + "/path-sdlc") {
+			t.Error("health ran the sdlc on PATH")
 		}
 	})
 	// a guard measure's dip is held to its weekly swing on the ledger: within
@@ -854,11 +882,23 @@ func TestScenarioHealthScoresTournamentFailsSafe(t *testing.T) {
 				t.Errorf("the measurement lacks %q: %q", tt.said, c)
 			}
 			if tt.name == "ship fails" {
-				if !strings.Contains(out, "; not shipped: make check failed.\n") || !strings.Contains(string(rows), "\tunshipped: make check failed") {
+				if !strings.Contains(out, "; not shipped: make check failed. To ship it: ") || !strings.Contains(string(rows), "\tunshipped: make check failed") {
 					t.Errorf("the line or row does not say the winner did not ship:\n%s\n%s", out, rows)
 				}
 				if b := vs["variant 2"]; w.must(app, "git", "branch", "--list", branchName(b)) == "" {
 					t.Error("the unshipped winner's branch was deleted")
+				}
+				// a bead the sweep builds, not only the epic's comment, says it waits
+				var filed []bead
+				must(t, json.Unmarshal([]byte(w.must(app, "bd", "list", "--title", "winner "+vs["variant 2"].ID+" ships", "--json")), &filed))
+				if len(filed) != 1 || filed[0].Status == statusClosed || slices.Contains(filed[0].Labels, "variant") ||
+					!strings.Contains(filed[0].Description, "make check failed") || !strings.Contains(out, " To ship it: "+filed[0].ID+".") {
+					t.Errorf("want one open bead to ship the winner, named in the line:\n%+v\n%s", filed, out)
+				}
+				health() // the next run files no second
+				must(t, json.Unmarshal([]byte(w.must(app, "bd", "list", "--title", "winner "+vs["variant 2"].ID+" ships", "--json")), &filed))
+				if len(filed) != 1 {
+					t.Errorf("a second ship bead was filed: %+v", filed)
 				}
 				return
 			}
