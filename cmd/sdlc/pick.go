@@ -153,6 +153,7 @@ func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bo
 	if !ok {
 		skipped = append(skipped, kept...)
 		skipped = append(skipped, waitOnPRs(cands, prs, tried, skipped, indexBeads(bs.all), st.me)...)
+		skipped = append(skipped, claimedPRs(cands, prs, tried, skipped, st)...)
 	}
 	return b, ok, skipped, nil
 }
@@ -161,10 +162,7 @@ func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bo
 // bead in an open PR blocks: it is in no bd ready, so without it the sweep
 // named no PR to wait on and ended while that PR's CI ran (sdlc-4ma3).
 func waitOnPRs(cands []bead, prs []pr, tried map[string]bool, skipped []item, byID map[string]bead, me string) []item {
-	named := map[string]bool{}
-	for _, d := range skipped {
-		named[d.ID] = true
-	}
+	named := idsOf(skipped)
 	var left []item
 	for k := range cands {
 		b := &cands[k]
@@ -206,6 +204,34 @@ func blockedByPR(b bead, prs []pr, byID map[string]bead) (string, int) {
 		}
 	}
 	return why, n
+}
+
+// idsOf is the set of ids of items.
+func idsOf(items []item) map[string]bool {
+	ids := map[string]bool{}
+	for _, d := range items {
+		ids[d.ID] = true
+	}
+	return ids
+}
+
+// claimedPRs is each bead of cands in progress in an open PR of this repo,
+// not tried, not in skipped and not held by a live session: it is in no bd
+// ready, so without it a sweep whose only work is that PR named no PR to
+// wait on and ended while its CI ran (sdlc-sse3).
+func claimedPRs(cands []bead, prs []pr, tried map[string]bool, skipped []item, st state) []item {
+	named := idsOf(skipped)
+	var left []item
+	for k := range cands {
+		b := &cands[k]
+		if b.Type == typeEpic || b.Status != statusInProgress || tried[b.ID] || named[b.ID] || st.heldElsewhere(*b) {
+			continue
+		}
+		if p := prFor(prs, b.ID); p != nil && localPR(p) != 0 {
+			left = append(left, item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: outcomeLeft, Why: "in PR " + p.ref(), PR: p.Number})
+		}
+	}
+	return left
 }
 
 // keptEpics is tried with each epic of cands added that is open, has all
