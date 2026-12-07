@@ -36,6 +36,7 @@ func FuzzChanged(f *testing.F) {
 	f.Add("@@ -1 +1 @@\n-a\n+b\n", "b\n")
 	f.Add("--- a/y.go\n+++ b/y.go\n@@ -3,3 +3,3 @@ package a\n func Y(\n-\troutine, rel, expect string,\n+\trel, expect string,\n ) {\n", "package a\n\nfunc Y(\n\trel, expect string,\n) {\n\tgo y()\n}\n")
 	f.Add("--- a/x.go\n+++ b/x.go\n@@ -1 +1,4 @@\n-\treturn a && !moved(x)\n+\treturn a && !split(x) && !moved(x)\n+}\n+\n+func split(x string) bool {\n", "\treturn a && !split(x) && !moved(x)\n}\n\nfunc split(x string) bool {\n\treturn x == \"\"\n}\n")
+	f.Add("--- a/x.go\n@@ -1 +-1 @@\n-a\n+b := a\n", "b := a\n")
 	f.Add("@@", "")
 	f.Add("", "")
 	f.Fuzz(func(_ *testing.T, diff, fixed string) {

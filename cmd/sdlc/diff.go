@@ -88,7 +88,7 @@ func hunkRange(s string) (start, n int) {
 	if n == 0 {
 		start++
 	}
-	return start, max(n, 0)
+	return max(start, 0), max(n, 0) // a line number below 0 is no line
 }
 
 // diffPath is the path a "---" or "+++" header names, without its a/ or b/
