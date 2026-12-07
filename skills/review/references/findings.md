@@ -3,7 +3,7 @@
 ## State read wrongly
 
 - A third state (a skip; an unfinished run; `omitempty` hiding empties) read as one of two; a missing record refused or created by reading; a done record not reopened; a thread answered after a person's reply.
-- A failed read, miss, refusal or blank reply as answer: a blank folder reported ok; a refused write read as done, a partial one unsent; presence asked by proxy key; state read from an error's wording; one sentinel for all failures (DNS blip as broken build).
+- A failed read, miss, refusal or blank reply as answer: a blank folder reported ok; a refused write read as done, a partial one unsent; presence asked by proxy key; state read from error wording; one sentinel for all failures (DNS blip as broken build).
 - Model text matched exactly or by speaker-blind phrase; a reply voided for one missing line; a model check forgetting its verdict, or refusing forever.
 - Comparing display-rounded values; an unordered slice's first match as extreme.
 - A format's special case: `+++ /dev/null`; CRLF; JSON unlike its type or after warnings.
@@ -18,16 +18,16 @@
 
 ## Half-done work, others' edits
 
-- An error-path cleanup destroying earlier work, or handling one of two copies; a retry, resume or staleness gate misreading half-done writes or awaiting one item's reopen.
-- A once-tried slow source, optional step, denied tool, pending mark or slot others hold ending the run (a fix left for dk); an early exit resetting others' state or skipping side effects; a generated file overwritten unchecked against last write; an "edited since" check on body alone; a cleanup dropping what another rule needs; a schema rebuild erasing tables; undoing a recorded decision; renaming dk's title.
+- An error-path cleanup destroying earlier work (unpushed worktrees removed), or handling one of two copies; a retry, resume or staleness gate misreading half-done writes or awaiting one item's reopen.
+- A once-tried slow source, optional step, denied tool, pending mark or slot others hold ending the run (a fix left for dk); an early exit resetting others' state or skipping side effects (variants left open); a generated file overwritten unchecked against last write; an "edited since" check on body alone; a cleanup dropping what another rule needs; a schema rebuild erasing tables; undoing a recorded decision; renaming dk's title.
 - An undo restoring the file, not links its delete changed.
 
 ## A fix that reaches too little
 
-- A fix at one site where the flaw reaches peers, upstream, or its class (a wait or filter one mode lacks); a block copied, not shared (two blame reads); dropping output a reader awaits.
+- A fix at one site where the flaw reaches peers, upstream, or its class (wait or filter one mode lacks); a block copied, not shared (two blame reads); dropping output a reader awaits.
 - A switch or blank setting acting, not holding: a blank key sent; a gate missing GitHub-enforced state; a per-pass cap, not total; a capped read or run taken as complete.
 - A check only warning, refusing its own case, advice, spec or host's forward `[[name]]`; a skip flag where nothing proves a person answered.
-- A fallback, second path or exempt input skipping check or review (an unowned fault filed by default); searching one of two lists, hosts or fields; trapping SIGTERM, not SIGHUP.
+- A fallback, second path or exempt input skipping check or review (unowned fault filed by default); searching one of two lists, hosts or fields; trapping SIGTERM, not SIGHUP.
 - A rule run on names, tags or words the folder, structure, language or sense fixes; identity by position or reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
 - A figure or phase gated by an unrelated switch; a replay filtering unlike the code; blame on lines a release rewrites or split moved.
 - A path never asking its repo, or hard-coding a tool's or host's spelling (`~/projects`); a readiness check ignoring the far side.
@@ -42,8 +42,8 @@
 - An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS or a job's PATH lacks: `timeout`, GNU `sed -i`, bare `sdlc`; `$tmp` trusted after failed `mktemp`.
 - A hand-written scanner where a parser exists, or one layout assumed (qualifiers only before `;`); a format's syntax read as one scalar; a list rebuilt from plain items.
 - Uncapped output to capped readers.
-- A shared map copied whole (a journal per nug).
-- A secret written before its mode; a resolved-path check missing a symlink; a schema admitting shapes no client sends; a count or reading with no floor (a build given what -t left); an escape not escaping itself; a delimiter users type; a built file the format never seeks or lists, nor sync carries; a stale installed copy; a build mark naming its source by path; state migrated field by field.
+- A shared map copied whole (journal per nug).
+- A secret written before its mode; a resolved-path check missing a symlink; a schema admitting shapes no client sends; a count or reading with no floor (a build given what -t left); an escape not escaping itself; a delimiter users type; a built file the format never seeks or lists, nor sync carries; a stale install; a build mark naming source by path; state migrated field by field.
 
 ## Words reaching a person
 
