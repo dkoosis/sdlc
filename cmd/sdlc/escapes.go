@@ -528,7 +528,7 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		return false
 	}
 	// widened is whether a keeps old whole but for "|| x" or "&& x"
-	// inserted, where x calls a function the fix adds.
+	// inserted, or "x ||" or "x &&", where x calls a function the fix adds.
 	widened := func(old, a string) bool {
 		if len(a) <= len(old) || a[0] != old[0] {
 			return false
@@ -547,14 +547,21 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		// An insertion before text it ends with reads as one later: "x && !"
 		// put in after "&& !" is "&& !x" put in before it, as sdlc's fix
 		// #851 put "&& !split(…)" before #843's "&& !moved(…)". Slide the
-		// insertion back until it opens with "||" or "&&" outside a string.
+		// insertion back until it opens with "||" or "&&" outside a string,
+		// or, put before the first clause, ends with one.
 		for s, e := p, len(a)-q; ; s, e = s-1, e-1 {
 			in := strings.TrimSpace(a[s:e])
 			x, ok := strings.CutPrefix(in, "||")
 			if !ok {
 				x, ok = strings.CutPrefix(in, "&&")
 			}
-			ok = ok && !inLiteral(a[:s])
+			if !ok {
+				x, ok = strings.CutSuffix(in, "||")
+			}
+			if !ok {
+				x, ok = strings.CutSuffix(in, "&&")
+			}
+			ok = ok && !inLiteral(a[:s]) && !inLiteral(a[:e])
 			if ok {
 				return slices.ContainsFunc(called.FindAllStringSubmatch(x, -1), func(m []string) bool { return funcs[m[1]] })
 			}
