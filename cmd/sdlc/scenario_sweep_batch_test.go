@@ -291,3 +291,28 @@ func TestScenarioSweepBatchSkipped(t *testing.T) {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
 	}
 }
+
+// A batch the opening pass left to its CI lands while a builder still runs,
+// not once that builder ends (sdlc-sd79): the sweep reads the batch's CI
+// every SDLC_BATCH_POLL while it builds. The fake builder passes the batch's
+// CI, then runs until #5 merges or 30s pass, and says which; one that
+// starts after #5 merged says nothing.
+func TestScenarioSweepLandsABatchMidBuild(t *testing.T) {
+	w, _ := batchWorld(t, `[{"status":"IN_PROGRESS","conclusion":""}]`)
+	w.bd("create", "Build four", "--silent")
+	g, err := os.ReadFile(w.dir + "/bin/.gh")
+	must(t, err)
+	w.script("gh", ciEndsOnBuild(string(g)))
+	w.script("claude", noPlugins+`case "$(cat)" in *"Build bead"*) printf '%s' '`+green+`' > "$WORLD/gh/batch-ci"; jq -c '.statusCheckRollup=`+green+`' "$WORLD/gh/pr-view-9" > "$WORLD/v" && mv "$WORLD/v" "$WORLD/gh/pr-view-9"; touch "$WORLD/built"
+grep -q "pr merge 5" "$WORLD/gh.log" || for i in $(seq 300); do grep -q "pr merge 5" "$WORLD/gh.log" && { touch "$WORLD/merged-mid-build"; break; }; sleep 0.1; done;; esac`)
+	w.env = append(w.env, "SDLC_CHECKS_WAIT=5s", "SDLC_BATCH_POLL=200ms")
+	got, _ := w.sdlc("", "sweep", "-t", "90s", "--builders", "1")
+	if _, err := os.Stat(w.dir + "/merged-mid-build"); err != nil {
+		t.Fatalf("the batch did not land while its builder ran:\n%s", got)
+	}
+	for _, n := range []string{"5", "6", "7"} {
+		if !strings.Contains(got, "#"+n+" feat: feat"+n+": merged, on its batch's one CI run in #9\n") {
+			t.Errorf("#%s did not land on its batch's run:\n%s", n, got)
+		}
+	}
+}

@@ -78,6 +78,9 @@ type Sweep struct {
 	lateWaits map[string]bool
 	shipped   map[int]bool // the PRs this sweep's builders shipped
 	fixed     map[int]bool // the PRs the opening pass fixed without waiting for their CI (oneFix)
+	// leftBatch is the batch PR the opening pass left to its CI, nil when
+	// none waits: the build reads its CI while builders run (batchDue)
+	leftBatch *atomic.Pointer[string]
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
@@ -103,6 +106,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	s.status.ledger = s.Spent
 	s.end, s.full = time.Now().Add(s.T), min(s.Minutes, max(s.T, s.Least).Minutes())
 	s.lateWaits, s.shipped, s.fixed = map[string]bool{}, map[int]bool{}, map[int]bool{}
+	s.leftBatch = new(atomic.Pointer[string])
 	rounds := s.status.Rounds
 	var only map[int]bool // every PR, for a sweep with no id
 	if s.ID != "" {
@@ -353,7 +357,8 @@ func (s Sweep) awaitSlot(ctx context.Context) (*os.File, error) {
 // though never less than s.Least: -t bounds when beads start, not when
 // they end.
 // After each bead it gives its shipped PRs their step again, so findings
-// left while it ran are answered (sdlc-sow.22). Between builders it hands
+// left while it ran are answered (sdlc-sow.22), and while builders run it
+// lands a batch left to its CI once that CI ends (batchDue). Between builders it hands
 // on to a newer sdlc (handOn). It starts none while main's CI is red or
 // once a builder leaves its worktree dirty, and stops once those running
 // have ended.
@@ -415,6 +420,28 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 	}
 	defer release()
+	// a batch left to its CI lands once that CI ends, not when a builder
+	// next ends (sdlc-sd79): the loop takes due as it waits on its builders
+	due := make(chan *string)
+	pctx, quit := context.WithCancel(ctx)
+	defer quit()
+	go s.batchDue(pctx, due)
+	// next waits for a builder to end, or for a waiting batch's CI to end,
+	// when it gives the batch's PRs their step as an ended builder does
+	next := func() {
+		select {
+		case r := <-ended:
+			end(r)
+		case bn := <-due:
+			sw := s
+			sw.busy = true
+			if err := sw.sweepPRs(ctx, out, shipped, rounds); err != nil {
+				fail(err)
+			}
+			// it had its step: a batch not landed is its PRs' own passes' to see to
+			s.leftBatch.CompareAndSwap(bn, nil)
+		}
+	}
 	take := func() (*os.File, error) {
 		if f := held; f != nil {
 			held = nil
@@ -430,7 +457,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			return
 		}
 		if len(building) > 0 {
-			end(<-ended)
+			next()
 			return
 		}
 		// said, so a sweep that waits is not taken for one that hangs; a
@@ -475,7 +502,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			if len(building) == 0 {
 				break
 			}
-			end(<-ended)
+			next()
 			continue
 		}
 		if len(building) == 0 { // a newer sdlc takes over only between builders
@@ -506,7 +533,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				}
 			}
 			if len(building) > 0 {
-				end(<-ended)
+				next()
 				continue
 			}
 			release() // it waits on CI, not on a builder: another sweep may take the slot
@@ -519,7 +546,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 		if why := s.overTotal(); why != "" {
 			if len(building) > 0 { // a running builder's cap counts until it ends
-				end(<-ended)
+				next()
 				continue
 			}
 			stop("no bead built: " + why)
@@ -556,7 +583,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		if !ok {
 			release()              // it waits on PRs, not on a builder
 			if len(building) > 0 { // an ending builder may free its epic's next bead
-				end(<-ended)
+				next()
 				continue
 			}
 			// a bead left only for an open PR has that PR seen to here, so
