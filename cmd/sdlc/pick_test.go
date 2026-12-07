@@ -40,6 +40,15 @@ func TestPickBeadStandalone(t *testing.T) {
 	if ok || !slices.Equal(skipped, want) {
 		t.Errorf("got %v %+v, want %+v", ok, skipped, want)
 	}
+	// a bead s-2 blocks waits on s-2's PR, unless it is deferred (sdlc-4ma3)
+	after := bead{ID: "s-4", Title: "next", Status: "open", Deps: []dep{{On: "s-2", Type: "blocks"}}}
+	later := bead{ID: "s-5", Title: "later", Status: statusDeferred, Deps: after.Deps}
+	all := []bead{inPR, after, later}
+	got2 := waitOnPRs(all, prs, nil, nil, indexBeads(all))
+	want = []item{{Kind: "bead", ID: "s-4", Title: "next", Outcome: "left", Why: "waits on s-2 in PR #7", PR: 7}}
+	if !slices.Equal(got2, want) {
+		t.Errorf("waitOnPRs got %+v, want %+v", got2, want)
+	}
 }
 
 // A bead another sweep or session has claimed is passed over, by the

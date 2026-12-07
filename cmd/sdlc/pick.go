@@ -168,7 +168,9 @@ func waitOnPRs(cands []bead, prs []pr, tried map[string]bool, skipped []item, by
 	var left []item
 	for k := range cands {
 		b := &cands[k]
-		if b.Type == typeEpic || b.Status == statusClosed || tried[b.ID] || named[b.ID] {
+		// a deferred bead, or one that waits on dk, is not built this sweep
+		// however its blocker lands
+		if b.Type == typeEpic || b.Status == statusClosed || b.Status == statusDeferred || needsDK(*b) || tried[b.ID] || named[b.ID] {
 			continue
 		}
 		if why, n := blockedByPR(*b, prs, byID); why != "" {
@@ -437,12 +439,12 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			return sib, sibPR
 		case sib != "":
 			return "waits on " + busy[epic[b.ID]].id, 0
-		case blocked != "":
-			return blocked, blockedPR
 		case b.Status == statusDeferred && b.DeferUntil != "":
 			return "deferred to " + deferDate(b.DeferUntil), 0
 		case b.Status == statusDeferred:
 			return "deferred", 0
+		case blocked != "":
+			return blocked, blockedPR
 		case b.Status == statusInProgress && inEpic:
 			return "in progress", 0
 		case b.Type == typeEpic:
