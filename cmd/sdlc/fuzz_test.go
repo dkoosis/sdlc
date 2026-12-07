@@ -26,15 +26,22 @@ func FuzzDecodeBeadsAndPRs(f *testing.F) {
 	})
 }
 
+// FuzzChanged runs a fix's diff through the step that excuses lines
+// (unextended) as well, with the fixed file's text: its hand-written
+// scanners index lines a fix wrote, and one read past the start of a line
+// cut to its own tail (sdlc's fix #873 to #851's widened check).
 func FuzzChanged(f *testing.F) {
-	f.Add("diff --git a/x.go b/x.go\n--- a/x.go\n+++ b/x.go\n@@ -1,2 +1,3 @@\n a\n-b\n+c\n+d\n")
-	f.Add("--- /dev/null\n+++ b/new.go\n@@ -0,0 +1 @@\n+x\n")
-	f.Add("@@ -1 +1 @@\n-a\n+b\n")
-	f.Add("@@")
-	f.Add("")
-	f.Fuzz(func(_ *testing.T, diff string) {
+	f.Add("diff --git a/x.go b/x.go\n--- a/x.go\n+++ b/x.go\n@@ -1,2 +1,3 @@\n a\n-b\n+c\n+d\n", "a\nc\nd\n")
+	f.Add("--- /dev/null\n+++ b/new.go\n@@ -0,0 +1 @@\n+x\n", "x\n")
+	f.Add("@@ -1 +1 @@\n-a\n+b\n", "b\n")
+	f.Add("--- a/y.go\n+++ b/y.go\n@@ -3,3 +3,3 @@ package a\n func Y(\n-\troutine, rel, expect string,\n+\trel, expect string,\n ) {\n", "package a\n\nfunc Y(\n\trel, expect string,\n) {\n\tgo y()\n}\n")
+	f.Add("--- a/x.go\n+++ b/x.go\n@@ -1 +1,4 @@\n-\treturn a && !moved(x)\n+\treturn a && !split(x) && !moved(x)\n+}\n+\n+func split(x string) bool {\n", "\treturn a && !split(x) && !moved(x)\n}\n\nfunc split(x string) bool {\n\treturn x == \"\"\n}\n")
+	f.Add("@@", "")
+	f.Add("", "")
+	f.Fuzz(func(_ *testing.T, diff, fixed string) {
 		changed(diff, nil)
 		changed(diff, func(_, line string, _ int) bool { return line != "" && line[0] == '+' })
+		changed(diff, unextended(diff, func(string) string { return fixed }))
 	})
 }
 

@@ -817,8 +817,10 @@ func unpacked(old string, added []string) bool {
 		return false
 	}
 	return !slices.ContainsFunc(vs, func(v string) bool {
-		set := regexp.MustCompile(`(?:\b\w+:\s*` + regexp.QuoteMeta(v) + `\s*(?:[,}]|$))|(?:^[\w.]+\s*=\s*` + regexp.QuoteMeta(v) + `$)`)
-		return !slices.ContainsFunc(added, set.MatchString)
+		// A value that is not UTF-8 makes no pattern, and is not handed on:
+		// the line blames.
+		set, err := regexp.Compile(`(?:\b\w+:\s*` + regexp.QuoteMeta(v) + `\s*(?:[,}]|$))|(?:^[\w.]+\s*=\s*` + regexp.QuoteMeta(v) + `$)`)
+		return err != nil || !slices.ContainsFunc(added, set.MatchString)
 	})
 }
 
