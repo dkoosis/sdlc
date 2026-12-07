@@ -313,12 +313,15 @@ case "$p" in "Check epic"*) echo check >> "$WORLD/built"
 	// (sdlc-1ilk), merges the PR and builds the bead. Left for dk after its
 	// rounds of fixes, the PR is named as why the sweep stops. A bead that
 	// depends on a claimed bead in a PR is in no bd ready, and waits on that
-	// PR too (sdlc-4ma3).
+	// PR too (sdlc-4ma3). A bead an ended sweep claimed and shipped is in no
+	// bd ready; when its PR is the only work left, the sweep waits for that
+	// PR's CI too (sdlc-sse3).
 	for name, tc := range map[string]struct {
-		failed, unfixed, bead, late, bot, dep bool
-		want                                  string
+		failed, unfixed, bead, late, bot, dep, claimed bool
+		want                                           string
 	}{
 		"a bead depends on a claimed bead's PR, whose CI runs": {dep: true, want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: merged\n"},
+		"a claimed bead's own PR, whose CI runs":               {claimed: true, want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: merged\n"},
 		"a bead waits on its sibling's review bot":             {bot: true, want: "#5 feat: x: waiting for cubic's review, limit 3"},
 		"a bead waits on its sibling's CI":                     {want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: merged\n"},
 		"a bead waits on its sibling's failed CI":              {failed: true, want: "#5 feat: x: fixing its CI\n#5 feat: x: merged\n"},
@@ -329,13 +332,17 @@ case "$p" in "Check epic"*) echo check >> "$WORLD/built"
 		t.Run(name, func(t *testing.T) {
 			w, other, epic, b := setUp(t)
 			parent := []string{"--parent", epic}
-			if tc.dep { // a bead of no epic, in the whole repo's sweep
+			if tc.dep || tc.claimed { // a bead of no epic, in the whole repo's sweep
 				parent = nil
 			}
 			sib := w.bd(append([]string{"create", "Note lists", "--silent"}, parent...)...)
 			if tc.dep { // its builder's sweep shipped it and ended
 				w.must(w.work, "env", "BEADS_ACTOR=other-session", "bd", "update", sib, "--claim")
 				w.bd("dep", "add", b, sib)
+			}
+			if tc.claimed { // its sweep shipped it and ended; nothing else is open
+				w.must(w.work, "env", "BEADS_ACTOR=sweep-999999", "bd", "update", sib, "--claim")
+				w.bd("close", other, b)
 			}
 			w.git("switch", "-q", "-c", sib+"-note")
 			w.write("work/cmd/x.go", "package main\n// feat\n")
@@ -394,8 +401,16 @@ case "$p" in "Fix the failing CI"*) `+fix+`;; *) id=$(echo "$p" | sed -n 's/^Bui
 			case tc.dep:
 				id = ""
 				w.bd("close", other)
+			case tc.claimed:
+				id = ""
 			}
 			got, err := w.sdlc("", slices.DeleteFunc([]string{"sweep", id}, func(a string) bool { return a == "" })...)
+			if tc.claimed {
+				if err != nil || !strings.Contains(got, tc.want) {
+					t.Fatalf("want #5's CI waited for and #5 merged; got %v\n%s", err, got)
+				}
+				return
+			}
 			if tc.unfixed || tc.bead {
 				if err != nil || !strings.HasSuffix(got, tc.want) || built(w) != "" || tc.bead && strings.Contains(got, "fixing its CI") {
 					t.Fatalf("want the sweep to stop naming #5 and why, nothing built; built %q; got %v\n%s", built(w), err, got)
