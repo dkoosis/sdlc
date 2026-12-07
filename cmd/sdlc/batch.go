@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,7 +34,8 @@ const batchRef = "refs/sdlc-batch/"
 // turn, which finds the failing one. The opening pass of a timed sweep does
 // not wait for its CI: it leaves the batch open and its PRs to the build's
 // later passes, as it does a PR whose fix it pushed, and builds meanwhile;
-// those passes find the same batch pushed and wait for its CI (sdlc-neyr).
+// those passes find the same batch pushed and wait for its CI (sdlc-neyr),
+// and the build takes such a pass as soon as that CI ends (batchDue).
 // A repo whose CI does not run on every PR has no run to share, and fewer
 // than two ready PRs nothing to batch. It returns the PRs it landed or left
 // to its CI; its error is a write's.
@@ -78,6 +80,9 @@ func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[in
 	defer func() {
 		if !keep {
 			_, _ = command(context.WithoutCancel(ctx), "gh", "pr", "close", bn, "--delete-branch")
+			if s.leftBatch != nil {
+				s.leftBatch.Store(nil)
+			}
 		}
 	}()
 	limit := s.ciLimit()
@@ -115,6 +120,9 @@ func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[in
 	switch err := ghJSON(ctx, &b, "pr", "view", bn, "--json", "headRefOid,statusCheckRollup"); {
 	case err == nil && s.oneFix && b.Head == head && b.ci() == ciRunning:
 		keep = true
+		if s.leftBatch != nil {
+			s.leftBatch.Store(&bn)
+		}
 		for i := range in {
 			s.shipped[in[i].Number], s.fixed[in[i].Number], landed[in[i].Number] = true, true, true
 		}
@@ -191,6 +199,50 @@ func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[in
 		}
 	}
 	return landed, nil
+}
+
+// batchPoll is how often a building sweep reads the CI of a batch the
+// opening pass left to it. SDLC_BATCH_POLL, a test's, shortens it.
+var batchPoll = func() time.Duration {
+	if d, err := time.ParseDuration(os.Getenv("SDLC_BATCH_POLL")); err == nil {
+		return d
+	}
+	return time.Minute
+}()
+
+// batchDue reads the CI of the batch PR the opening pass left to its CI
+// (s.leftBatch) every batchPoll until ctx ends, and sends the PR on due once
+// that CI is no longer running, so a batch lands within minutes of its CI
+// passing, not when a builder next ends (sdlc-sd79). A batch PR no longer
+// open is forgotten.
+func (s Sweep) batchDue(ctx context.Context, due chan<- *string) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(batchPoll):
+		}
+		bn := s.leftBatch.Load()
+		if bn == nil {
+			continue
+		}
+		var b pr
+		if ghJSON(ctx, &b, "pr", "view", *bn, "--json", "state,statusCheckRollup") != nil {
+			continue
+		}
+		if b.State != prOpen && b.State != "" {
+			s.leftBatch.CompareAndSwap(bn, nil)
+			continue
+		}
+		if b.ci() == ciRunning {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case due <- bn:
+		}
+	}
 }
 
 // batchable reads PR n and says whether a batch may take it: it is open,
