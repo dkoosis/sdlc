@@ -354,6 +354,20 @@ func underWorld(t *testing.T) bool {
 	}
 }
 
+// A world under a world ends before its parent's t.Run returns: run in
+// parallel, it would wait for a slot while its parent kept one.
+func TestScenarioWorldInWorld(t *testing.T) {
+	newWorld(t)
+	ran := false
+	t.Run("nested", func(t *testing.T) {
+		newWorld(t)
+		ran = true
+	})
+	if !ran {
+		t.Error("the nested world did not run inside its parent's slot")
+	}
+}
+
 // slot waits for a free slot and holds it until the world's TempDir is gone.
 func slot(t *testing.T) {
 	t.Helper()
