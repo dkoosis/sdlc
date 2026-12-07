@@ -371,7 +371,9 @@ func blamable(path, line string) bool {
 // at its end for new last items, each a call to a function the fix adds;
 // and a line whose one part the fix names, by an added "name = part" with
 // a name it declares (sdlc's fix #836 threaded a held bead's holder
-// through the lines #503 wrote, and named it in their error).
+// through the lines #503 wrote, and named it in their error). So too a
+// Go line whose one part the fix moves into a function it adds, which
+// returns that part (extracted).
 func unextended(diff string, src func(path string) string) func(path, line string, at int) bool {
 	added := map[string][]string{}
 	declared := map[string]bool{}
@@ -467,12 +469,22 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 	// line an old line up with its copy there, so the copy is not added. A
 	// function whose "func " line the fix only changed, as a new result, is
 	// not new, and its body moved nowhere.
+	returns := map[string]oneReturn{} // each function the fix adds whose body is one return
 	for path, fs := range newFuncs {
 		lines := strings.Split(src(path), "\n")
 		for _, f := range fs {
 			n := f.at
 			if gone[path+" "+f.name] || n < 1 || n > len(lines) || strings.HasSuffix(lines[n-1], "}") {
 				continue // nor does a function on one line hold a line moved into it
+			}
+			if _, params, _, ok := funcLists(lines[n-1]); ok && n+1 < len(lines) && lines[n+1] == "}" {
+				if e, ok := strings.CutPrefix(strings.TrimSpace(lines[n]), "return "); ok {
+					names := make([]string, len(params))
+					for i, p := range params {
+						names[i] = strings.Fields(p)[0]
+					}
+					returns[f.name] = oneReturn{names, e}
+				}
 			}
 			for i := n; i < len(lines) && lines[i] != "}" && !strings.HasPrefix(lines[i], "func "); i++ {
 				if strings.ContainsFunc(lines[i], unicode.IsLetter) {
@@ -696,6 +708,19 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		}
 		return out
 	}
+	// locals is each name the function that held old line at declares,
+	// its parameters too, in the fixed file, so extracted reads a moved
+	// part's free name as the one it was there only when it is not local.
+	locals := func(path string, at int) map[string]bool {
+		fn, out := scope(path, goDeleted[path][at]), map[string]bool{}
+		lines := files[path] // scope has read it
+		for i := fn - 1; fn > 0 && i < len(lines) && lines[i] != "}" && (i == fn-1 || !strings.HasPrefix(lines[i], "func ")); i++ {
+			for _, n := range declaredNames(lines[i]) {
+				out[n] = true
+			}
+		}
+		return out
+	}
 	return func(path, line string, at int) bool {
 		if !blamable(path, line) || carries[path][at] {
 			return false
@@ -704,12 +729,71 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		if filepath.Ext(path) == ".go" && named(path, old) {
 			return false
 		}
+		var local map[string]bool
+		if filepath.Ext(path) == ".go" {
+			local = locals(path, at)
+		}
 		return !slices.ContainsFunc(added[path], func(a string) bool {
 			return extends(old, a) || makefile(path) && strings.HasPrefix(old, ".PHONY:") && listed(old, a) ||
-				filepath.Ext(path) == ".go" && reshaped(old, a)
+				filepath.Ext(path) == ".go" && (reshaped(old, a) || extracted(old, a, returns, local))
 		}) && !split(runs[path], old, widened) && !moved(path, old) && (filepath.Ext(path) != ".go" || !unpacked(old, inScope(path, at)))
 	}
 }
+
+// oneReturn is a Go function whose body is one return: its parameters'
+// names and the value it returns.
+type oneReturn struct {
+	params []string
+	value  string
+}
+
+// extracted is whether a, a Go line, is old with one part replaced by a
+// call to a function the fix adds (returns) that returns that part, read
+// with the call's arguments, each a name, for its parameters: the fix
+// moved the part into the function, and it computes what it did (sdlc's
+// fix #869 moved #867's -L range into padded(lo, hi, last)). A part the
+// fix changes as it moves it still blames, and so does one whose free
+// name the function that held old declares (local): in the new function
+// that name is another one.
+func extracted(old, a string, returns map[string]oneReturn, local map[string]bool) bool {
+calls:
+	for _, m := range called.FindAllStringSubmatchIndex(a, -1) {
+		f, ok := returns[a[m[2]:m[3]]]
+		end := closing(a[m[1]-1:])
+		if !ok || end < 0 || inLiteral(a[:m[0]]) {
+			continue
+		}
+		args := items(a[m[1] : m[1]-1+end])
+		if len(args) != len(f.params) || slices.ContainsFunc(args, func(v string) bool { return !argName.MatchString(v) }) {
+			continue
+		}
+		var part strings.Builder
+		at := 0
+		for _, w := range goName.FindAllStringIndex(f.value, -1) {
+			i := slices.Index(f.params, f.value[w[0]:w[1]])
+			if w[0] > 0 && f.value[w[0]-1] == '.' || inLiteral(f.value[:w[0]]) {
+				continue
+			}
+			if i < 0 {
+				if local[f.value[w[0]:w[1]]] {
+					continue calls
+				}
+				continue
+			}
+			part.WriteString(f.value[at:w[0]] + args[i])
+			at = w[1]
+		}
+		part.WriteString(f.value[at:])
+		if a[:m[0]]+part.String()+a[m[1]+end:] == old {
+			return true
+		}
+	}
+	return false
+}
+
+// argName is a Go name, or a name with its selectors, as "s.lo"; goName
+// finds each name in Go code.
+var argName, goName = regexp.MustCompile(`^[A-Za-z_][\w.]*$`), regexp.MustCompile(`[A-Za-z_]\w*`)
 
 // unpacked is whether old, a Go line that goes on a call's arguments after
 // a closing "}" or ")", hands on values an added line of its file, each,
