@@ -558,6 +558,11 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 		_, _ = commandIn(ctx, dir, "bd", "close", "--force", r.epic, "--reason", "sdlc health: the control won; nothing shipped")
 	case unshipped != "":
 		line = fmt.Sprintf("North Star: tournament %s on %s: %s won, %s against the control's %s; not shipped: %s.", r.epic, r.measure, letter(win), figureText(scores[win].held), figureText(ctl.held), unshipped)
+		if id, err := fileUnshipped(ctx, dir, r, r.variants[win], unshipped); err != nil {
+			line += " Its ship bead was not filed: " + err.Error() + "."
+		} else {
+			line += " To ship it: " + id + "."
+		}
 	case scores[win].earlier:
 		line = fmt.Sprintf("North Star: tournament %s on %s: %s won in an earlier run; shipped %s.", r.epic, r.measure, letter(win), shipped)
 	default:
@@ -800,6 +805,31 @@ func measurement(start time.Time, r tRow, b testBench, byID map[string]bead, sco
 	return w.String()
 }
 
+// fileUnshipped files, under the health epic, one bead the sweep builds to
+// ship v, the winner of r that sdlc ship refused for why, unless one is
+// open; it is that bead's id.
+func fileUnshipped(ctx context.Context, dir string, r *tRow, v tVariant, why string) (string, error) {
+	epic, _, _, err := healthEpicIn(ctx, dir)
+	if err != nil {
+		return "", err
+	}
+	title := fmt.Sprintf("Tournament %s's winner %s ships as one PR", r.epic, v.bead)
+	all, err := repoBeads(ctx, dir, true)
+	if err != nil {
+		return "", err
+	}
+	for i := range all {
+		if all[i].Title == title && all[i].Status != statusClosed {
+			return all[i].ID, nil
+		}
+	}
+	tree := filepath.Join(dir, ".claude", "worktrees", v.branch)
+	return commandIn(ctx, dir, "bd", "create", title, "--parent", epic, "-t", "task", "-p", "1", "--silent", "--description",
+		fmt.Sprintf("## Goal\n\n%s won sdlc health's tournament %s on %s, but sdlc ship refused it: %s. Its branch, %s, is kept in %s. Fix what sdlc ship refused on that branch, then run sdlc ship --closes %s there.",
+			v.bead, r.epic, r.measure, why, v.branch, tree, v.bead),
+		"--acceptance", "One PR ships "+v.branch+" and closes "+v.bead)
+}
+
 // prNumber finds a PR's number in what sdlc ship printed.
 var prNumber = regexp.MustCompile(`/pull/([0-9]+)`)
 
@@ -818,15 +848,17 @@ func (h Health) shipWinner(ctx context.Context, dir string, b bead, branch strin
 	}
 	run, cancel := context.WithTimeout(ctx, variantLimit)
 	defer cancel()
-	// launchd's PATH need not hold sdlc (it lives in the plugin cache), so
-	// fall back to this binary, which is sdlc.
-	self, err := exec.LookPath("sdlc")
-	if err != nil {
+	// this binary is sdlc: an sdlc on PATH may be a stale link to a plugin
+	// cache that has moved
+	self := os.Getenv("SDLC_BIN") // a test's stand-in for the binary that is running
+	if self == "" {
+		var err error
 		if self, err = os.Executable(); err != nil {
-			self = "sdlc"
+			return "", err
 		}
 	}
-	cmd := exec.CommandContext(run, self, "ship", "--closes", b.ID, "--title", "feat: "+b.Title)
+	// a variant's bead title may run past what a PR title holds
+	cmd := exec.CommandContext(run, self, "ship", "--closes", b.ID, "--title", "feat: "+clip(b.Title, maxTitle)) //nolint:gosec // sdlc runs itself, as SDLC_BIN or its own path
 	cmd.Dir, cmd.WaitDelay, cmd.Stdin = tree, time.Second, strings.NewReader(body.String())
 	out, err := cmd.CombinedOutput()
 	if err != nil {
