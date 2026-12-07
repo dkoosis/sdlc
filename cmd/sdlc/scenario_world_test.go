@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -289,12 +290,16 @@ func newWorld(t *testing.T) *world {
 	if testing.Short() {
 		t.Skip("a scenario: make audit runs it")
 	}
-	t.Parallel()
-	slot(t)
+	if !underWorld(t) {
+		t.Parallel()
+		slot(t)
+	}
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	w := &world{t: t, dir: dir, work: dir + "/work"}
 	w.watch()
-	w.env = append(slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, "MNEMD_SHOW=") || strings.HasPrefix(e, "SDLC_DEPTH=") }), "WORLD="+dir, "HOME="+dir, "HEAVY_LOCK_DIR="+dir+"/heavy.lock", "PATH="+dir+"/bin:"+os.Getenv("PATH"),
+	w.env = append(slices.DeleteFunc(os.Environ(), func(e string) bool {
+		return strings.HasPrefix(e, "MNEMD_SHOW=") || strings.HasPrefix(e, "SDLC_DEPTH=") || strings.HasPrefix(e, "SDLC_SWEEP_")
+	}), "WORLD="+dir, "HOME="+dir, "HEAVY_LOCK_DIR="+dir+"/heavy.lock", "PATH="+dir+"/bin:"+os.Getenv("PATH"),
 		"XDG_STATE_HOME="+dir+"/state", "XDG_CONFIG_HOME="+dir+"/config", "CLAUDE_CONFIG_DIR="+dir+"/claude", "SDLC_VAULT="+dir+"/vault",
 		"NO_COLOR=1", "GIT_CONFIG_GLOBAL="+gitConfig, "GIT_CONFIG_NOSYSTEM=1", "SDLC_HEADLESS=", "CLAUDE_CODE_ENTRYPOINT=cli",
 		"CLAUDE_CODE_SESSION_ID=", "CODEX_THREAD_ID=", // a test names its session; the one running the tests is not it
@@ -328,9 +333,46 @@ func newWorld(t *testing.T) *world {
 // (sdlc-53t). A slot is a lock file, which the kernel frees when its holder dies.
 const slots = 4
 
+// holders names each test that holds a slot.
+var holders sync.Map
+
+// underWorld reports whether a test above t holds a slot. Its subtest's world
+// runs in that slot, serially: a parallel one would wait for a run token
+// while its parent kept the slot, and tests holding those tokens wait for a
+// slot, so make race hung until its timeout (sdlc-v2y3.62).
+func underWorld(t *testing.T) bool {
+	t.Helper()
+	for name := t.Name(); ; {
+		i := strings.LastIndex(name, "/")
+		if i < 0 {
+			return false
+		}
+		name = name[:i]
+		if _, ok := holders.Load(name); ok {
+			return true
+		}
+	}
+}
+
+// A world under a world ends before its parent's t.Run returns: run in
+// parallel, it would wait for a slot while its parent kept one.
+func TestScenarioWorldInWorld(t *testing.T) {
+	newWorld(t)
+	ran := false
+	t.Run("nested", func(t *testing.T) {
+		newWorld(t)
+		ran = true
+	})
+	if !ran {
+		t.Error("the nested world did not run inside its parent's slot")
+	}
+}
+
 // slot waits for a free slot and holds it until the world's TempDir is gone.
 func slot(t *testing.T) {
 	t.Helper()
+	holders.Store(t.Name(), true)
+	t.Cleanup(func() { holders.Delete(t.Name()) })
 	for {
 		for i := range slots {
 			f, err := os.OpenFile(filepath.Join(os.TempDir(), fmt.Sprintf("sdlc-scenario-%d.lock", i)), os.O_CREATE|os.O_RDWR, 0o644)
