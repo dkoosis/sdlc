@@ -156,6 +156,7 @@ func TestScenarioSweepNarrates(t *testing.T) {
 	// it gives up and fails, and the closing line says so.
 	w.script("claude", noPlugins+"cat > /dev/null\n"+say("Reading the bead.")+say(`Running the tests.\nThen more.`)+
 		"i=0; until [ -e \"$WORLD/seen\" ]; do [ $i -ge 100 ] && exit 1; sleep 0.1; i=$((i+1)); done\n"+
+		say("Stopped: the bead needs a decision from dk.")+
 		`printf '%s\n' '{"type":"result","duration_ms":61000,"total_cost_usd":1.5}'`)
 	cmd := exec.Command(sdlcBin, "sweep")
 	cmd.Dir, cmd.Env = w.work, w.env
@@ -181,12 +182,29 @@ func TestScenarioSweepNarrates(t *testing.T) {
 		t.Errorf("the log does not hold the builder's events while it runs: %q", log)
 	}
 	w.write("seen", "")
-	if got := <-lines; !strings.HasPrefix(got, bead+" Build it: opus: no PR opened") || !strings.HasSuffix(got, ", $1.50)") {
-		t.Errorf("the builder's words came only after it stopped, or the closing line lacks its time or cost: %q", got)
+	if got := <-lines; got != "  Stopped: the bead needs a decision from dk." {
+		t.Fatalf("got %q, want the builder's last words narrated", got)
+	}
+	// the closing line says why it opened no PR, so no one reads the raw log for it (sdlc-mr9u)
+	if got := <-lines; !strings.HasPrefix(got, bead+" Build it: opus: no PR opened, see ") || !strings.Contains(got, ".log; it last said: Stopped: the bead needs a decision from dk. (") || !strings.HasSuffix(got, ", $1.50)") {
+		t.Errorf("the builder's words came only after it stopped, or the closing line lacks its last words, time or cost: %q", got)
 	}
 	for range lines {
 	}
 	must(t, cmd.Wait())
+}
+
+// A builder that fails opens no PR, and the sweep's line for it says what
+// it last said, so no one reads its raw log to learn why (sdlc-mr9u).
+func TestScenarioSweepFailedBuilderSaysWhy(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.script("claude", noPlugins+"cat > /dev/null\n"+
+		`printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Stopped: the bead needs a decision from dk."}]}}'`+"\nexit 1")
+	got, _ := w.sdlc("", "sweep")
+	if !strings.Contains(got, bead+" Build it: opus: the builder failed (exit status 1), see ") || !strings.Contains(got, ".log; it last said: Stopped: the bead needs a decision from dk.") {
+		t.Errorf("the failed builder's line lacks its last words:\n%s", got)
+	}
 }
 
 // One repo, including its worktrees, runs one sweep at a time; another repo
