@@ -1083,9 +1083,10 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 	}
 
 	t.Run("declined", func(t *testing.T) {
-		w, bead := setup(t, `{"path":"cmd/x.go","line":2,"severity":"P1","title":"the gate leaks","body":"it does"}`)
+		w, bead := setup(t, `{"path":"cmd/x.go","line":2,"severity":"P1","title":"the gate leaks","body":"it does"}`+"\n"+`{"path":"cmd/x.go","line":3,"severity":"P3","title":"a loose name","body":"rename it"}`)
 		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
-		if err == nil || pushed(w, bead) || !strings.Contains(got, "P1 cmd/x.go:2 the gate leaks\n  it does\nreview: $0.12 ") ||
+		if err == nil || pushed(w, bead) || !strings.Contains(got, "P1 cmd/x.go:2 the gate leaks\n  it does\n") || // every finding the closing line counts is printed (sdlc-2bnv)
+			!strings.Contains(got, "\n- P3 cmd/x.go:3 a loose name\n") || !strings.Contains(got, "review: $0.12 ") ||
 			!strings.Contains(got, "fix each in a commit, or ship again with --despite '<finding title or clause>: <why it stands>' for each you decline") {
 			t.Fatalf("an unanswered P1 did not stop the push: %v\n%s", err, got)
 		}
@@ -1093,7 +1094,7 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 		if err != nil || !pushed(w, bead) {
 			t.Fatalf("a declined P1 still stopped the push: %v\n%s", err, got)
 		}
-		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus, $0.24: 1 findings, 0 fixed, 1 declined, via cli\nrated medium: it changes 102 lines of code\nsecond-reader did not read: ") || // no dispatch plugin
+		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus, $0.24: 2 findings, 0 fixed, 1 declined, via cli\nrated medium: it changes 102 lines of code\nsecond-reader did not read: ") || // no dispatch plugin
 			!strings.Contains(c, "\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n") || strings.Contains(c, "gone") {
 			t.Errorf("the body lacks the rating, the declined finding and its why, or keeps a dropped one; calls:\n%s", c)
 		}
