@@ -93,8 +93,8 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 		}
 		return nil, name + " · not read: bd: " + firstLine(why, 100)
 	}
-	var found, quiet []owed
-	var quietIDs []string
+	var found []owed
+	quiet := map[string]owed{} // by bead id
 	tips := branchTips(ctx, dir)
 	for i := range bs {
 		b := &bs[i]
@@ -121,8 +121,7 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 		if last.IsZero() || now.Sub(last) < stalledAfter {
 			continue
 		}
-		quiet = append(quiet, owed{last, b.ID + " · stalled since " + last.Local().Format("01-02") + " · " + where + ", no PR · " + b.Title, true})
-		quietIDs = append(quietIDs, b.ID)
+		quiet[b.ID] = owed{last, b.ID + " · stalled since " + last.Local().Format("01-02") + " · " + where + ", no PR · " + b.Title, true}
 	}
 	if len(quiet) == 0 {
 		return found, ""
@@ -137,8 +136,8 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 	if err != nil {
 		return found, name + " · stalled beads not read: GitHub did not answer"
 	}
-	for i, o := range quiet {
-		if prFor(open, quietIDs[i]) == nil {
+	for id, o := range quiet {
+		if prFor(open, id) == nil {
 			found = append(found, o)
 		}
 	}
