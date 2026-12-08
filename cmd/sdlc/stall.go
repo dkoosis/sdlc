@@ -205,7 +205,8 @@ func ciWaits(w wait) bool { return w == onHung || w == onRunning || w == onUnkno
 func mayUnstick(w wait) bool { return ciWaits(w) || w == onFailing }
 
 // staleAttempt says whether p still lists the old attempt of a run sdlc
-// reran since the reruns record read before (one not in it as now): GitHub
+// reran since the reruns record read before (one not in it as now), one
+// that started before the rerun or has no start: GitHub
 // shows the cancelled or stalled attempt for a while after gh run rerun, and
 // merge, which reran it, waits on it in place of calling it failing or
 // stalled again (sdlc-53y1).
@@ -220,7 +221,7 @@ func staleAttempt(p pr, before []rerun) bool {
 		if i < 0 {
 			continue
 		}
-		if at, err := time.Parse(time.RFC3339, c.StartedAt); c.Conclusion == "CANCELLED" || err != nil || at.Before(rs[i].at) {
+		if at, err := time.Parse(time.RFC3339, c.StartedAt); err != nil || at.Before(rs[i].at) {
 			return true
 		}
 	}
