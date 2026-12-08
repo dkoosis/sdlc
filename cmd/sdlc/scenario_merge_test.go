@@ -45,6 +45,24 @@ func TestScenarioMergeAsksAgain(t *testing.T) {
 	if n := strings.Count(w.calls(), "pr merge 7"); n != 7 {
 		t.Errorf("gh was asked to merge %d times in all, want 7: a merged PR is not asked again", n)
 	}
+	// GitHub answers with a 502, then not at all: each is asked again (sdlc-xckw)
+	w.env = append(w.env, "SDLC_MERGE_CALL_LIMIT=1s")
+	w.write("gh/pr-view-7", pull(7, ""))
+	if err := os.Remove(filepath.Join(w.dir, "gh", "merge-resets")); err != nil {
+		t.Fatal(err)
+	}
+	w.write("gh/merge-502", "1\n")
+	w.write("gh/merge-hangs", "")
+	began := time.Now()
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.HasPrefix(got, "merged #7 feat: x\n") {
+		t.Errorf("a merge GitHub answered with a 502, then not at all, was not asked again: %v\n%s", err, got)
+	}
+	if n := strings.Count(w.calls(), "pr merge 7"); n != 10 {
+		t.Errorf("gh was asked to merge %d times in all, want 10", n)
+	}
+	if took := time.Since(began); took > 20*time.Second {
+		t.Errorf("a merge GitHub did not answer held sdlc merge %s", took)
+	}
 }
 
 // The bead is claimed by a sweep, not this session: bd refuses a plain close

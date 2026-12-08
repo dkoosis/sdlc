@@ -511,16 +511,26 @@ func land(ctx context.Context, p pr) (string, error) {
 	repo, _, _ := strings.Cut(strings.TrimPrefix(p.URL, "https://"), "/pull/")
 	// GitHub takes a moment to count a gate just written toward main's
 	// required checks, and refuses a merge asked for in that moment with
-	// its --admin words: ask again, never with --admin.
+	// its --admin words: ask again, never with --admin. A call GitHub does
+	// not answer is cut off at mergeCallLimit, and it, like a 5xx or a
+	// dropped connection, is asked again once GitHub shows the PR not
+	// merged: one gh pr merge sat ten minutes, and a sweep left a green PR
+	// open on a timeout (sdlc-xckw).
 	for try := 1; ; try++ {
-		_, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch", "--repo", repo, "--match-head-commit", p.Head)
+		cctx, cancel := context.WithTimeout(ctx, mergeCallLimit)
+		_, err := command(cctx, "gh", "pr", "merge", n, "--squash", "--delete-branch", "--repo", repo, "--match-head-commit", p.Head)
+		cut := cctx.Err() != nil && ctx.Err() == nil
+		cancel()
 		if err == nil {
 			break
 		}
-		if try == mergeTries || !strings.Contains(err.Error(), "--admin") { //nolint:gocritic // gh reports the refusal only as text
-			if landed(ctx, n, p.Head) {
-				break
-			}
+		if cut {
+			err = fmt.Errorf("gh pr merge %s: no reply from GitHub in %s", n, mergeCallLimit)
+		}
+		if landed(ctx, n, p.Head) {
+			break
+		}
+		if try == mergeTries || ctx.Err() != nil || !cut && !mayAskAgain(err) {
 			return "", err
 		}
 		select {
@@ -544,10 +554,34 @@ func landed(ctx context.Context, n, head string) bool {
 }
 
 // mergeTries is how many times land asks GitHub for a merge it refuses
-// with its --admin words; mergeWait is how long it waits between them.
+// with its --admin words or does not answer; mergeWait is how long it waits
+// between them.
 const mergeTries = 3
 
 var mergeWait = 5 * time.Second
+
+// mergeCallLimit is the longest land waits on one gh pr merge; a merge
+// GitHub makes returns in seconds. SDLC_MERGE_CALL_LIMIT, a test's, shortens it.
+var mergeCallLimit = func() time.Duration {
+	if d, err := time.ParseDuration(os.Getenv("SDLC_MERGE_CALL_LIMIT")); err == nil {
+		return d
+	}
+	return 2 * time.Minute
+}()
+
+// mayAskAgain says whether gh's failed merge is one GitHub may make if
+// asked again: its --admin words for a gate not yet counted, or a fault on
+// the way there, as a 5xx, a timeout or a dropped connection. A refusal on
+// the PR's own state, as a moved head, is not.
+func mayAskAgain(err error) bool {
+	why := strings.ToLower(err.Error())
+	for _, s := range []string{"--admin", "timeout", "timed out", "connection reset", "eof", "http 502", "http 503", "http 504", "http 500", "bad gateway", "service unavailable", "gateway timeout"} {
+		if strings.Contains(why, s) {
+			return true
+		}
+	}
+	return false
+}
 
 // settle closes the beads a merged p closes, if it merged into main, and
 // fast-forwards main; a failed step does not stop the rest.

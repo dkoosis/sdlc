@@ -476,16 +476,22 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			fail(err)
 		}
 	}
-	// timesUp has the PRs it shipped wait for their CI, up to --replay, and
-	// merge, then ends the sweep (sdlc-btnl), with why, if any, the PRs
-	// and beads it read were left
+	// timesUp has each open PR in its scope, not only those it shipped,
+	// wait for its CI, up to --replay, and merge, then ends the sweep
+	// (sdlc-btnl): a green PR whose CI ran on, or whose merge GitHub did not
+	// answer, in an earlier pass is not left open (sdlc-xckw). why, if any,
+	// is what the PRs and beads it read were left.
 	timesUp := func(why string) error {
 		open := map[int]bool{}
 		for n := range shipped {
-			if rounds[n] < fixRounds {
+			open[n] = true
+		}
+		if nums, err := s.lastPRs(ctx); err == nil {
+			for _, n := range nums {
 				open[n] = true
 			}
 		}
+		maps.DeleteFunc(open, func(n int, _ bool) bool { return rounds[n] >= fixRounds })
 		if len(open) > 0 {
 			if err := s.sweepPRs(ctx, out, open, rounds); err != nil {
 				return err
@@ -731,6 +737,16 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		return timesUp("")
 	}
 	return nil
+}
+
+// lastPRs is the open PRs a timed sweep sees to once its time is up: every
+// one, or in a sweep of one id, those of its beads.
+func (s Sweep) lastPRs(ctx context.Context) ([]int, error) {
+	if s.ID != "" {
+		only, err := s.scopePRs(ctx)
+		return slices.Collect(maps.Keys(only)), err
+	}
+	return sweepable(ctx)
 }
 
 // late says a timed sweep's time is up: no later pass will see to a PR. A
