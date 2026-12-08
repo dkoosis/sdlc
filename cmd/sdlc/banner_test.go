@@ -290,3 +290,50 @@ func TestLastRecap(t *testing.T) {
 		t.Errorf("transcripts = %q", got)
 	}
 }
+
+// A detailed health-run note over healthRunMax runes gets the pointer to
+// sdlc status: dk's banner shows it as one line ending in the pointer, the
+// agent's copy clips it to healthRunMax runes before the pointer, and a
+// shorter note keeps no tail.
+func TestLongHealthNoteClipped(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	must(t, os.MkdirAll(dir+"/sdlc/health", 0o755))
+	now, _ := time.ParseInLocation(time.DateOnly, "2026-11-25", time.Local)
+	note := func(said string) [2]string {
+		t.Helper()
+		must(t, os.WriteFile(healthLogFile(), []byte("2026-11-22\t/r\t"+said+"\n"), 0o600))
+		notes := healthNotes("/r", nil, now)
+		if len(notes) != 1 {
+			t.Fatalf("want one note, got %q", notes)
+		}
+		return notes[0]
+	}
+	long := note("review escapes " + strings.Repeat("set aside as not in its diff: x; ", 100))
+	if long[1] != healthMore {
+		t.Fatalf("a long note's tail is %q, want %q", long[1], healthMore)
+	}
+	v := view{health: [][2]string{long}}
+	noteLine := func(report string) string {
+		var kept []string
+		for l := range strings.SplitSeq(report, "\n") {
+			if strings.HasPrefix(l, "! ") {
+				kept = append(kept, l)
+			}
+		}
+		if len(kept) != 1 {
+			t.Fatalf("want one note line, got %q in %q", kept, report)
+		}
+		return kept[0]
+	}
+	if l := noteLine(short(v, plain, 80)); utf8.RuneCountInString(l) > 80 || !strings.HasSuffix(l, healthMore) {
+		t.Errorf("short prints %q, want one line of at most 80 runes ending in the tail", l)
+	}
+	kept := noteLine(banner(v, plain, 80))
+	if n := utf8.RuneCountInString(kept); n != len("! ")+healthRunMax+utf8.RuneCountInString(healthMore) || !strings.HasSuffix(kept, healthMore) {
+		t.Errorf("banner prints %d runes of the note: %q", n, kept)
+	}
+	if n := note("active, 300 code lines changed"); n[1] != "" {
+		t.Errorf("a short note has the tail %q", n[1])
+	}
+}

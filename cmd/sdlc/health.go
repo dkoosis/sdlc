@@ -1068,6 +1068,13 @@ func healthSaid(date string, lines []string, night string, nightly []string) str
 // an older result would be read as today's.
 const healthStale = 14 * 24 * time.Hour
 
+// healthRunMax is the most runes of a detailed health-run note the banner
+// shows: two lines of an 80-column banner.
+const healthRunMax = 160
+
+// healthMore is the tail of a detailed health-run note the banner clipped.
+const healthMore = " (all of it: sdlc status)"
+
 // healthNotes is what the banner says of health: the failing jobs
 // (jobNotes), each repo's nightly notes (repoNotes) and the waiting loops
 // (loopNote), then of the repo at dir, at most two lines (R59): its last health run, "health (11-15): 2 findings filed;
@@ -1075,7 +1082,10 @@ const healthStale = 14 * 24 * time.Hour
 // needs-dk bead under its health epic, "health waits on you: sdlc-ab1
 // old-spike: keep or delete? (and 2 more: sdlc status)". None when it has
 // neither, so the banner grows only when there is something to say. Each
-// is a note and its tail, the count, which a clipped line keeps.
+// is a note and its tail, the count, which a clipped line keeps. A detailed
+// run note over healthRunMax runes (the nightly run's list of set-aside
+// escapes can run to thousands) gets the tail healthMore, so the banner
+// clips it to one line and points to the whole.
 func healthNotes(dir string, all []bead, now time.Time) [][2]string {
 	notes := jobNotes() // a failing job first: dk learns of it nowhere else
 	notes = append(notes, repoNotes(now)...)
@@ -1095,7 +1105,11 @@ func healthNotes(dir string, all []bead, now time.Time) [][2]string {
 	if plain := plainHealth(dir, now); plain != "" {
 		notes = append(notes, [2]string{"health: " + plain})
 	} else if said := healthSaid(fresh(date), lines, fresh(night), nightly); said != "" {
-		notes = append(notes, [2]string{said})
+		note := [2]string{said}
+		if len([]rune(said)) > healthRunMax {
+			note[1] = healthMore
+		}
+		notes = append(notes, note)
 	}
 	epics := map[string]bool{}
 	for i := range all {
