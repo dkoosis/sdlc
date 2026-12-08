@@ -758,8 +758,12 @@ func unclaim(ctx context.Context, b bead) {
 // s.Heartbeat until the func it returns is called: bd lets a lease lapse
 // after five minutes with no heartbeat, and a builder runs far longer, so a
 // peer read its bead as abandoned (sdlc-dlq6). A refused heartbeat, as once
-// the builder's PR merged and closed b, is left: the next tries again.
+// the builder's PR merged and closed b, is left: the next tries again. A
+// heartbeat of 0 or less, as a Sweep a test builds leaves it, renews none.
 func (s Sweep) keepLease(ctx context.Context, b bead) func() {
+	if s.Heartbeat <= 0 {
+		return func() {}
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
