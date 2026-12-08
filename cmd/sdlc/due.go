@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -108,7 +109,7 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 			continue
 		}
 		// an epic is started as a whole; its beads, not it, stall
-		if b.Status != statusInProgress || b.Type == typeEpic || b.DeferUntil != "" || claimLive(*b, now) {
+		if b.Status != statusInProgress || b.Type == typeEpic || deferred(*b, now) || claimLive(*b, now) {
 			continue
 		}
 		last, _ := time.Parse(time.RFC3339, b.UpdatedAt)
@@ -126,10 +127,13 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 	if len(quiet) == 0 {
 		return found, ""
 	}
+	var open []pr
+	if remotes, _ := commandIn(ctx, dir, "git", "remote"); remotes == "" {
+		return slices.AppendSeq(found, maps.Values(quiet)), "" // no GitHub repo, so no PR
+	}
 	ghCtx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	raw, err := commandIn(ghCtx, dir, "gh", "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body")
-	var open []pr
 	if err == nil {
 		err = decode(raw, &open)
 	}
@@ -142,6 +146,12 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 		}
 	}
 	return found, ""
+}
+
+// deferred says whether b waits on a defer date still to come.
+func deferred(b bead, now time.Time) bool {
+	at, err := time.Parse(time.RFC3339, b.DeferUntil)
+	return b.DeferUntil != "" && (err != nil || at.After(now))
 }
 
 // claimLive says whether b's claim still holds: a sweep's while the sweep
@@ -176,14 +186,32 @@ func betDue(b bead, now time.Time) (owed, bool) {
 }
 
 // branchTips is each local branch of the repo at dir and when its last
-// commit was made.
+// commit was made, but a branch still at main's commit: it holds no work of
+// its own, and main's date would read a bead just started as stalled.
 func branchTips(ctx context.Context, dir string) map[string]time.Time {
-	raw, _ := commandIn(ctx, dir, "git", "for-each-ref", "--format=%(refname:lstrip=2) %(committerdate:unix)", "refs/heads")
-	tips := map[string]time.Time{}
+	raw, _ := commandIn(ctx, dir, "git", "for-each-ref", "--format=%(refname) %(objectname) %(committerdate:unix)", "refs/heads", "refs/remotes/origin")
+	type tip struct {
+		sha string
+		at  time.Time
+	}
+	heads, mains := map[string]tip{}, map[string]bool{}
 	for l := range strings.Lines(raw) {
-		br, unix, ok := strings.Cut(strings.TrimSpace(l), " ")
-		if s, err := strconv.ParseInt(unix, 10, 64); ok && err == nil {
-			tips[br] = time.Unix(s, 0)
+		f := strings.Fields(l)
+		if len(f) != 3 {
+			continue
+		}
+		s, err := strconv.ParseInt(f[2], 10, 64)
+		switch {
+		case f[0] == "refs/heads/main" || f[0] == "refs/heads/master" || f[0] == "refs/remotes/origin/main" || f[0] == "refs/remotes/origin/master":
+			mains[f[1]] = true
+		case strings.HasPrefix(f[0], "refs/heads/") && err == nil:
+			heads[strings.TrimPrefix(f[0], "refs/heads/")] = tip{f[1], time.Unix(s, 0)}
+		}
+	}
+	tips := map[string]time.Time{}
+	for br, t := range heads {
+		if !mains[t.sha] {
+			tips[br] = t.at
 		}
 	}
 	return tips

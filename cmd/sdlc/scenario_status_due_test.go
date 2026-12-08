@@ -24,7 +24,7 @@ func TestStatusDue(t *testing.T) {
 	app := w.dir + "/Projects/dk/app"
 	w.must(w.dir, "mkdir", "-p", w.dir+"/Projects/dk")
 	w.must(w.dir, "cp", "-R", bdTemplate, app)
-	w.must(app, "git", "commit", "-q", "--allow-empty", "-m", "one")
+	w.must(app, "git", "remote", "add", "origin", w.dir+"/origin.git") // so GitHub is asked for its PRs
 	// a repo whose bd hangs: an injected fault, which the real bd cannot raise
 	w.must(w.dir, "mkdir", "-p", w.dir+"/Projects/dk/slow/.git", w.dir+"/Projects/dk/slow/.beads")
 	realBd, err := exec.LookPath("bd")
@@ -58,6 +58,13 @@ exec `+realBd+` "$@"`)
 		w.must(app, "git", "switch", "-q", "-")
 		return name
 	}
+	// main's last commit is 5 days old; a branch still at it holds no work, so its bead counts from its update
+	old := w.env
+	w.env = append(slices.Clone(old), "GIT_COMMITTER_DATE="+now.AddDate(0, 0, -5).Format(time.RFC3339))
+	w.must(app, "git", "commit", "-q", "--allow-empty", "-m", "one")
+	w.env = old
+	fresh := started("a bead just started")
+	w.must(app, "git", "branch", fresh+"-work")
 	stalled := started("note title is trimmed", "--assignee", "sweep-999999") // its sweep has ended
 	stalledBranch := branch(stalled, 4*24*time.Hour)
 	branch(started("a bead worked on 2 hours ago"), 2*time.Hour)
@@ -67,6 +74,8 @@ exec `+realBd+` "$@"`)
 	leftBranch := branch(left, 3*24*time.Hour)
 	branch(started("a bead a session holds", "--claim"), 4*24*time.Hour)
 	branch(started("a deferred bead", "--defer", day(5)), 4*24*time.Hour)
+	lapsed := started("a bead whose defer date has passed", "--defer", day(-1))
+	lapsedBranch := branch(lapsed, 4*24*time.Hour+time.Minute)
 	epic := create("an epic started as a whole", "-t", "epic")
 	w.must(app, "bd", "update", epic, "--status", "in_progress")
 	branch(epic, 4*24*time.Hour)
@@ -75,6 +84,7 @@ exec `+realBd+` "$@"`)
 
 	got, err := w.sdlc("", "status", "--due")
 	want := strings.Join([]string{
+		lapsed + " · stalled since " + md(-4) + " · branch " + lapsedBranch + ", no PR · a bead whose defer date has passed",
 		stalled + " · stalled since " + md(-4) + " · branch " + stalledBranch + ", no PR · note title is trimmed",
 		left + " · stalled since " + md(-3) + " · branch " + leftBranch + ", no PR · a bead a session left",
 		betBare + " · bet due " + md(-2) + " · bet incomplete: no replay command",
@@ -84,7 +94,7 @@ exec `+realBd+` "$@"`)
 	if err != nil || got != want {
 		t.Errorf("sdlc status --due: %v\ngot\n%s\nwant\n%s", err, got, want)
 	}
-	if got, err := w.sdlc("", "status", "--due", "--count"); err != nil || got != "4\nslow · not read: bd did not answer in 3 s" {
+	if got, err := w.sdlc("", "status", "--due", "--count"); err != nil || got != "5\nslow · not read: bd did not answer in 3 s" {
 		t.Errorf("sdlc status --due --count: %v\n%s", err, got)
 	}
 	src, err := os.ReadFile("due.go")
