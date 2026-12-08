@@ -50,6 +50,7 @@ func dueStatus(ctx context.Context, out io.Writer, count bool) error {
 	wg.Wait()
 	all := slices.Concat(found...)
 	slices.SortStableFunc(all, func(a, b owed) int { return a.at.Compare(b.at) })
+	notes = slices.DeleteFunc(notes, func(s string) bool { return s == "" })
 	if count {
 		n := 0
 		for _, o := range all {
@@ -57,13 +58,18 @@ func dueStatus(ctx context.Context, out io.Writer, count bool) error {
 				n++
 			}
 		}
-		return write(out, strconv.Itoa(n)+"\n")
+		err := write(out, strconv.Itoa(n)+"\n")
+		// a repo not read is said on stderr, so the number is not taken for whole
+		for _, n := range notes {
+			fmt.Fprintln(os.Stderr, n)
+		}
+		return err
 	}
 	var lines []string
 	for _, o := range all {
 		lines = append(lines, o.line)
 	}
-	lines = append(lines, slices.DeleteFunc(notes, func(s string) bool { return s == "" })...)
+	lines = append(lines, notes...)
 	if len(lines) == 0 {
 		lines = []string{"Nothing is due."}
 	}
@@ -102,7 +108,7 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 			continue
 		}
 		// an epic is started as a whole; its beads, not it, stall
-		if b.Status != statusInProgress || b.Type == typeEpic || b.DeferUntil != "" || b.Assignee != "" && !sweepGone(b.Assignee) {
+		if b.Status != statusInProgress || b.Type == typeEpic || b.DeferUntil != "" || claimLive(*b, now) {
 			continue
 		}
 		last, _ := time.Parse(time.RFC3339, b.UpdatedAt)
@@ -139,6 +145,20 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 	return found, ""
 }
 
+// claimLive says whether b's claim still holds: a sweep's while the sweep
+// runs, anyone's while its bd lease, which a live builder renews, has not
+// run out. A session's claim outlives the session in the assignee alone.
+func claimLive(b bead, now time.Time) bool {
+	if b.Assignee == "" {
+		return false
+	}
+	if strings.HasPrefix(b.Assignee, "sweep-") && !sweepGone(b.Assignee) {
+		return true
+	}
+	lease, err := time.Parse(time.RFC3339, b.LeaseUntil)
+	return err == nil && lease.After(now)
+}
+
 // betDue is bet bead b's line when its date has passed or comes within
 // betSoon: the command that reads it, its baseline and what is expected.
 func betDue(b bead, now time.Time) (owed, bool) {
@@ -151,7 +171,7 @@ func betDue(b bead, now time.Time) (owed, bool) {
 	if replay == "" {
 		line += "bet incomplete: no replay command"
 	} else {
-		line += fmt.Sprintf("run %s · baseline %v, expected %v", replay, b.Metadata["baseline"], b.Metadata["expected"])
+		line += fmt.Sprintf("run `%s` · baseline %v, expected %v", replay, b.Metadata["baseline"], b.Metadata["expected"])
 	}
 	return owed{at, line, at.Before(now)}, true
 }

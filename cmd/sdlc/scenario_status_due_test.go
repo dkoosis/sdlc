@@ -61,6 +61,11 @@ exec `+realBd+` "$@"`)
 	stalled := started("note title is trimmed", "--assignee", "sweep-999999") // its sweep has ended
 	stalledBranch := branch(stalled, 4*24*time.Hour)
 	branch(started("a bead worked on 2 hours ago"), 2*time.Hour)
+	// a session's claim whose lease has run out holds nothing; one whose lease runs holds it
+	left := started("a bead a session left")
+	w.must(app, "bd", "update", left, "--assignee", "dk")
+	leftBranch := branch(left, 3*24*time.Hour)
+	branch(started("a bead a session holds", "--claim"), 4*24*time.Hour)
 	branch(started("a deferred bead", "--defer", day(5)), 4*24*time.Hour)
 	epic := create("an epic started as a whole", "-t", "epic")
 	w.must(app, "bd", "update", epic, "--status", "in_progress")
@@ -71,14 +76,15 @@ exec `+realBd+` "$@"`)
 	got, err := w.sdlc("", "status", "--due")
 	want := strings.Join([]string{
 		stalled + " · stalled since " + md(-4) + " · branch " + stalledBranch + ", no PR · note title is trimmed",
+		left + " · stalled since " + md(-3) + " · branch " + leftBranch + ", no PR · a bead a session left",
 		betBare + " · bet due " + md(-2) + " · bet incomplete: no replay command",
-		betDue + " · bet due " + md(-1) + " · run python3 count.py --count · baseline 1 use a week (12-01), expected more in the reminded arm",
+		betDue + " · bet due " + md(-1) + " · run `python3 count.py --count` · baseline 1 use a week (12-01), expected more in the reminded arm",
 		"slow · not read: bd did not answer in 3 s",
 	}, "\n")
 	if err != nil || got != want {
 		t.Errorf("sdlc status --due: %v\ngot\n%s\nwant\n%s", err, got, want)
 	}
-	if got, err := w.sdlc("", "status", "--due", "--count"); err != nil || got != "3" {
+	if got, err := w.sdlc("", "status", "--due", "--count"); err != nil || got != "4\nslow · not read: bd did not answer in 3 s" {
 		t.Errorf("sdlc status --due --count: %v\n%s", err, got)
 	}
 	src, err := os.ReadFile("due.go")
