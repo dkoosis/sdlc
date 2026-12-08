@@ -56,7 +56,7 @@ type Sweep struct {
 	// Replay is a replay's own limit: it runs after its builder, so a
 	// measurement of ~40 minutes neither shares nor lengthens the build's
 	// (sdlc-e5w7; dk declined an hour for the build).
-	Replay  time.Duration `default:"60m" help:"The longest the replay a bead names may run before its PR merges, and the longest the sweep waits for a PR's CI that holds back the last bead, or, once its time is up or in a sweep of -t 0, for each PR's running CI."`
+	Replay  time.Duration `default:"60m" help:"The longest the replay a bead names may run before its PR merges, and the longest the sweep waits for a PR's CI that holds back the last bead, or, once its time is up or in a sweep of -t 0, for the open PRs' running CI, all of them together."`
 	Builder string        `default:"opus" enum:"opus,fable,sonnet,haiku" help:"The model Claude Code builds on: opus by default, good enough for everyday coding at less than fable; fable for tougher work; sonnet or haiku for less."`
 	// Builders is how many build at once in this repo; the machine runs at
 	// most machineBuilders in all.
@@ -482,8 +482,8 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	// (sdlc-btnl): a green PR whose CI ran on, or whose merge GitHub did not
 	// answer, in an earlier pass is not left open (sdlc-xckw). A PR it
 	// shipped with a round of fixes left may be fixed; any other gets no
-	// builder, as -t has passed. Each CI wait after a PR is brought up to
-	// main keeps to one --replay from here. why, if any, is what the PRs
+	// builder, as -t has passed. Each CI wait, the first and any after a PR
+	// is brought up to main, keeps to one --replay from here. why, if any, is what the PRs
 	// and beads it read were left.
 	timesUp := func(why string) error {
 		sw := s
@@ -1463,16 +1463,17 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		}
 	}
 	// once a timed sweep's time is up, no later pass would see to a PR
-	// whose CI runs: it waits for that CI here, up to --replay and
-	// once for each head, so the PR merges in this sweep (sdlc-btnl). A PR
-	// it shipped is waited for though no check has posted yet; another
-	// with no check goes the stuck-CI way below.
-	if (w == onRunning || w == onUnknown) && (p.hasCI() || s.shipped[p.Number]) && s.late() && s.lateWaits != nil && !s.lateWaits[p.Head+"#"+n] {
+	// whose CI runs: it waits for that CI here, once for each head and up
+	// to what is left of time's up's one --replay (ciLimit), so the PR
+	// merges in this sweep (sdlc-btnl) and the PRs' waits together keep to
+	// one --replay (sdlc-xckw). A PR it shipped is waited for though no
+	// check has posted yet; another with no check goes the stuck-CI way below.
+	if limit := s.ciLimit(); limit > 0 && (w == onRunning || w == onUnknown) && (p.hasCI() || s.shipped[p.Number]) && s.late() && s.lateWaits != nil && !s.lateWaits[p.Head+"#"+n] {
 		s.lateWaits[p.Head+"#"+n] = true
-		if err := write(out, head+"waiting for its CI, limit "+limitText(s.Replay)+"\n"); err != nil {
+		if err := write(out, head+"waiting for its CI, limit "+limitText(limit)+"\n"); err != nil {
 			return said("failed", err.Error())
 		}
-		wctx, cancel := context.WithTimeout(ctx, s.Replay)
+		wctx, cancel := context.WithTimeout(ctx, limit)
 		watchChecks(wctx, n)
 		cancel()
 		if p, threads, err = readPR(ctx, n); err != nil {
