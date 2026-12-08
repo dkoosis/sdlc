@@ -370,14 +370,21 @@ func TestScenarioMergeRerunsStalledRun(t *testing.T) {
 		return strings.Replace(pull(7, ""), green, checks, 1)
 	}
 	pending := fmt.Sprintf(`[{"name":"skill-tiers","status":"IN_PROGRESS","startedAt":%q,"detailsUrl":"https://github.com/o/r/actions/runs/55/job/9"}]`, ago(6*time.Hour))
+	// the one call waits for the rerun's CI and merges, so no caller loops on it;
+	// GitHub still lists the cancelled attempt a while after the rerun, which
+	// is waited on, not called failing (sdlc-53y1)
 	w.write("gh/pr-view-7", view(pending))
+	w.write("gh/pr-view-7.next", view(strings.Replace(pending, `"status":"IN_PROGRESS"`, `"status":"COMPLETED","conclusion":"CANCELLED"`, 1)))
+	w.write("gh/pr-view-7.then", pull(7, ""))
+	w.env = append(w.env, "SDLC_CI_POLL=10ms")
 	got, err := w.sdlc("", "merge", "7")
-	if err == nil || !strings.Contains(got, "CI check skill-tiers sat queued or pending for 6h: cancelled run 55 and ran it again") {
-		t.Fatalf("a run pending 6h was not cancelled and run again: %v\n%s", err, got)
+	if err != nil || !strings.Contains(got, "#7: CI check skill-tiers sat queued or pending for 6h: cancelled run 55 and ran it again\n#7: CI is running: waiting for it") || !strings.Contains(got, "merged #7") {
+		t.Fatalf("a run pending 6h was not cancelled, run again, waited on and merged: %v\n%s", err, got)
 	}
-	if !strings.Contains(w.calls(), "run cancel 55") || !strings.Contains(w.calls(), "run rerun 55") || strings.Contains(w.calls(), "pr merge 7") {
-		t.Fatalf("want run 55 cancelled and rerun, and no merge; calls:\n%s", w.calls())
+	if c := w.calls(); !strings.Contains(c, "run cancel 55") || !strings.Contains(c, "run rerun 55") || !strings.Contains(c, "pr merge 7") {
+		t.Fatalf("want run 55 cancelled and rerun, then the PR merged; calls:\n%s", c)
 	}
+	w.write("gh/pr-view-7", view(pending))
 	got, err = w.sdlc("", "merge", "7")
 	if err == nil || !strings.Contains(got, "blocked by CI check skill-tiers: its run 55 stalled again after sdlc ran it again") {
 		t.Errorf("a rerun that stalled again was not named as blocking: %v\n%s", err, got)
@@ -388,7 +395,7 @@ func TestScenarioMergeRerunsStalledRun(t *testing.T) {
 	// a queued run has no start: its run's creation dates it
 	w.write("gh/pr-view-7", view(`[{"name":"lint","status":"QUEUED","detailsUrl":"https://github.com/o/r/actions/runs/56/job/1"}]`))
 	w.write("gh/run-view-56", fmt.Sprintf(`{"createdAt":%q,"startedAt":%q}`, ago(3*time.Hour), ago(2*time.Hour)))
-	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "CI check lint sat queued or pending for 2h: cancelled run 56 and ran it again") {
+	if got, err := w.sdlc("", "merge", "7", "--wait", "0"); err == nil || !strings.Contains(got, "CI check lint sat queued or pending for 2h: cancelled run 56 and ran it again") {
 		t.Errorf("a run queued 2h was not cancelled and run again: %v\n%s", err, got)
 	}
 	// its rerun, queued again, is dated by the rerun's start, not the run's creation
@@ -405,7 +412,7 @@ func TestScenarioMergeRerunsStalledRun(t *testing.T) {
 		t.Errorf("a refused rerun was not reported: %v\n%s", err, got)
 	}
 	_ = os.Remove(filepath.Join(w.dir, "gh", "rerun-fails"))
-	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "cancelled run 58 and ran it again") {
+	if got, err := w.sdlc("", "merge", "7", "--wait", "0"); err == nil || !strings.Contains(got, "cancelled run 58 and ran it again") {
 		t.Errorf("a refused rerun was not tried again: %v\n%s", err, got)
 	}
 	// a run cancelled whose rerun GitHub refused, now CANCELLED and so
@@ -418,7 +425,7 @@ func TestScenarioMergeRerunsStalledRun(t *testing.T) {
 	}
 	_ = os.Remove(filepath.Join(w.dir, "gh", "rerun-fails"))
 	w.write("gh/pr-view-7", view(fmt.Sprintf(`[{"name":"lint","status":"COMPLETED","conclusion":"CANCELLED","startedAt":%q,"detailsUrl":"https://github.com/o/r/actions/runs/59/job/1"}]`, ago(2*time.Hour))))
-	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "ran run 59 again") {
+	if got, err := w.sdlc("", "merge", "7", "--wait", "0"); err == nil || !strings.Contains(got, "ran run 59 again") {
 		t.Errorf("a run left cancelled was not run again: %v\n%s", err, got)
 	}
 	if n := strings.Count(w.calls(), "run cancel 59"); n != 1 {
@@ -427,7 +434,7 @@ func TestScenarioMergeRerunsStalledRun(t *testing.T) {
 	// a read made before another caller reran the run does not call it stalled again, nor cancel the rerun
 	w.write("gh/pr-view-7", view(pending))
 	w.write("state/sdlc/ci-reruns", fmt.Sprintf("55\t%d\n", time.Now().Add(time.Hour).Unix()))
-	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "its run 55 runs again since") || strings.Count(w.calls(), "run cancel 55") != 1 {
+	if got, err := w.sdlc("", "merge", "7", "--wait", "0"); err == nil || !strings.Contains(got, "its run 55 runs again since") || strings.Count(w.calls(), "run cancel 55") != 1 {
 		t.Errorf("a run another caller reran was taken as stalled again: %v\n%s", err, got)
 	}
 	w.write("gh/pr-view-7", view(`[{"name":"lint","status":"QUEUED","detailsUrl":"https://github.com/o/r/actions/runs/57/job/1"}]`))

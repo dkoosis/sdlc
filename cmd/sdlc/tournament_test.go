@@ -296,15 +296,37 @@ func TestScenarioHealthTournamentFailsSafe(t *testing.T) {
 	}
 }
 
-// TestScenarioSweepSkipsVariant: the sweep builds no bead labelled variant,
-// which health builds as one of a tournament's (R63).
+// TestScenarioSweepSkipsVariant: the sweep builds no bead labelled variant
+// nor a tournament's first bead, which health builds (R63), but does build
+// any other bead under a tournament epic, such as one filed to land its
+// winner, though bd gave it the epic's tournament label and the winning
+// variant is still in progress beside it (sdlc-yzj7).
 func TestScenarioSweepSkipsVariant(t *testing.T) {
-	w := newWorld(t)
-	_, bead := w.epic()
-	w.bd("label", "add", bead, "variant")
-	w.script("claude", noPlugins+"touch \"$WORLD/built\"\n")
-	if got, _ := w.sdlc("", "sweep"); !strings.HasSuffix(got, "no bead left to build") || exists(w.dir+"/built") {
-		t.Errorf("the sweep built a variant bead:\n%s", got)
+	for _, tt := range []struct {
+		name, label, title string
+		built              bool
+	}{
+		{"a variant", "variant", "", false},
+		{"a tournament's first bead", "tournament", "names its variants", false},
+		{"a bead to land the winner", "tournament", "", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			epic, bead := w.epic()
+			w.bd("label", "add", bead, tt.label)
+			if tt.title != "" {
+				w.bd("update", bead, "--title", "Tournament "+epic+" "+tt.title)
+			}
+			if tt.built {
+				winner := w.bd("create", "The winner", "--parent", epic, "--labels", "variant", "--silent")
+				w.bd("update", winner, "--status", "in_progress", "--assignee", "dk")
+			}
+			w.script("claude", noPlugins+"touch \"$WORLD/built\"\n")
+			got, _ := w.sdlc("", "sweep")
+			if exists(w.dir+"/built") != tt.built || !tt.built && !strings.HasSuffix(got, "no bead left to build") {
+				t.Errorf("built %v, want %v:\n%s", exists(w.dir+"/built"), tt.built, got)
+			}
+		})
 	}
 }
 
