@@ -84,6 +84,10 @@ func TestScenarioSweepListsOpenPRsAgain(t *testing.T) {
 		"it fails each try of the opening pass": {3, []string{"sweep", "-t", "1m"}, []string{
 			"open PRs not read: gh pr list --state open --limit 1000 --json number,isDraft: exit status 1: HTTP 502: Bad Gateway; this pass is skipped\n",
 			"#7 feat: x: merged\nno bead left to build"}, false, false},
+		// a sweep that runs out of beads reads the list once more (reread)
+		"it fails every try": {99, []string{"sweep", "-t", "1m"}, []string{
+			"open PRs not read: gh pr list --state open --limit 1000 --json number,isDraft: exit status 1: HTTP 502: Bad Gateway; this pass is skipped\n",
+			"no bead left to build"}, true, false},
 		"it fails each try of the opening pass as time runs out": {3, []string{"sweep", "-t", "1s"}, []string{
 			"; this pass is skipped\n",
 			"#7 feat: x: merged\ntime's up"}, false, false},
