@@ -299,7 +299,8 @@ func TestScenarioHealthTournamentFailsSafe(t *testing.T) {
 // TestScenarioSweepSkipsVariant: the sweep builds no bead labelled variant
 // nor a tournament's first bead, which health builds (R63), but does build
 // any other bead under a tournament epic, such as one filed to land its
-// winner, though bd gave it the epic's tournament label (sdlc-yzj7).
+// winner, though bd gave it the epic's tournament label and the winning
+// variant is still in progress beside it (sdlc-yzj7).
 func TestScenarioSweepSkipsVariant(t *testing.T) {
 	for _, tt := range []struct {
 		name, label, title string
@@ -315,6 +316,10 @@ func TestScenarioSweepSkipsVariant(t *testing.T) {
 			w.bd("label", "add", bead, tt.label)
 			if tt.title != "" {
 				w.bd("update", bead, "--title", "Tournament "+epic+" "+tt.title)
+			}
+			if tt.built {
+				winner := w.bd("create", "The winner", "--parent", epic, "--labels", "variant", "--silent")
+				w.bd("update", winner, "--status", "in_progress", "--assignee", "dk")
 			}
 			w.script("claude", noPlugins+"touch \"$WORLD/built\"\n")
 			got, _ := w.sdlc("", "sweep")
