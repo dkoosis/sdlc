@@ -96,7 +96,7 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 	}
 	var found []owed
 	quiet := map[string]owed{} // by bead id
-	tips := branchTips(ctx, dir)
+	branches, mains := branchRefs(ctx, dir)
 	for i := range bs {
 		b := &bs[i]
 		if b.Status == statusClosed {
@@ -114,8 +114,11 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 		}
 		last, _ := time.Parse(time.RFC3339, b.UpdatedAt)
 		where := "no branch"
-		for br, at := range tips {
-			if strings.HasPrefix(br, b.ID+"-") && (where == "no branch" || at.After(last)) {
+		for _, br := range branches {
+			if !strings.HasPrefix(br, b.ID+"-") {
+				continue
+			}
+			if at, ok := workAt(ctx, dir, br, mains); ok && (where == "no branch" || at.After(last)) {
 				where, last = "branch "+br, at
 			}
 		}
@@ -140,8 +143,13 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 	if err != nil {
 		return found, name + " · stalled beads not read: GitHub did not answer"
 	}
+	// a bead of this repo can ship from another, by a Closes line (sdlc-qzd0)
+	elsewhere, err := searchElsewhereIn(ghCtx, dir, "is:open")
+	if err != nil {
+		return found, name + " · stalled beads not read: GitHub did not answer"
+	}
 	for id, o := range quiet {
-		if prFor(open, id) == nil {
+		if prFor(open, id) == nil && prFor(elsewhere, id) == nil {
 			found = append(found, o)
 		}
 	}
@@ -169,10 +177,16 @@ func claimLive(b bead, now time.Time) bool {
 }
 
 // betDue is bet bead b's line when its date has passed or comes within
-// betSoon: the command that reads it, its baseline and what is expected.
+// betSoon: the command that reads it, its baseline and what is expected. A
+// bet with no date it can read is listed as incomplete, dated by its update,
+// so it does not drop from the list unseen.
 func betDue(b bead, now time.Time) (owed, bool) {
 	at, err := time.Parse(time.RFC3339, b.DeferUntil)
-	if err != nil || at.Sub(now) > betSoon {
+	if err != nil {
+		updated, _ := time.Parse(time.RFC3339, b.UpdatedAt)
+		return owed{updated, b.ID + " · bet incomplete: no date", false}, true
+	}
+	if at.Sub(now) > betSoon {
 		return owed{}, false
 	}
 	line := b.ID + " · bet due " + at.Local().Format("01-02") + " · "
@@ -185,34 +199,34 @@ func betDue(b bead, now time.Time) (owed, bool) {
 	return owed{at, line, at.Before(now)}, true
 }
 
-// branchTips is each local branch of the repo at dir and when its last
-// commit was made, but a branch still at main's commit: it holds no work of
-// its own, and main's date would read a bead just started as stalled.
-func branchTips(ctx context.Context, dir string) map[string]time.Time {
-	raw, _ := commandIn(ctx, dir, "git", "for-each-ref", "--format=%(refname) %(objectname) %(committerdate:unix)", "refs/heads", "refs/remotes/origin")
-	type tip struct {
-		sha string
-		at  time.Time
-	}
-	heads, mains := map[string]tip{}, map[string]bool{}
+// branchRefs is the local branches of the repo at dir, but main, and the
+// main refs it has, local and origin's.
+func branchRefs(ctx context.Context, dir string) (branches, mains []string) {
+	raw, _ := commandIn(ctx, dir, "git", "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin")
 	for l := range strings.Lines(raw) {
-		f := strings.Fields(l)
-		if len(f) != 3 {
-			continue
-		}
-		s, err := strconv.ParseInt(f[2], 10, 64)
-		switch {
-		case f[0] == "refs/heads/main" || f[0] == "refs/heads/master" || f[0] == "refs/remotes/origin/main" || f[0] == "refs/remotes/origin/master":
-			mains[f[1]] = true
-		case strings.HasPrefix(f[0], "refs/heads/") && err == nil:
-			heads[strings.TrimPrefix(f[0], "refs/heads/")] = tip{f[1], time.Unix(s, 0)}
+		ref := strings.TrimSpace(l)
+		switch ref {
+		case "refs/heads/main", "refs/heads/master", "refs/remotes/origin/main", "refs/remotes/origin/master":
+			mains = append(mains, ref)
+		default:
+			if br, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
+				branches = append(branches, br)
+			}
 		}
 	}
-	tips := map[string]time.Time{}
-	for br, t := range heads {
-		if !mains[t.sha] {
-			tips[br] = t.at
-		}
+	return branches, mains
+}
+
+// workAt is when the last commit on branch br that main does not hold was
+// made; false when main holds all of it, as a branch just made from an
+// older main does, since main's date would read a bead just started as
+// stalled.
+func workAt(ctx context.Context, dir, br string, mains []string) (time.Time, bool) {
+	args := append([]string{"log", "-1", "--format=%ct", "refs/heads/" + br, "--not"}, mains...)
+	raw, err := commandIn(ctx, dir, "git", args...)
+	s, perr := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil || perr != nil {
+		return time.Time{}, false
 	}
-	return tips
+	return time.Unix(s, 0), true
 }

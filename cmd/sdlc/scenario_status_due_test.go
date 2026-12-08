@@ -42,6 +42,7 @@ exec `+realBd+` "$@"`)
 		"--metadata", `{"replay":"python3 count.py --count","baseline":"1 use a week (12-01)","expected":"more in the reminded arm"}`)
 	create("a bet read in 3 days", "-l", "bet", "--defer", day(3), "--metadata", `{"replay":"echo 1","baseline":"1","expected":"2"}`)
 	betBare := create("a bet with no replay", "-l", "bet", "--defer", day(-2), "--metadata", `{"baseline":"1","expected":"2"}`)
+	betUndated := create("a bet with no date", "-l", "bet", "--metadata", `{"replay":"echo 1","baseline":"1","expected":"2"}`)
 	started := func(title string, args ...string) string {
 		id := create(title)
 		w.must(app, "bd", append([]string{"update", id, "--status", "in_progress"}, args...)...)
@@ -65,6 +66,8 @@ exec `+realBd+` "$@"`)
 	w.env = old
 	fresh := started("a bead just started")
 	w.must(app, "git", "branch", fresh+"-work")
+	// main moves on: the fresh branch now sits on an older main, and still holds no work
+	w.must(app, "git", "commit", "-q", "--allow-empty", "-m", "two")
 	stalled := started("note title is trimmed", "--assignee", "sweep-999999") // its sweep has ended
 	stalledBranch := branch(stalled, 4*24*time.Hour)
 	branch(started("a bead worked on 2 hours ago"), 2*time.Hour)
@@ -80,6 +83,10 @@ exec `+realBd+` "$@"`)
 	w.must(app, "bd", "update", epic, "--status", "in_progress")
 	branch(epic, 4*24*time.Hour)
 	withPR := started("a bead in review")
+	// a bead whose PR is in another repo, found by its Closes line
+	shipsElsewhere := started("a bead shipped from another repo")
+	branch(shipsElsewhere, 4*24*time.Hour)
+	w.write("gh/elsewhere", `[{"data":{"search":{"nodes":[{"number":3,"title":"feat: x","headRefName":"x","body":"Closes: `+shipsElsewhere+`"}]}}}]`)
 	w.write("gh/pr-list-open", `[{"number":7,"title":"feat: a bead in review","headRefName":"`+branch(withPR, 4*24*time.Hour)+`"}]`)
 
 	got, err := w.sdlc("", "status", "--due")
@@ -89,6 +96,7 @@ exec `+realBd+` "$@"`)
 		left + " · stalled since " + md(-3) + " · branch " + leftBranch + ", no PR · a bead a session left",
 		betBare + " · bet due " + md(-2) + " · bet incomplete: no replay command",
 		betDue + " · bet due " + md(-1) + " · run `python3 count.py --count` · baseline 1 use a week (12-01), expected more in the reminded arm",
+		betUndated + " · bet incomplete: no date",
 		"slow · not read: bd did not answer in 3 s",
 	}, "\n")
 	if err != nil || got != want {
