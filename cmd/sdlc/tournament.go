@@ -24,6 +24,18 @@ const (
 	labelVariant    = "variant"
 )
 
+// firstTitle is the title of a tournament epic's first bead.
+func firstTitle(epic string) string { return "Tournament " + epic + " names its variants" }
+
+// healths is whether b is a bead health builds, which the sweep leaves: a
+// variant, a tournament epic or its first bead. Any other bead under a
+// tournament epic is the sweep's, such as one filed to land its winner,
+// though bd gives each child its epic's tournament label (sdlc-yzj7).
+func healths(b bead) bool {
+	return slices.Contains(b.Labels, labelVariant) || slices.Contains(b.Labels, labelTournament) &&
+		(b.Type == typeEpic || b.Title == firstTitle(b.Parent))
+}
+
 // The states of a tournament's row, and of a variant in it.
 const (
 	tRunning = "running"
@@ -215,7 +227,7 @@ func (h Health) tournament(ctx context.Context, dir string, cands []worstReading
 		_, _ = commandIn(ctx, dir, "bd", "close", epic, "--reason", "sdlc health could not keep its row: "+err.Error())
 		return fmt.Sprintf("North Star: no tournament on %s: its row was not written: %v.", measure, err)
 	}
-	first, err := commandIn(ctx, dir, "bd", "create", "Tournament "+epic+" names its variants", "-t", "task", "-p", "2", "--parent", epic,
+	first, err := commandIn(ctx, dir, "bd", "create", firstTitle(epic), "-t", "task", "-p", "2", "--parent", epic,
 		"--labels", labelTournament, "--silent", "--description", "## Goal\n\nOne headless claude, run by sdlc health, files a variant bead for each idea under "+epic+".")
 	if err != nil {
 		return h.closeTournament(ctx, dir, rows, i, "its first bead was not made: "+err.Error())

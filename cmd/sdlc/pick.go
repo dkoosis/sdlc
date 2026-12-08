@@ -101,9 +101,7 @@ func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bo
 	}
 	bs.all = all
 	// a tournament's beads are health's to build, side by side (R63)
-	bs.ready = slices.DeleteFunc(bs.ready, func(b bead) bool {
-		return slices.Contains(b.Labels, labelVariant) || slices.Contains(b.Labels, labelTournament)
-	})
+	bs.ready = slices.DeleteFunc(bs.ready, healths)
 	if id != "" {
 		bs.ready = slices.DeleteFunc(bs.ready, func(b bead) bool { return !in[b.ID] })
 	}
@@ -170,7 +168,7 @@ func waitOnPRs(cands []bead, prs []pr, tried map[string]bool, skipped []item, by
 		// not waited for: deferred, waiting on dk, stopped twice, health's,
 		// in its own PR or claimed by another
 		if b.Type == typeEpic || b.Status == statusClosed || b.Status == statusDeferred || needsDK(*b) || tried[b.ID] || named[b.ID] ||
-			slices.ContainsFunc(b.Labels, func(l string) bool { return l == stoppedTwice || l == labelVariant || l == labelTournament }) ||
+			slices.Contains(b.Labels, stoppedTwice) || healths(*b) ||
 			prFor(prs, b.ID) != nil || (state{me: me}).heldElsewhere(*b) {
 			continue
 		}
