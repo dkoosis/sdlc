@@ -15,6 +15,31 @@ A bead is open with an owner, closed, or not a bead (decision
 design an inquiry nug. A deferred bead has a date (`bd defer <id> --until
 <date>`) and a one-line comment saying why.
 
+## A bet bead
+
+A change on trial (a hook on half of sessions, a setting, a merged PR
+whose gain shows only weeks on) gets a bet bead: a deferred bead that a
+session knowing nothing of the trial can settle on the day it is due.
+`sdlc status --due` lists it from that day.
+
+- Label `bet`.
+- Deferred until the day the reading is due: `bd defer <id> --until <date>`.
+- Three metadata keys, set with `bd update <id> --set-metadata k=v`:
+  `replay`, a literal command that prints the reading, with no
+  placeholder, as the Replay: line asks; `baseline`, the value before the
+  change and the day it was read, or `not read`; `expected`, the reading
+  that holds the bet.
+- A `## Bet` section in the body, after the Givens (after the Goal when there are none), with four lines:
+
+      ## Bet
+
+      Change: <the PR, hook or setting on trial>; undo: <how to remove it>.
+      On held: <the step that keeps it>.
+      On not held: <the step that removes it>.
+      On not read: defer once more with the reason in a dated comment; if it is still not read then, remove the change.
+
+The exemplar quotes one whole (`references/exemplar.md`).
+
 ## Good acceptance criteria
 
 Each criterion is a plain sentence a builder can check and dk understands

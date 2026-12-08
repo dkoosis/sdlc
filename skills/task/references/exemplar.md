@@ -46,6 +46,37 @@ is one field.*
    loop it stops, health prints the matching line from Lines dk reads,
    naming what the loop waited on."
 
+6. **File a change on trial as a bet bead,** whose date, metadata and
+   Bet section let a session that knows nothing of the trial settle it on
+   the day it is due. mnemd's mn-oyt0.15, backfilled on 2026-12-08
+   (sdlc-jg91.3), reads whole; its baseline was never read, so it says
+   so rather than guess one:
+
+       **the save-lessons nudge's verdict from remind-save-lessons.py --count is on mn-oyt0, and the nudge is kept or removed**
+
+       Label: bet · deferred until 2026-12-15
+       Metadata: replay `python3 ~/.claude/hooks/remind-save-lessons.py --count --days 14`; baseline not read; expected the reminded arm's notes used by a later session beat the held-out arm's
+
+       ## Goal
+
+       Fourteen or more days after remind-save-lessons.py was installed (#1214, 2026-12-01), read its --count, post the readout as a dated comment on mn-oyt0, and give the nudge (R59) its verdict: if the reminded arm's notes that a later session used beat the held-out arm's, the nudge goes to every main session; else the hook is removed. Follows mn-oyt0.1, which built the trial; mn-oyt0.10 does the same for the saved-notes carrier trial (R60).
+
+       North Star measure: dk and his agents do not repeat mistakes which were solved and captured by prior experience.
+       Not: the carrier trial (mn-oyt0.10); deciding what Claude saves.
+       Source: mn-oyt0's acceptance criterion that reads the nudge's verdict from --count at least 14 days after the hook ships; found missing by sdlc health, 2026-12-03 (mn-9i3a.35).
+
+       ## Bet
+
+       Change: the save-lessons nudge, remind-save-lessons.py on half of sessions (mn-oyt0.1, PR #1214); undo: remove the hook and run make install-hooks.
+       On held: post the readout as a dated comment on mn-oyt0 and run the nudge in every main session.
+       On not held: post the readout as a dated comment on mn-oyt0 saying the reminded arm did not beat held-out, and remove the hook.
+       On not read: defer once more with the reason in a dated comment; if it is still not read then, remove the hook.
+
+       ## Acceptance Criteria
+
+       A dated comment on mn-oyt0 gives each arm's sessions, reminders, notes written and notes a later session used, from remind-save-lessons.py --count over at least 14 days.
+       The nudge runs in every main session, or the hook is removed and the comment says the reminded arm did not beat held-out.
+
 Then hand the bead alone to a fresh session. It should write the tests
 without asking what the plan was.
 
