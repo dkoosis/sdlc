@@ -78,7 +78,7 @@ func finalLine(out string) string {
 // a.go:3 finds every case and no held one, so the worktree and HELD=1
 // print different numbers; one naming a.go:20 finds none. Ten findings a
 // case score worse than three that find the same escapes. The cases live under the state folder, outside the repo,
-// and no case file is in this repo's git ls-files.
+// and no case file is in the work repo, tracked or not.
 func TestReworkBench(t *testing.T) {
 	w := newWorld(t)
 	writeCases(w, false, 10, newFile, map[string][]int{"a.go": {3}})
@@ -125,10 +125,16 @@ func TestReworkBench(t *testing.T) {
 	if out, _ := reworkRun(w, "STATE="+names); !strings.Contains(out, "case client-4-5: found") || !strings.Contains(out, "rework bench: 6 older cases not replayed, past the 30 a run replays") {
 		t.Errorf("a newer fix with a lower number from another repo:\n%s", out)
 	}
-	files, err := exec.Command("git", "ls-files").Output()
+	// tracked or not, no case file is in the work repo the bench scores,
+	// whatever its name
+	ls := exec.Command("git", "ls-files", "--cached", "--others")
+	ls.Dir = w.work
+	files, err := ls.Output()
 	must(t, err)
 	for f := range strings.Lines(string(files)) {
-		if strings.Contains(f, "bench/rework") || strings.HasSuffix(strings.TrimSpace(f), ".json") && strings.Contains(f, "rework") {
+		f = strings.TrimSpace(f)
+		var c reworkCase
+		if data, err := os.ReadFile(filepath.Join(w.work, f)); err == nil && json.Unmarshal(data, &c) == nil && c.Diff != "" {
 			t.Errorf("a case file is in the repo: %s", f)
 		}
 	}
