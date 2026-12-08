@@ -20,7 +20,7 @@ func pullNotesFile() string { return filepath.Join(repoNotesDir(), "beads.txt") 
 // and pushes them, shows here within 15 minutes, and a bead closed here
 // reaches trixi as soon: bd neither pulls nor pushes on its own. A push with
 // nothing ahead of the remote changes nothing. A pull that stomps on a stale
-// remote pushes, then pulls again. The 15-minute job runs it, outside any
+// remote pushes, then pulls again; if that push fails, its reason is the one named. The 15-minute job runs it, outside any
 // session, so no session waits on it and an offline Mac fails none; a dry
 // run does not pull. A repo with no bd database or no remote has nothing to
 // sync; one whose remote nothing was pushed to is pushed. The repos it could
@@ -37,16 +37,19 @@ func (h Health) pullBeads(ctx context.Context) error {
 		if !exists(filepath.Join(dir, ".beads", "embeddeddolt")) {
 			continue
 		}
-		pushed := false
+		pushed, pushFailed := false, false
 		err := doltPull(ctx, dir)
-		if err != nil && stompedByMerge(err.Error()) && doltPush(ctx, dir) == nil {
-			pushed = true
-			err = doltPull(ctx, dir)
+		if err != nil && stompedByMerge(err.Error()) {
+			if perr := doltPush(ctx, dir); perr != nil {
+				err, pushFailed = perr, true // the push's reason, not the stomp
+			} else {
+				pushed = true
+				err = doltPull(ctx, dir)
+			}
 		}
 		if err != nil && unpushedRemote(err.Error()) {
 			err = nil // nothing to pull, but this repo's beads still go up
 		}
-		pushFailed := false
 		if err == nil && !pushed {
 			err = doltPush(ctx, dir)
 			pushFailed = err != nil

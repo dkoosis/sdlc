@@ -34,6 +34,7 @@ case "$*" in
 	case $repo in
 	stale) touch "$PWD/pushed"; echo "Push complete." ;;
 	ok|unpushed) echo "Push complete." ;;
+	denied) echo "Error: failed to push: 403 Forbidden" >&2; exit 1 ;;
 	*) echo "Error: failed to push: non-fast-forward" >&2; exit 1 ;;
 	esac
 	exit 0 ;;
@@ -44,7 +45,7 @@ echo "$repo" >>"$PULL_CALLS"
 [ -e "$PWD/pushed" ] && { echo "Pull complete."; exit 0; }
 case $repo in
 ok|rejected) echo "Pull complete." ;;
-stale|stomp|stomp2) printf 'Error: merge origin/main: Error 1105: error: local changes would be stomped by merge:\n\tevents\n Please commit your changes before you merge.\n' >&2; exit 1 ;;
+stale|stomp|stomp2|denied) printf 'Error: merge origin/main: Error 1105: error: local changes would be stomped by merge:\n\tevents\n Please commit your changes before you merge.\n' >&2; exit 1 ;;
 offline) echo "Error: fetch from origin/main: dial tcp: lookup github.com: no such host" >&2; exit 1 ;;
 noremote) echo "Error: fetch from origin/main: Error 1105: no remote" >&2; exit 1 ;;
 unpushed) echo "Error: fetch from origin/main: Error 1105: fetch failed: no branches found in remote 'origin'" >&2; exit 1 ;;
@@ -59,7 +60,7 @@ esac
 			must(t, os.MkdirAll(filepath.Join(dir, ".beads", "embeddeddolt"), 0o755))
 		}
 	}
-	for _, r := range []string{"ok", "rejected", "stale", "stomp", "stomp2", "offline", "noremote", "unpushed", "mnemd-wt1"} {
+	for _, r := range []string{"ok", "rejected", "stale", "stomp", "stomp2", "denied", "offline", "noremote", "unpushed", "mnemd-wt1"} {
 		repo(r, true)
 	}
 	repo("nodb", false) // a repo with no bd database is not pulled
@@ -70,16 +71,18 @@ esac
 	// sorted by the glob; no worktree copy, no repo without a database; a
 	// pulled repo pushes, as does one whose remote has nothing yet; a
 	// stomped pull pushes, then pulls again once the push took, and does not
-	// push twice
-	want := strings.Join([]string{"noremote", "offline", "ok", "ok push", "rejected", "rejected push", "stale", "stale push", "stale", "stomp", "stomp push", "stomp2", "stomp2 push", "unpushed", "unpushed push"}, "\n") + "\n"
+	// push twice; a stomped pull whose push fails is not pulled or pushed
+	// again
+	want := strings.Join([]string{"denied", "denied push", "noremote", "offline", "ok", "ok push", "rejected", "rejected push", "stale", "stale push", "stale", "stomp", "stomp push", "stomp2", "stomp2 push", "unpushed", "unpushed push"}, "\n") + "\n"
 	if string(got) != want {
 		t.Errorf("pulled in %q, want %q", got, want)
 	}
-	line := "beads not synced in 4 repos, so a bead filed or closed on trixi or this Mac may not show on the other: offline: fetch from origin/main: dial tcp: lookup github.com: no such host; rejected: push: failed to push: non-fast-forward; stomp, stomp2: local changes would be stomped by merge: events Please commit your changes before you merge. Ask Claude to look into it."
+	line := "beads not synced in 5 repos, so a bead filed or closed on trixi or this Mac may not show on the other: denied: push: failed to push: 403 Forbidden; offline: fetch from origin/main: dial tcp: lookup github.com: no such host; rejected, stomp, stomp2: push: failed to push: non-fast-forward. Ask Claude to look into it."
 	if notes := repoNotes(time.Now()); !slices.Equal(notes, [][2]string{{line}}) {
 		t.Errorf("banner notes %q, want %q", notes, line)
 	}
 
+	must(t, os.RemoveAll(filepath.Join(root, "dk", "denied")))
 	must(t, os.RemoveAll(filepath.Join(root, "dk", "offline")))
 	must(t, os.RemoveAll(filepath.Join(root, "dk", "stomp")))
 	must(t, os.RemoveAll(filepath.Join(root, "dk", "stomp2")))
