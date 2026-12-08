@@ -121,10 +121,10 @@ func (h Health) keepDue(ctx context.Context, repos []string, start time.Time) {
 	all, notes := dueIn(ctx, h.Root, start)
 	value := strconv.Itoa(pastDue(all))
 	if len(notes) > 0 {
-		value = "not read: " + strings.Join(notes, "; ")
+		value = "not read: " + strings.ReplaceAll(strings.Join(notes, "; "), "\t", " ") // a tab would split the row
 	}
 	day := start.Format(time.DateOnly)
-	_ = appendLedger([][]string{{day, realDir(repos[i]), dueReading, value, dirDown, day, "bd", "sdlc status --due --count", ""}}) // a ledger not written is the North Star line's to say
+	_ = appendLedger([][]string{{day, realDir(repos[i]), dueReading, value, dirDown, day, "bd", "sdlc status --due --count", ""}}) // unsaid, as the bead asks: a row not written shows as a week missing
 }
 
 // worstReading is a repo's worst measure that moved against its direction:
