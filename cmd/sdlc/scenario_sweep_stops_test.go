@@ -194,6 +194,19 @@ func TestScenarioSweepNarrates(t *testing.T) {
 	must(t, cmd.Wait())
 }
 
+// A builder that fails opens no PR, and the sweep's line for it says what
+// it last said, so no one reads its raw log to learn why (sdlc-mr9u).
+func TestScenarioSweepFailedBuilderSaysWhy(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.script("claude", noPlugins+"cat > /dev/null\n"+
+		`printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Stopped: the bead needs a decision from dk."}]}}'`+"\nexit 1")
+	got, _ := w.sdlc("", "sweep")
+	if !strings.Contains(got, bead+" Build it: opus: the builder failed (exit status 1), see ") || !strings.Contains(got, ".log; it last said: Stopped: the bead needs a decision from dk.") {
+		t.Errorf("the failed builder's line lacks its last words:\n%s", got)
+	}
+}
+
 // One repo, including its worktrees, runs one sweep at a time; another repo
 // sharing its state directory remains free to sweep (sdlc-xqt6).
 func TestScenarioSweepLock(t *testing.T) {

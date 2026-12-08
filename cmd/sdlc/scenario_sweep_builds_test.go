@@ -345,7 +345,7 @@ printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"
 echo x >> main.go; touch new_test.go
 exec sleep 1000`)
 	got, err := w.sdlc("", "sweep", "--minutes", "0.01")
-	if err != nil || !strings.Contains(got, "stopped at the time limit (600ms)") || !strings.Contains(got, "kept on "+branch) {
+	if err != nil || !strings.Contains(got, "stopped at the time limit (600ms), see ") || !strings.Contains(got, ".log; it last said: Writing the test.; ") || !strings.Contains(got, "kept on "+branch) {
 		t.Fatalf("first sweep: %v\n%s", err, got)
 	}
 	if files := w.git("log", "-1", "--format=%s", "--name-only", branch); files != "wip: "+bead+" stopped at the time limit\n\nmain.go\nnew_test.go" {
