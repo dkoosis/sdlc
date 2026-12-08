@@ -120,8 +120,10 @@ cat "$WORLD/answer"`)
 	}
 }
 
-// A finding for dk outlives the read that made it: a later read that prints
-// nothing still lists it in the body, so the PR still waits for dk.
+// A finding for dk outlives the read that made it: a later read that fails,
+// or that prints nothing, still lists it in the body, so the PR still waits
+// for dk. The failed read comes second, before the two-round cap would skip
+// it (sdlc-v2y3.56).
 func TestScenarioShipKeepsDKFinding(t *testing.T) {
 	w, bead := gateWorld(t, `{"path":"cmd/x.go","line":2,"severity":"P2","title":"the gate leaks","body":"it does"}`+"\n"+`{"path":"Makefile","line":3,"severity":"dk","title":"it changes what CI costs","body":"b"}`)
 	ship := func() (string, error) {
@@ -130,24 +132,33 @@ func TestScenarioShipKeepsDKFinding(t *testing.T) {
 	if got, err := ship(); err == nil {
 		t.Fatalf("the P2 did not stop the push:\n%s", got)
 	}
+	held := func(after string) {
+		t.Helper()
+		body, err := os.ReadFile(w.dir + "/gh/body")
+		if err != nil {
+			t.Fatalf("%s: no body written: %v", after, err)
+		}
+		if m := dkLine.FindStringSubmatch(string(body)); len(m) < 3 || m[1]+" "+m[2] != "Makefile it changes what CI costs" {
+			t.Errorf("%s dropped the finding for dk from the body:\n%s", after, body)
+		}
+		if err := os.Remove(w.dir + "/gh/body"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.fixed("cmd/x.go")
+	w.script("claude", noPlugins+"exit 1")
+	if got, err := ship(); err != nil || !strings.Contains(got, "not reviewed") {
+		t.Fatalf("a ship after a failed read: %v\n%s", err, got)
+	}
+	held("a failed read")
+	w.script("claude", noPlugins+`cat > /dev/null
+cat "$WORLD/answer"`)
 	w.fixed("cmd/x.go")
 	readAnswers(w, 0.12, `{"findings":0}`)
 	if got, err := ship(); err != nil {
 		t.Fatalf("%v\n%s", err, got)
 	}
-	held := func() {
-		t.Helper()
-		body, _ := os.ReadFile(w.dir + "/gh/body")
-		if m := dkLine.FindStringSubmatch(string(body)); len(m) < 3 || m[1]+" "+m[2] != "Makefile it changes what CI costs" {
-			t.Errorf("a later read dropped the finding for dk from the body:\n%s", body)
-		}
-	}
-	held()
-	// a read that fails keeps it too
-	w.fixed("cmd/x.go")
-	w.script("claude", noPlugins+"exit 1")
-	_, _ = ship()
-	held()
+	held("a read that printed nothing")
 }
 
 // A root plugin.json, which agy reads, moves with its .claude-plugin twin
