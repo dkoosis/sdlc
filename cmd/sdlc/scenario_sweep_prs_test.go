@@ -437,7 +437,7 @@ func TestScenarioSweepAsksCopilot(t *testing.T) {
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pullMedium(5, ""))
 	got, err := w.sdlc("", "sweep", "-t", "0")
-	if err != nil || !strings.HasPrefix(got+"\n", "#5 feat: x: asked copilot: it changes 310 lines of code\n") {
+	if err != nil || !strings.HasPrefix(got+"\n", "#5 feat: x: asked copilot: it changes 1160 lines of code\n") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if c := w.calls(); strings.Count(c, "pr edit 5 --add-reviewer @copilot") != 1 || strings.Contains(c, "pr comment") || strings.Contains(c, "pr merge") {

@@ -601,10 +601,10 @@ func pull(n int, body string) string {
 	return fmt.Sprintf(`{"number":%d,"title":"feat: x","headRefName":"feat","baseRefName":"main","statusCheckRollup":%s,"files":[{"path":"cmd/x.go","additions":10}],"body":%q}`, n, green, body)
 }
 
-// pullMedium is pull with 310 lines of code changed, so the PR is rated
-// medium and goes to a bot.
+// pullMedium is pull with 1,160 lines of code changed, so the PR is rated
+// medium and goes to any bot, cubic too.
 func pullMedium(n int, body string) string {
-	return strings.Replace(pull(n, body), `"additions":10}`, `"additions":310}`, 1)
+	return strings.Replace(pull(n, body), `"additions":10}`, `"additions":1160}`, 1)
 }
 
 // coldReader scripts claude as the cold read's two fresh readers: the first
