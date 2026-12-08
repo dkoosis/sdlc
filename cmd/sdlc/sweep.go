@@ -70,6 +70,7 @@ type Sweep struct {
 	ciLater  bool      // a -t 0 PR pass's first round: a PR whose CI runs is put off, and its CI waited for (sdlc-5rqp)
 	waited   bool      // a -t 0 sweep's wait for this PR's CI is over: one whose CI still runs is skipped
 	noFix    bool      // a timed sweep's last pass over PRs it did not ship: one that needs a fix gets no builder
+	final    bool      // a timed sweep's time's-up pass: no later pass sees to a PR it does not read
 	ciEnd    time.Time // when a -t 0 sweep's one wait for its PRs' CI ends; zero, not yet begun
 	vault    string    // where the project's terms are read (--vault)
 	end      time.Time // when it stops starting beads
@@ -195,11 +196,12 @@ func holdSweep(ctx context.Context) (*os.File, error) {
 // A list of the open PRs GitHub does not give in three tries costs this
 // pass, not the sweep, as a PR not read costs only its own step: three
 // GitHub failures in two minutes ended a sweep with green PRs open
-// (sdlc-j0bc).
+// (sdlc-j0bc). A pass no later pass follows, a sweep of -t 0's or the
+// time's-up pass, fails on it, as its PRs are left open.
 func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, rounds map[int]int) error {
 	nums, err := sweepable(withGHRetries(ctx, 2))
 	if err != nil {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || s.T == 0 || s.final {
 			return err
 		}
 		return write(out, "open PRs not read: "+err.Error()+"; this pass is skipped\n")
@@ -494,7 +496,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	// and beads it read were left.
 	timesUp := func(why string) error {
 		sw := s
-		sw.ciEnd = time.Now().Add(s.Replay)
+		sw.ciEnd, sw.final = time.Now().Add(s.Replay), true
 		fixable, rest := map[int]bool{}, map[int]bool{}
 		for n := range shipped {
 			if rounds[n] < fixRounds {

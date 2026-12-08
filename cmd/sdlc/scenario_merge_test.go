@@ -68,22 +68,24 @@ func TestScenarioMergeAsksAgain(t *testing.T) {
 // GitHub fails the sweep's list of open PRs: it is asked again, twice, and a
 // list still not given costs that pass, not the sweep, which builds nothing
 // for it and lands the PRs in a later pass that reads the list. A list its
-// time's-up pass cannot read leaves it to those it shipped, as before
-// (sdlc-j0bc).
+// time's-up pass cannot read leaves it to those it shipped, as before; a
+// sweep of -t 0, which has no later pass, fails on it, as before (sdlc-j0bc).
 func TestScenarioSweepListsOpenPRsAgain(t *testing.T) {
 	for name, tt := range map[string]struct {
 		fails    int
 		args     []string
 		want     []string
 		unmerged bool
+		exits1   bool
 	}{
-		"it fails twice": {2, []string{"sweep", "-t", "0"}, []string{"#7 feat: x: merged\n"}, false},
+		"it fails twice":                 {2, []string{"sweep", "-t", "0"}, []string{"#7 feat: x: merged\n"}, false, false},
+		"a sweep of -t 0 never reads it": {3, []string{"sweep", "-t", "0"}, []string{"sdlc: gh pr list --state open --limit 1000 --json number,isDraft: exit status 1: HTTP 502: Bad Gateway"}, true, true},
 		"it fails each try of the opening pass": {3, []string{"sweep", "-t", "1s"}, []string{
 			"open PRs not read: gh pr list --state open --limit 1000 --json number,isDraft: exit status 1: HTTP 502: Bad Gateway; this pass is skipped\n",
-			"#7 feat: x: merged\ntime's up"}, false},
+			"#7 feat: x: merged\ntime's up"}, false, false},
 		"it fails in the time's-up pass too": {6, []string{"sweep", "-t", "1s"}, []string{
 			"; this pass is skipped\n",
-			"open PRs not read: gh pr list --state open --limit 1000 --json number,isDraft: exit status 1: HTTP 502: Bad Gateway; only those it shipped are seen to\ntime's up"}, true},
+			"open PRs not read: gh pr list --state open --limit 1000 --json number,isDraft: exit status 1: HTTP 502: Bad Gateway; only those it shipped are seen to\ntime's up"}, true, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -97,8 +99,8 @@ func TestScenarioSweepListsOpenPRsAgain(t *testing.T) {
 fi
 `+fakes["gh"])
 			got, err := w.sdlc("", tt.args...)
-			if err != nil {
-				t.Errorf("the sweep exited %v\n%s", err, got)
+			if (err != nil) != tt.exits1 {
+				t.Errorf("the sweep exited %v, want an error: %v\n%s", err, tt.exits1, got)
 			}
 			for _, want := range tt.want {
 				if !strings.Contains(got+"\n", want) {
