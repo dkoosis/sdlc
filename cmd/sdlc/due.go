@@ -37,29 +37,9 @@ type owed struct {
 // oldest first, then each repo not read; with count, only the number past
 // due. It reads bd's fields, never a bead's words (R24), and changes nothing.
 func dueStatus(ctx context.Context, out io.Writer, count bool) error {
-	repos, _ := Health{Root: filepath.Join(os.Getenv("HOME"), "Projects")}.repos()
-	repos = slices.DeleteFunc(repos, func(dir string) bool {
-		fi, err := os.Stat(filepath.Join(dir, ".beads"))
-		return err != nil || !fi.IsDir()
-	})
-	found, notes := make([][]owed, len(repos)), make([]string, len(repos))
-	now := time.Now()
-	var wg sync.WaitGroup
-	for i, dir := range repos {
-		wg.Go(func() { found[i], notes[i] = owedIn(ctx, dir, now) })
-	}
-	wg.Wait()
-	all := slices.Concat(found...)
-	slices.SortStableFunc(all, func(a, b owed) int { return a.at.Compare(b.at) })
-	notes = slices.DeleteFunc(notes, func(s string) bool { return s == "" })
+	all, notes := dueIn(ctx, filepath.Join(os.Getenv("HOME"), "Projects"), time.Now())
 	if count {
-		n := 0
-		for _, o := range all {
-			if o.past {
-				n++
-			}
-		}
-		err := write(out, strconv.Itoa(n)+"\n")
+		err := write(out, strconv.Itoa(pastDue(all))+"\n")
 		// a repo not read is said on stderr, so the number is not taken for whole
 		for _, n := range notes {
 			fmt.Fprintln(os.Stderr, n)
@@ -75,6 +55,36 @@ func dueStatus(ctx context.Context, out io.Writer, count bool) error {
 		lines = []string{"Nothing is due."}
 	}
 	return write(out, strings.Join(lines, "\n")+"\n")
+}
+
+// dueIn is what open work is owed in every repo under root/*/* that has
+// beads, oldest first, and a line for each repo not read.
+func dueIn(ctx context.Context, root string, now time.Time) ([]owed, []string) {
+	repos, _ := Health{Root: root}.repos()
+	repos = slices.DeleteFunc(repos, func(dir string) bool {
+		fi, err := os.Stat(filepath.Join(dir, ".beads"))
+		return err != nil || !fi.IsDir()
+	})
+	found, notes := make([][]owed, len(repos)), make([]string, len(repos))
+	var wg sync.WaitGroup
+	for i, dir := range repos {
+		wg.Go(func() { found[i], notes[i] = owedIn(ctx, dir, now) })
+	}
+	wg.Wait()
+	all := slices.Concat(found...)
+	slices.SortStableFunc(all, func(a, b owed) int { return a.at.Compare(b.at) })
+	return all, slices.DeleteFunc(notes, func(s string) bool { return s == "" })
+}
+
+// pastDue is how many of all are past due.
+func pastDue(all []owed) int {
+	n := 0
+	for _, o := range all {
+		if o.past {
+			n++
+		}
+	}
+	return n
 }
 
 // owedIn is the bets due and the stalled beads of the repo at dir, or a
