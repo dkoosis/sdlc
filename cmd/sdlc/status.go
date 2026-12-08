@@ -20,7 +20,7 @@ import (
 // With no id it says where the repo stands (repoStatus). It reads open PRs
 // itself, not with openPRs, whose rating posts a status.
 type Status struct {
-	ID      string `arg:"" optional:"" help:"The epic's id; with none, the repo: the running sweep's bead and step, the beads still to build and the open PRs."`
+	ID      string `arg:"" optional:"" help:"The epic's id; with none, the repo: the running sweep's bead and step, its pid and output file, the beads still to build and the open PRs."`
 	Verbose bool   `short:"v" help:"With no id, the last health run's every line, with its ids and measure names, after the plain health note."`
 	Sweep   bool   `help:"Only the repo's running sweep, from its status file: a header, then what is held or failed, what is building and for how long, what waits and the last three done; sweep: none running when none runs."`
 }
@@ -294,7 +294,7 @@ func sweepRunning(common string) (progress, bool) {
 }
 
 // sweepLine is the repo's sweep in one line: what it is on and for how
-// long, else that none is running.
+// long, its pid and output file, else that none is running.
 func sweepLine(ctx context.Context) string {
 	common, err := commonDir(ctx)
 	p, running := sweepRunning(common)
@@ -315,10 +315,11 @@ func sweepLine(ctx context.Context) string {
 		}
 		steps = append(steps, step)
 	}
+	where := " (" + sweepProcess(ctx, p.PID) + ")"
 	if len(steps) == 0 {
-		return "sweep: running, between beads"
+		return "sweep: running, between beads" + where
 	}
-	return "sweep: " + strings.Join(steps, "; ")
+	return "sweep: " + strings.Join(steps, "; ") + where
 }
 
 // boardDone is how many done items the board shows.
@@ -383,15 +384,35 @@ func lastOutput(ctx context.Context, pid int, status string) time.Time {
 	if fi, err := os.Stat(status); err == nil {
 		last = fi.ModTime()
 	}
-	out, _ := command(ctx, "lsof", "-p", strconv.Itoa(pid), "-a", "-d", "1", "-Fn")
-	for l := range strings.Lines(out) {
-		if path, ok := strings.CutPrefix(strings.TrimSpace(l), "n"); ok {
-			if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() && fi.ModTime().After(last) {
-				last = fi.ModTime()
-			}
+	if path := stdoutFile(ctx, pid); path != "" {
+		if fi, err := os.Stat(path); err == nil && fi.ModTime().After(last) {
+			last = fi.ModTime()
 		}
 	}
 	return last
+}
+
+// stdoutFile is the file process pid writes its output to, as lsof finds
+// it; "" when its stdout is a pipe or terminal, or lsof cannot say.
+func stdoutFile(ctx context.Context, pid int) string {
+	out, _ := command(ctx, "lsof", "-p", strconv.Itoa(pid), "-a", "-d", "1", "-Fn")
+	for l := range strings.Lines(out) {
+		if path, ok := strings.CutPrefix(strings.TrimSpace(l), "n"); ok {
+			if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() {
+				return path
+			}
+		}
+	}
+	return ""
+}
+
+// sweepProcess is where a session re-attaches to the sweep process pid:
+// its pid and the file it writes to (sdlc-wqjq).
+func sweepProcess(ctx context.Context, pid int) string {
+	if path := stdoutFile(ctx, pid); path != "" {
+		return fmt.Sprintf("pid %d, output %s", pid, path)
+	}
+	return fmt.Sprintf("pid %d, output to a pipe or terminal", pid)
 }
 
 // boardRows is a line for each item of p, most urgent first: each held
@@ -545,7 +566,7 @@ func proposals(ctx context.Context, all []bead) []string {
 }
 
 // sdlc status is one of the commands; its place orders --help.
-var _ = addCommand(70, "status", "Say where an epic stands, changing nothing: each bead's state and why, its work not on GitHub, and what its runs cost. With no id, where the repo stands: the running sweep's bead and step, the beads still to build and the open PRs.", func() cmd { return &Status{} })
+var _ = addCommand(70, "status", "Say where an epic stands, changing nothing: each bead's state and why, its work not on GitHub, and what its runs cost. With no id, where the repo stands: the running sweep's bead and step, its pid and output file, the beads still to build and the open PRs.", func() cmd { return &Status{} })
 
 func (s Status) do(ctx context.Context, e env) int {
 	return fail(e, s.run(ctx, e.out))

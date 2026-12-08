@@ -2,10 +2,13 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -139,9 +142,30 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	common, err := exec.Command("git", "-C", w.work, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
 	must(t, err)
 	since := time.Now().Add(-12*time.Minute - 30*time.Second).Format(time.RFC3339)
-	w.write("state/sdlc/sweep/"+strings.ReplaceAll(strings.TrimSpace(string(common)), "/", "%")+".json",
-		fmt.Sprintf(`{"pid":%d,"builders":[{"kind":"bead","id":"ex-e.3","title":"note title is trimmed","since":%q}],"done":[]}`, os.Getpid(), since))
-	if got, err := w.sdlc("", "status"); err != nil || !strings.HasPrefix(got, "sweep: building ex-e.3 note title is trimmed, 12 min so far\nto build: ") {
-		t.Errorf("sdlc status with a sweep running: %v\n%s", err, got)
+	// the sweep is a live process writing to a file, so a session can
+	// re-attach to it by its pid and that file (sdlc-wqjq)
+	logPath := filepath.Join(t.TempDir(), "sweep.log")
+	logFile, err := os.Create(logPath)
+	must(t, err)
+	sweep := exec.Command("sleep", "60")
+	sweep.Stdout = logFile
+	must(t, sweep.Start())
+	t.Cleanup(func() { _ = sweep.Process.Kill(); _ = sweep.Wait(); _ = logFile.Close() })
+	logPath, err = filepath.EvalSymlinks(logPath)
+	must(t, err)
+	statusFile := "state/sdlc/sweep/" + strings.ReplaceAll(strings.TrimSpace(string(common)), "/", "%") + ".json"
+	w.write(statusFile, fmt.Sprintf(`{"pid":%d,"builders":[{"kind":"bead","id":"ex-e.3","title":"note title is trimmed","since":%q}],"done":[]}`, sweep.Process.Pid, since))
+	wantLine := fmt.Sprintf("sweep: building ex-e.3 note title is trimmed, 12 min so far (pid %d, output %s)\nto build: ", sweep.Process.Pid, logPath)
+	if got, err := w.sdlc("", "status"); err != nil || !strings.HasPrefix(got, wantLine) {
+		t.Errorf("sdlc status with a sweep running: %v\n%s\nwant prefix %s", err, got, wantLine)
+	}
+	// a second sweep, refused while the first holds the lock, names the
+	// holder's pid and where it writes too
+	lock, err := os.OpenFile(w.dir+"/"+statusFile+".lock", os.O_CREATE|os.O_RDWR, 0o644)
+	must(t, err)
+	defer func() { _ = lock.Close() }()
+	must(t, syscall.FcntlFlock(lock.Fd(), syscall.F_SETLK, &syscall.Flock_t{Type: syscall.F_WRLCK, Whence: io.SeekStart}))
+	if got, err := w.sdlc("", "sweep", "-t", "0"); err == nil || !strings.Contains(got, fmt.Sprintf("sweep %d is already running in ", os.Getpid())) || !strings.Contains(got, fmt.Sprintf("(pid %d, output ", os.Getpid())) {
+		t.Errorf("sdlc sweep with one running: %v\n%s", err, got)
 	}
 }
