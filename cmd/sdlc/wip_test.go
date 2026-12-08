@@ -242,23 +242,27 @@ func chmodAll(t *testing.T, dir string, mode os.FileMode) {
 
 func TestWipHookInstalled(t *testing.T) {
 	t.Parallel()
+	type command struct {
+		Command string `json:"command"`
+		Timeout int    `json:"timeout"`
+	}
 	var h struct {
 		Hooks map[string][]struct {
-			Hooks []struct {
-				Command string `json:"command"`
-				Timeout int    `json:"timeout"`
-			} `json:"hooks"`
+			Hooks []command `json:"hooks"`
 		} `json:"hooks"`
 	}
 	must(t, json.Unmarshal([]byte(readRepoFile(t, "hooks/hooks.json")), &h))
-	for _, e := range h.Hooks["Stop"] {
-		for _, c := range e.Hooks {
-			if strings.HasSuffix(c.Command, "--hook wip") && c.Timeout == 5 {
-				return
-			}
+	for event, hook := range map[string]string{"Stop": "wip", "PreToolUse": "lease"} {
+		found := false
+		for _, e := range h.Hooks[event] {
+			found = found || slices.ContainsFunc(e.Hooks, func(c command) bool {
+				return strings.HasSuffix(c.Command, "--hook "+hook) && c.Timeout == 5
+			})
+		}
+		if !found {
+			t.Errorf("hooks/hooks.json runs no sdlc --hook %s on %s with a 5-second timeout", hook, event)
 		}
 	}
-	t.Fatal("hooks/hooks.json runs no sdlc --hook wip on Stop with a 5-second timeout")
 }
 
 // An sdlc update while a session is open leaves the session's Stop hook

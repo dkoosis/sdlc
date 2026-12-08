@@ -161,6 +161,26 @@ func TestScenarioSweepStatusBuilders(t *testing.T) {
 	}
 }
 
+// A builder's bead keeps a live lease while it builds: the sweep, which
+// claimed it, heartbeats it until the builder ends, so no peer reads a long
+// build as abandoned (sdlc-dlq6). The builder reads the lease as it starts
+// and again 2.5s on, after five of the sweep's half-second heartbeats.
+func TestScenarioSweepKeepsLeaseLive(t *testing.T) {
+	w := newWorld(t)
+	id := w.epics([]string{"Slow"}, 1)[0]
+	w.script("claude", noPlugins+`cat > /dev/null
+bd show `+id+` --json | jq -r '.[0].lease_expires_at' > "$WORLD/lease-start"
+sleep 2.5
+bd show `+id+` --json | jq -r '.[0].lease_expires_at' > "$WORLD/lease-later"
+`)
+	got, _ := w.sdlc("", "sweep", "--heartbeat", "500ms")
+	read := func(name string) string { b, _ := os.ReadFile(w.dir + "/" + name); return strings.TrimSpace(string(b)) }
+	start, later := read("lease-start"), read("lease-later")
+	if start == "" || start == "null" || later <= start {
+		t.Errorf("the lease went from %q to %q while the builder ran, want it moved on:\n%s", start, later, got)
+	}
+}
+
 // A builder that leaves changes stops new starts; the sweep waits for the
 // one still running and then stops, naming it. The bead whose builder ended
 // clean with no PR is given back, open and unassigned, so bd lets another

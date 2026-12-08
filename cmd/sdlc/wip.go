@@ -28,6 +28,16 @@ const wipWait = 4 * time.Second
 // run saves the worktree the Stop hook's cwd names, if it is one to save.
 // Every error is dropped: a turn end is never blocked or reported on.
 func (Wip) run(ctx context.Context, in io.Reader) {
+	// no git status first: it would take the worktree's index.lock, which a
+	// killed status leaves behind; a clean worktree's tree matches HEAD, and
+	// saveWIP writes nothing for it
+	inHookWorktree(ctx, in, func(ctx context.Context, wt, branch string) { _ = saveWIP(ctx, wt, branch) })
+}
+
+// inHookWorktree runs fn, within wipWait, on the sdlc worktree and branch
+// that the cwd of the hook input on in names; for bad input or any other
+// dir it runs nothing.
+func inHookWorktree(ctx context.Context, in io.Reader, fn func(ctx context.Context, wt, branch string)) {
 	var hook struct {
 		Cwd string `json:"cwd"`
 	}
@@ -36,14 +46,9 @@ func (Wip) run(ctx context.Context, in io.Reader) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, wipWait)
 	defer cancel()
-	wt, branch, ok := sdlcWorktree(ctx, hook.Cwd)
-	if !ok {
-		return
+	if wt, branch, ok := sdlcWorktree(ctx, hook.Cwd); ok {
+		fn(ctx, wt, branch)
 	}
-	// no git status first: it would take the worktree's index.lock, which a
-	// killed status leaves behind; a clean worktree's tree matches HEAD, and
-	// saveWIP writes nothing for it
-	_ = saveWIP(ctx, wt, branch)
 }
 
 // sdlcWorktree is the top of the linked worktree dir is in and its branch,
