@@ -236,11 +236,12 @@ cat "$WORLD/answer"`)
 		w.git("reset", "-q", "--hard", "HEAD~1")
 		w.fixed("cmd/y.go")
 		readAnswers(w, 0.12, `{"findings":0}`)
+		must(t, os.Remove(w.dir+"/prompt")) // so the first read's prompt cannot pass for the second's
 		if err := ship(); err == nil {
 			t.Error("a rebase that rates low, so Gemini does not read, let Gemini's open P2 through")
 		}
-		if p := prompt(); strings.Contains(p, "This is a later read") {
-			t.Errorf("a read after a rebase was told it is a later one:\n%s", p)
+		if p := prompt(); p == "" || strings.Contains(p, "This is a later read") {
+			t.Fatalf("after a rebase, no read ran or it was told it is a later one:\n%s", p)
 		}
 		must(t, os.Remove(w.dir+"/prompt"))
 		if err := ship(); err != nil || prompt() != "" { // a rebase does not reset the count
