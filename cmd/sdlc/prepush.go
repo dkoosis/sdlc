@@ -17,7 +17,8 @@ import (
 // by a --despite naming one of its titles, or one of clauses is judged not
 // met, or not judged, and not declined by a --despite naming it word for
 // word (R26). The section lists each clause's verdict. What it prints ends in the
-// review's closing line, which carries its cost for the sweep. A review that
+// review's closing line, which carries its cost for the sweep; a refused push
+// first prints the other findings, P3s and declined ones too. A review that
 // cannot run refuses nothing; the section says why. Each read's cost, and
 // each P1 and P2 found (seen), are kept by branch: one an earlier read found
 // that this read does not was fixed. On a medium or high diff the read runs in a
@@ -219,6 +220,9 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		_ = os.WriteFile(answered, j, 0o600) // unwritten, they go uncounted
 	}
 	said = found.String() + rd.String() + "\n"
+	if refused || unmet != "" { // a refused push prints every finding its closing line counts, so none is hunted for in the logs (sdlc-2bnv)
+		said = found.String() + listed.String() + rd.String() + "\n"
+	}
 	return section, said, refused || unmet != ""
 }
 
