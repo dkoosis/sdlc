@@ -65,6 +65,59 @@ func TestScenarioMergeAsksAgain(t *testing.T) {
 	}
 }
 
+// GitHub fails the sweep's list of open PRs: it is asked again, twice, and a
+// list still not given costs that pass, not the sweep, which builds nothing
+// for it and lands the PRs in a later pass that reads the list. A list its
+// time's-up pass cannot read leaves it to those it shipped, as before
+// (sdlc-j0bc).
+func TestScenarioSweepListsOpenPRsAgain(t *testing.T) {
+	for name, tt := range map[string]struct {
+		fails    int
+		args     []string
+		want     []string
+		unmerged bool
+	}{
+		"it fails twice": {2, []string{"sweep", "-t", "0"}, []string{"#7 feat: x: merged\n"}, false},
+		"it fails each try of the opening pass": {3, []string{"sweep", "-t", "1s"}, []string{
+			"open PRs not read: gh pr list --state open --limit 1000 --json number,isDraft: exit status 1: HTTP 502: Bad Gateway; this pass is skipped\n",
+			"#7 feat: x: merged\ntime's up"}, false},
+		"it fails in the time's-up pass too": {6, []string{"sweep", "-t", "1s"}, []string{
+			"; this pass is skipped\n",
+			"open PRs not read: gh pr list --state open --limit 1000 --json number,isDraft: exit status 1: HTTP 502: Bad Gateway; only those it shipped are seen to\ntime's up"}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.branch()
+			w.write("gh/pr-view-7", pull(7, ""))
+			w.write("gh/pr-list-open", `[{"number":7,"isDraft":false}]`)
+			w.write("gh/list-502", strings.Repeat("x\n", tt.fails))
+			w.script("claude", noPlugins+`touch "$WORLD/built"`)
+			w.script("gh", `if [ "$*" = "pr list --state open --limit 1000 --json number,isDraft" ] && [ -s "$WORLD/gh/list-502" ]; then
+  echo "$*" >> "$WORLD/gh.log"; sed -i.bak 1d "$WORLD/gh/list-502"; echo 'HTTP 502: Bad Gateway' >&2; exit 1
+fi
+`+fakes["gh"])
+			got, err := w.sdlc("", tt.args...)
+			if err != nil {
+				t.Errorf("the sweep exited %v\n%s", err, got)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(got+"\n", want) {
+					t.Errorf("want %q in\n%s", want, got)
+				}
+			}
+			if merged := strings.Contains(w.calls(), "pr merge 7"); merged == tt.unmerged {
+				t.Errorf("#7 merged: %v, want %v\n%s", merged, !tt.unmerged, got)
+			}
+			if tt.fails == 2 && strings.Contains(got, "not read") {
+				t.Errorf("a list given on its third try was reported not read:\n%s", got)
+			}
+			if exists(w.dir + "/built") {
+				t.Errorf("a builder started for a list not read:\n%s", got)
+			}
+		})
+	}
+}
+
 // The bead is claimed by a sweep, not this session: bd refuses a plain close
 // of a bead another actor holds, and a merged PR is the fact (sdlc-4ojl).
 func TestScenarioMerge(t *testing.T) {

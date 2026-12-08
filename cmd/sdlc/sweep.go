@@ -192,10 +192,17 @@ func holdSweep(ctx context.Context) (*os.File, error) {
 // it before the next PR (handOn). A sweep of -t 0 waits, up to --replay in
 // all, for the CI of each PR whose CI runs once every other PR has had its
 // step, and gives it its step; one whose CI still runs it says it skipped.
+// A list of the open PRs GitHub does not give in three tries costs this
+// pass, not the sweep, as a PR not read costs only its own step: three
+// GitHub failures in two minutes ended a sweep with green PRs open
+// (sdlc-j0bc).
 func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, rounds map[int]int) error {
-	nums, err := sweepable(ctx)
+	nums, err := sweepable(withGHRetries(ctx, 2))
 	if err != nil {
-		return err
+		if ctx.Err() != nil {
+			return err
+		}
+		return write(out, "open PRs not read: "+err.Error()+"; this pass is skipped\n")
 	}
 	slices.Sort(nums)
 	bench := benched(time.Now())
@@ -767,7 +774,7 @@ func (s Sweep) lastPRs(ctx context.Context) ([]int, error) {
 		only, err := s.scopePRs(ctx)
 		return slices.Collect(maps.Keys(only)), err
 	}
-	return sweepable(ctx)
+	return sweepable(withGHRetries(ctx, 2))
 }
 
 // late says a timed sweep's time is up: no later pass will see to a PR. A

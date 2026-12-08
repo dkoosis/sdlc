@@ -123,8 +123,9 @@ func TestSweepPRsListsAll(t *testing.T) {
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_STATE_HOME", dir)
 	fakeBins(t, dir, map[string]string{"gh": `case "$*" in *"--limit 1000"*) echo '[]' ;; *) echo "no limit" >&2; exit 1 ;; esac`})
-	if err := (Sweep{}).sweepPRs(t.Context(), io.Discard, nil, map[int]int{}); err != nil {
-		t.Errorf("sweepPRs = %v; want gh pr list given a limit past gh's 30", err)
+	var said strings.Builder
+	if err := (Sweep{}).sweepPRs(t.Context(), &said, nil, map[int]int{}); err != nil || said.Len() > 0 {
+		t.Errorf("sweepPRs = %v, %q; want gh pr list given a limit past gh's 30", err, said.String())
 	}
 	if _, note := openPRs(t.Context()); note != "" {
 		t.Errorf("openPRs = %q; want gh pr list given a limit past gh's 30", note)
