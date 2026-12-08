@@ -114,8 +114,14 @@ const dueReading = leadPrefix + "bets and stalled beads past due"
 // when a repo's beads could not be read, so the count is not whole. It says
 // nothing: the reading is for the epic's target, read week by week.
 func (h Health) keepDue(ctx context.Context, repos []string, start time.Time) {
-	i := slices.IndexFunc(repos, func(dir string) bool { return filepath.Base(dir) == "sdlc" })
-	if i < 0 {
+	var self string
+	for _, dir := range repos {
+		if filepath.Base(dir) == "sdlc" {
+			self = dir
+			break
+		}
+	}
+	if self == "" {
 		return
 	}
 	all, notes := dueIn(ctx, h.Root, start)
@@ -124,7 +130,7 @@ func (h Health) keepDue(ctx context.Context, repos []string, start time.Time) {
 		value = "not read: " + strings.ReplaceAll(strings.Join(notes, "; "), "\t", " ") // a tab would split the row
 	}
 	day := start.Format(time.DateOnly)
-	_ = appendLedger([][]string{{day, realDir(repos[i]), dueReading, value, dirDown, day, "bd", "sdlc status --due --count", ""}}) // unsaid, as the bead asks: a row not written shows as a week missing
+	_ = appendLedger([][]string{{day, realDir(self), dueReading, value, dirDown, day, "bd", "sdlc status --due --count", ""}}) // unsaid, as the bead asks: a row not written shows as a week missing
 }
 
 // worstReading is a repo's worst measure that moved against its direction:
