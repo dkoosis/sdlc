@@ -82,7 +82,8 @@ func (w *world) most() int {
 
 // A sweep runs up to --builders at once, 3 by default, each on a bead of
 // another epic; one of one id runs one; --total-dollars counts each running
-// builder's --dollars (sdlc-6z12.2).
+// builder's --dollars (sdlc-6z12.2). Its --help says so, not "one at a time"
+// (sdlc-pgcz).
 func TestScenarioSweepBuilders(t *testing.T) {
 	for name, c := range map[string]struct {
 		epics []int
@@ -110,6 +111,18 @@ func TestScenarioSweepBuilders(t *testing.T) {
 			}
 		})
 	}
+	t.Run("--help says how many at once, in what order", func(t *testing.T) {
+		got, err := newWorld(t).sdlc("", "sweep", "--help")
+		help := strings.Join(strings.Fields(got), " ")
+		for _, want := range []string{"up to --builders at once", "each on a bead of another epic", "an epic's beads build one after another"} {
+			if err != nil || !strings.Contains(help, want) {
+				t.Errorf("sweep --help, want %q: %v\n%s", want, err, got)
+			}
+		}
+		if strings.Contains(help, "one at a time") {
+			t.Errorf("sweep --help still says one at a time:\n%s", got)
+		}
+	})
 	t.Run("sdlc sweep <epic> runs one", func(t *testing.T) {
 		w := newWorld(t)
 		e := w.bd("create", "Epic", "-t", "epic", "--silent")

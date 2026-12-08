@@ -2132,7 +2132,9 @@ func sweepable(ctx context.Context) ([]int, error) {
 }
 
 // sdlc sweep is one of the commands; its place orders --help.
-var _ = addCommand(80, "sweep", "Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each.", func() cmd { return &Sweep{} })
+// Its help states the real concurrency: a "one at a time" here had Claude
+// tell dk the wrong order twice (sdlc-pgcz).
+var _ = addCommand(80, "sweep", "Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, its next bead first, up to --builders at once, each on a bead of another epic, so an epic's beads build one after another, and at most "+strconv.Itoa(machineBuilders)+" on the machine; and say what was done, one line each.", func() cmd { return &Sweep{} })
 
 func (s Sweep) do(ctx context.Context, e env) int {
 	s.vault = e.vault
