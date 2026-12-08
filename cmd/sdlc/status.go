@@ -22,6 +22,8 @@ import (
 type Status struct {
 	ID      string `arg:"" optional:"" help:"The epic's id; with none, the repo: the running sweep's bead and step, the beads still to build and the open PRs."`
 	Verbose bool   `short:"v" help:"With no id, the last health run's every line, with its ids and measure names, after the plain health note."`
+	Due     bool   `help:"Only what open work is owed, across every repo under ~/Projects/*/*, oldest first: each bet whose reading is due within 2 days, and each stalled bead."`
+	Count   bool   `help:"With --due, one number: the bets past their date and the stalled beads."`
 	Sweep   bool   `help:"Only the repo's running sweep, from its status file: a header, then what is held or failed, what is building and for how long, what waits and the last three done; sweep: none running when none runs."`
 }
 
@@ -34,6 +36,9 @@ type facts struct {
 }
 
 func (s Status) run(ctx context.Context, out io.Writer) error {
+	if s.Due || s.Count {
+		return dueStatus(ctx, out, s.Count)
+	}
 	if s.Sweep {
 		return write(out, strings.Join(sweepBoard(ctx), "\n")+"\n")
 	}

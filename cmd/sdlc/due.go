@@ -1,0 +1,171 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// dueWait is how long one repo's bd may take before the repo is not read.
+const dueWait = 3 * time.Second
+
+// betSoon is how near a bet's date must be for its reading to be due.
+const betSoon = 48 * time.Hour
+
+// stalledAfter is how long a started bead may go with no commit on its
+// branch, and no PR or live claim, before it is stalled.
+const stalledAfter = 48 * time.Hour
+
+// owed is one line of sdlc status --due: a bet due or a stalled bead, the
+// time it is dated by, and whether it counts as past due.
+type owed struct {
+	at   time.Time
+	line string
+	past bool
+}
+
+// dueStatus prints what open work is owed in every repo health walks,
+// oldest first, then each repo not read; with count, only the number past
+// due. It reads bd's fields, never a bead's words (R24), and changes nothing.
+func dueStatus(ctx context.Context, out io.Writer, count bool) error {
+	repos, _ := Health{Root: filepath.Join(os.Getenv("HOME"), "Projects")}.repos()
+	repos = slices.DeleteFunc(repos, func(dir string) bool {
+		fi, err := os.Stat(filepath.Join(dir, ".beads"))
+		return err != nil || !fi.IsDir()
+	})
+	found, notes := make([][]owed, len(repos)), make([]string, len(repos))
+	now := time.Now()
+	var wg sync.WaitGroup
+	for i, dir := range repos {
+		wg.Go(func() { found[i], notes[i] = owedIn(ctx, dir, now) })
+	}
+	wg.Wait()
+	all := slices.Concat(found...)
+	slices.SortStableFunc(all, func(a, b owed) int { return a.at.Compare(b.at) })
+	if count {
+		n := 0
+		for _, o := range all {
+			if o.past {
+				n++
+			}
+		}
+		return write(out, strconv.Itoa(n)+"\n")
+	}
+	var lines []string
+	for _, o := range all {
+		lines = append(lines, o.line)
+	}
+	lines = append(lines, slices.DeleteFunc(notes, func(s string) bool { return s == "" })...)
+	if len(lines) == 0 {
+		lines = []string{"Nothing is due."}
+	}
+	return write(out, strings.Join(lines, "\n")+"\n")
+}
+
+// owedIn is the bets due and the stalled beads of the repo at dir, or a
+// line saying what of it could not be read.
+func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
+	name := filepath.Base(dir)
+	bdCtx, cancel := context.WithTimeout(ctx, dueWait)
+	bs, err := repoBeads(bdCtx, dir, true)
+	cancel()
+	if err != nil {
+		if errors.Is(bdCtx.Err(), context.DeadlineExceeded) {
+			return nil, fmt.Sprintf("%s · not read: bd did not answer in %d s", name, int(dueWait.Seconds()))
+		}
+		why := err.Error()
+		if _, after, ok := strings.Cut(why, "Error: "); ok {
+			why = after // bd's own words, not the command line
+		}
+		return nil, name + " · not read: bd: " + firstLine(why, 100)
+	}
+	var found, quiet []owed
+	var quietIDs []string
+	tips := branchTips(ctx, dir)
+	for i := range bs {
+		b := &bs[i]
+		if b.Status == statusClosed {
+			continue
+		}
+		if slices.Contains(b.Labels, "bet") {
+			if o, ok := betDue(*b, now); ok {
+				found = append(found, o)
+			}
+			continue
+		}
+		// an epic is started as a whole; its beads, not it, stall
+		if b.Status != statusInProgress || b.Type == typeEpic || b.DeferUntil != "" || b.Assignee != "" && !sweepGone(b.Assignee) {
+			continue
+		}
+		last, _ := time.Parse(time.RFC3339, b.UpdatedAt)
+		where := "no branch"
+		for br, at := range tips {
+			if strings.HasPrefix(br, b.ID+"-") && (where == "no branch" || at.After(last)) {
+				where, last = "branch "+br, at
+			}
+		}
+		if last.IsZero() || now.Sub(last) < stalledAfter {
+			continue
+		}
+		quiet = append(quiet, owed{last, b.ID + " · stalled since " + last.Local().Format("01-02") + " · " + where + ", no PR · " + b.Title, true})
+		quietIDs = append(quietIDs, b.ID)
+	}
+	if len(quiet) == 0 {
+		return found, ""
+	}
+	ghCtx, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	raw, err := commandIn(ghCtx, dir, "gh", "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body")
+	var open []pr
+	if err == nil {
+		err = decode(raw, &open)
+	}
+	if err != nil {
+		return found, name + " · stalled beads not read: GitHub did not answer"
+	}
+	for i, o := range quiet {
+		if prFor(open, quietIDs[i]) == nil {
+			found = append(found, o)
+		}
+	}
+	return found, ""
+}
+
+// betDue is bet bead b's line when its date has passed or comes within
+// betSoon: the command that reads it, its baseline and what is expected.
+func betDue(b bead, now time.Time) (owed, bool) {
+	at, err := time.Parse(time.RFC3339, b.DeferUntil)
+	if err != nil || at.Sub(now) > betSoon {
+		return owed{}, false
+	}
+	line := b.ID + " · bet due " + at.Local().Format("01-02") + " · "
+	replay, _ := b.Metadata["replay"].(string)
+	if replay == "" {
+		line += "bet incomplete: no replay command"
+	} else {
+		line += fmt.Sprintf("run %s · baseline %v, expected %v", replay, b.Metadata["baseline"], b.Metadata["expected"])
+	}
+	return owed{at, line, at.Before(now)}, true
+}
+
+// branchTips is each local branch of the repo at dir and when its last
+// commit was made.
+func branchTips(ctx context.Context, dir string) map[string]time.Time {
+	raw, _ := commandIn(ctx, dir, "git", "for-each-ref", "--format=%(refname:lstrip=2) %(committerdate:unix)", "refs/heads")
+	tips := map[string]time.Time{}
+	for l := range strings.Lines(raw) {
+		br, unix, ok := strings.Cut(strings.TrimSpace(l), " ")
+		if s, err := strconv.ParseInt(unix, 10, 64); ok && err == nil {
+			tips[br] = time.Unix(s, 0)
+		}
+	}
+	return tips
+}

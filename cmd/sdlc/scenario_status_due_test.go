@@ -1,0 +1,89 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// sdlc status --due lists, oldest first and across every repo under
+// ~/Projects/*/*, each bet whose date has passed or comes within 2 days and
+// each stalled bead; a repo whose bd does not answer in 3 s prints as not
+// read and the rest still print. --count prints the past-due bets and
+// stalled beads as one number. It reads bd's fields, never a bead's words
+// (R24, sdlc-jg91.1).
+func TestStatusDue(t *testing.T) {
+	w := newWorld(t)
+	if got, err := w.sdlc("", "status", "--due"); err != nil || got != "Nothing is due." {
+		t.Fatalf("with no repos: %v\n%s", err, got)
+	}
+	app := w.dir + "/Projects/dk/app"
+	w.must(w.dir, "mkdir", "-p", w.dir+"/Projects/dk")
+	w.must(w.dir, "cp", "-R", bdTemplate, app)
+	w.must(app, "git", "commit", "-q", "--allow-empty", "-m", "one")
+	// a repo whose bd hangs: an injected fault, which the real bd cannot raise
+	w.must(w.dir, "mkdir", "-p", w.dir+"/Projects/dk/slow/.git", w.dir+"/Projects/dk/slow/.beads")
+	realBd, err := exec.LookPath("bd")
+	must(t, err)
+	w.script("bd", `case "$*" in *"/slow "*) exec sleep 10;; esac
+exec `+realBd+` "$@"`)
+
+	now := time.Now()
+	day := func(d int) string { return now.AddDate(0, 0, d).Format(time.DateOnly) }
+	md := func(d int) string { return now.AddDate(0, 0, d).Format("01-02") }
+	create := func(title string, args ...string) string {
+		return w.must(app, "bd", append([]string{"create", title, "--silent"}, args...)...)
+	}
+	betDue := create("saves rise with the reminder", "-l", "bet", "--defer", day(-1),
+		"--metadata", `{"replay":"python3 count.py --count","baseline":"1 use a week (12-01)","expected":"more in the reminded arm"}`)
+	create("a bet read in 3 days", "-l", "bet", "--defer", day(3), "--metadata", `{"replay":"echo 1","baseline":"1","expected":"2"}`)
+	betBare := create("a bet with no replay", "-l", "bet", "--defer", day(-2), "--metadata", `{"baseline":"1","expected":"2"}`)
+	started := func(title string, args ...string) string {
+		id := create(title)
+		w.must(app, "bd", append([]string{"update", id, "--status", "in_progress"}, args...)...)
+		return id
+	}
+	// each started bead has a branch whose last commit is as old as ago
+	branch := func(id string, ago time.Duration) string {
+		name := id + "-work"
+		w.must(app, "git", "switch", "-q", "-c", name)
+		env := w.env
+		w.env = append(slices.Clone(env), "GIT_COMMITTER_DATE="+now.Add(-ago).Format(time.RFC3339))
+		w.must(app, "git", "commit", "-q", "--allow-empty", "-m", "work")
+		w.env = env
+		w.must(app, "git", "switch", "-q", "-")
+		return name
+	}
+	stalled := started("note title is trimmed", "--assignee", "sweep-999999") // its sweep has ended
+	stalledBranch := branch(stalled, 4*24*time.Hour)
+	branch(started("a bead worked on 2 hours ago"), 2*time.Hour)
+	branch(started("a deferred bead", "--defer", day(5)), 4*24*time.Hour)
+	epic := create("an epic started as a whole", "-t", "epic")
+	w.must(app, "bd", "update", epic, "--status", "in_progress")
+	branch(epic, 4*24*time.Hour)
+	withPR := started("a bead in review")
+	w.write("gh/pr-list-open", `[{"number":7,"title":"feat: a bead in review","headRefName":"`+branch(withPR, 4*24*time.Hour)+`"}]`)
+
+	got, err := w.sdlc("", "status", "--due")
+	want := strings.Join([]string{
+		stalled + " · stalled since " + md(-4) + " · branch " + stalledBranch + ", no PR · note title is trimmed",
+		betBare + " · bet due " + md(-2) + " · bet incomplete: no replay command",
+		betDue + " · bet due " + md(-1) + " · run python3 count.py --count · baseline 1 use a week (12-01), expected more in the reminded arm",
+		"slow · not read: bd did not answer in 3 s",
+	}, "\n")
+	if err != nil || got != want {
+		t.Errorf("sdlc status --due: %v\ngot\n%s\nwant\n%s", err, got, want)
+	}
+	if got, err := w.sdlc("", "status", "--due", "--count"); err != nil || got != "3" {
+		t.Errorf("sdlc status --due --count: %v\n%s", err, got)
+	}
+	src, err := os.ReadFile("due.go")
+	must(t, err)
+	if m := regexp.MustCompile(`\.Description|\.Acceptance|comments`).Find(src); m != nil {
+		t.Errorf("due.go reads a bead's words: %s", m)
+	}
+}
