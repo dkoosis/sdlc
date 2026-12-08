@@ -29,7 +29,7 @@ session knowing nothing of the trial can settle on the day it is due.
   placeholder, as the Replay: line asks; `baseline`, the value before the
   change and the day it was read, or `not read`; `expected`, the reading
   that holds the bet.
-- A `## Bet` section in the body, after the Givens, with four lines:
+- A `## Bet` section in the body, after the Givens (after the Goal when there are none), with four lines:
 
       ## Bet
 
