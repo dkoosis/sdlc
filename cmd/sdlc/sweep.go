@@ -83,6 +83,9 @@ type Sweep struct {
 	// leftBatch is the batch PR the opening pass left to its CI, nil when
 	// none waits: the build reads its CI while builders run (batchDue)
 	leftBatch *atomic.Pointer[string]
+	// unread says a pass skipped the PRs, as GitHub did not list them: a
+	// sweep that ends before its time's-up pass sees to them first (reread)
+	unread *atomic.Bool
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
@@ -108,7 +111,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	s.status.ledger = s.Spent
 	s.end, s.full = time.Now().Add(s.T), min(s.Minutes, max(s.T, s.Least).Minutes())
 	s.lateWaits, s.shipped, s.fixed = map[string]bool{}, map[int]bool{}, map[int]bool{}
-	s.leftBatch = new(atomic.Pointer[string])
+	s.leftBatch, s.unread = new(atomic.Pointer[string]), new(atomic.Bool)
 	rounds := s.status.Rounds
 	var only map[int]bool // every PR, for a sweep with no id
 	if s.ID != "" {
@@ -196,13 +199,16 @@ func holdSweep(ctx context.Context) (*os.File, error) {
 // A list of the open PRs GitHub does not give in three tries costs this
 // pass, not the sweep, as a PR not read costs only its own step: three
 // GitHub failures in two minutes ended a sweep with green PRs open
-// (sdlc-j0bc). A pass no later pass follows, a sweep of -t 0's or the
-// time's-up pass, fails on it, as its PRs are left open.
+// (sdlc-j0bc). A pass no later pass follows, a sweep of -t 0's or a last
+// pass, fails on it, as its PRs are left open.
 func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, rounds map[int]int) error {
 	nums, err := sweepable(withGHRetries(ctx, 2))
 	if err != nil {
 		if ctx.Err() != nil || s.T == 0 || s.final {
 			return err
+		}
+		if s.unread != nil {
+			s.unread.Store(true)
 		}
 		return write(out, "open PRs not read: "+err.Error()+"; this pass is skipped\n")
 	}
@@ -660,6 +666,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			if s.late() { // its time ran out while it read them
 				return timesUp(why)
 			}
+			if err := s.reread(ctx, out, rounds); err != nil {
+				return err
+			}
 			if why != "" {
 				return s.stop(out, "", "no bead left to build: "+why)
 			}
@@ -753,11 +762,18 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		// a PR the opening pass fixed has its CI read before the sweep
 		// stops, as main went red or the cap ran out; not once a builder
 		// left changes, when no builder runs
-		if len(s.fixed) > 0 && !left && !leftEnded.Load() {
-			for n := range s.fixed { // as a fix's own wait, which oneFix skipped
-				s.watchCI(ctx, strconv.Itoa(n))
+		if !left && !leftEnded.Load() {
+			if len(s.fixed) > 0 {
+				for n := range s.fixed { // as a fix's own wait, which oneFix skipped
+					s.watchCI(ctx, strconv.Itoa(n))
+				}
+				sw := s
+				sw.final = true
+				if err := sw.sweepPRs(ctx, out, s.fixed, rounds); err != nil {
+					return err
+				}
 			}
-			if err := s.sweepPRs(ctx, out, s.fixed, rounds); err != nil {
+			if err := s.reread(ctx, out, rounds); err != nil {
 				return err
 			}
 		}
@@ -777,6 +793,24 @@ func (s Sweep) lastPRs(ctx context.Context) ([]int, error) {
 		return slices.Collect(maps.Keys(only)), err
 	}
 	return sweepable(withGHRetries(ctx, 2))
+}
+
+// reread is the last pass of a timed sweep that ends before its time is up
+// when an earlier pass did not read the list of open PRs: no later pass
+// would see to them (sdlc-j0bc). A PR that needs a fix gets no builder.
+func (s Sweep) reread(ctx context.Context, out io.Writer, rounds map[int]int) error {
+	if s.unread == nil || !s.unread.Swap(false) {
+		return nil
+	}
+	var only map[int]bool // every PR, for a sweep with no id
+	if s.ID != "" {
+		var err error
+		if only, err = s.scopePRs(ctx); err != nil {
+			return err
+		}
+	}
+	s.final, s.noFix = true, true
+	return s.sweepPRs(ctx, out, only, rounds)
 }
 
 // late says a timed sweep's time is up: no later pass will see to a PR. A

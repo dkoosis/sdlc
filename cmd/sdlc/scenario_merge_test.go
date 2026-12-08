@@ -67,7 +67,8 @@ func TestScenarioMergeAsksAgain(t *testing.T) {
 
 // GitHub fails the sweep's list of open PRs: it is asked again, twice, and a
 // list still not given costs that pass, not the sweep, which builds nothing
-// for it and lands the PRs in a later pass that reads the list. A list its
+// for it and lands the PRs in a later pass that reads the list, its last
+// pass when it runs out of beads before its time is up. A list its
 // time's-up pass cannot read leaves it to those it shipped, as before; a
 // sweep of -t 0, which has no later pass, fails on it, as before (sdlc-j0bc).
 func TestScenarioSweepListsOpenPRsAgain(t *testing.T) {
@@ -80,8 +81,11 @@ func TestScenarioSweepListsOpenPRsAgain(t *testing.T) {
 	}{
 		"it fails twice":                 {2, []string{"sweep", "-t", "0"}, []string{"#7 feat: x: merged\n"}, false, false},
 		"a sweep of -t 0 never reads it": {3, []string{"sweep", "-t", "0"}, []string{"sdlc: gh pr list --state open --limit 1000 --json number,isDraft: exit status 1: HTTP 502: Bad Gateway"}, true, true},
-		"it fails each try of the opening pass": {3, []string{"sweep", "-t", "1s"}, []string{
+		"it fails each try of the opening pass": {3, []string{"sweep", "-t", "1m"}, []string{
 			"open PRs not read: gh pr list --state open --limit 1000 --json number,isDraft: exit status 1: HTTP 502: Bad Gateway; this pass is skipped\n",
+			"#7 feat: x: merged\nno bead left to build"}, false, false},
+		"it fails each try of the opening pass as time runs out": {3, []string{"sweep", "-t", "1s"}, []string{
+			"; this pass is skipped\n",
 			"#7 feat: x: merged\ntime's up"}, false, false},
 		"it fails in the time's-up pass too": {6, []string{"sweep", "-t", "1s"}, []string{
 			"; this pass is skipped\n",
