@@ -276,6 +276,9 @@ func (s Sweep) headlessRun(ctx context.Context, out io.Writer, dir, name, prompt
 	case err != nil:
 		r.Outcome, fail = "failed", "the builder failed ("+err.Error()+"), see "+log+took
 	}
+	if fail != "" {
+		fail += lastWords(log)
+	}
 	return fail, took, r
 }
 

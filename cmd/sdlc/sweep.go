@@ -1305,9 +1305,19 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 		unreads = append(unreads, err.Error())
 	}
 	if len(unreads) > 0 {
-		return "not known if a PR opened: " + strings.Join(unreads, "; ") + "; see " + sweepLog(b.ID) + took, 0, false
+		return "not known if a PR opened: " + strings.Join(unreads, "; ") + "; see " + sweepLog(b.ID) + lastWords(sweepLog(b.ID)) + took, 0, false
 	}
-	return "no PR opened, see " + sweepLog(b.ID) + took, 0, false
+	return "no PR opened, see " + sweepLog(b.ID) + lastWords(sweepLog(b.ID)) + took, 0, false
+}
+
+// lastWords is what the builder logged to log last said, for a line that
+// says it stopped or opened no PR, so no one reads its raw log to learn
+// why (sdlc-mr9u); empty when it said nothing.
+func lastWords(log string) string {
+	if said := lastSaid(log); said != "" {
+		return "; it last said: " + said
+	}
+	return ""
 }
 
 // checked runs a checker on epic e in dir and says what it decided, read back
