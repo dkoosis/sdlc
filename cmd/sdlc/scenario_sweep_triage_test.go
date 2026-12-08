@@ -354,7 +354,7 @@ case "$p" in "Check epic"*) echo check >> "$WORLD/built"
 			w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
 			w.write("gh/rating", "medium: it changes 10 lines of code\n")
 			mk := pull
-			if tc.bot { // cubic reviews only a PR over 1,150 lines of code
+			if tc.bot { // cubic reviews only a PR over 1,147 lines of code
 				mk = pullMedium
 			}
 			view := strings.Replace(mk(5, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n\nCloses: "+sib+"\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1)

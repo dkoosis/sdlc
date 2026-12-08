@@ -25,7 +25,7 @@ So that: "cost": no ask goes to a benched bot.
 
 - none: no one; green CI is enough.
 - low: the pre-push review.
-- medium: a bot not benched, else the pre-push review; cubic only above 300 lines of code, since its quota of reviewed lines runs out early on every medium PR and the PRs over 300 lines are where rework is.
+- medium: a bot not benched, else the pre-push review; cubic only above 1,147 lines of code, the lowest cut-off at which its quota of reviewed lines lasts the month with a fifth to spare, by the last 60 days of its reviews (REVIEWERS.md).
 
 Any review MAY leave a PR for dk with one finding of severity `dk` whose title names the reason a reader can check: it makes a decision dk has not made and the North Star cannot settle, reverses one he recorded, changes what he pays or a security posture, or cannot be undone. No path or file list leaves a PR for dk; a PR that touches the Makefile, CI or lint config is reviewed and merged like any other. The finding is not a defect and stops no push; the sweep leaves the PR and moves on, and the banner's step is to brief dk.
 

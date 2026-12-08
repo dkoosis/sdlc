@@ -19,7 +19,7 @@ const (
 	large = 100
 	// cubicOver is the lines of code a PR must change over for cubic to be
 	// asked: its quota goes to the largest PRs and lasts the month.
-	cubicOver = 1150
+	cubicOver = 1147
 )
 
 // linesIn is the lines p adds and removes in files keep accepts (code, test).

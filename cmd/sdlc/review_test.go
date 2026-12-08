@@ -77,10 +77,10 @@ func TestReviewer(t *testing.T) {
 		{"small, deletes test lines, medium: the PR's turn", pr{Number: 2, Files: append(code(24), cuts...)}, nil, "copilot"},
 		{"low and small: no one", pr{Files: code(24)}, nil, ""},
 		{"low: claude, not a bot", pr{Number: 4, Files: code(25)}, nil, "claude"},
-		{"medium: the PR's turn", pr{Number: 4, Files: code(1151)}, nil, "cubic"},
-		{"medium, 1,150 lines or fewer: copilot, never cubic", pr{Number: 4, Files: code(1150)}, nil, "copilot"},
-		{"medium, 1,150 lines or fewer, copilot benched: claude, not cubic", pr{Number: 4, Files: code(1150)}, map[string]bool{"copilot": true}, "claude"},
-		{"medium, over 1,150 lines, copilot benched: cubic", pr{Number: 4, Files: code(1151)}, map[string]bool{"copilot": true}, "cubic"},
+		{"medium: the PR's turn", pr{Number: 4, Files: code(1148)}, nil, "cubic"},
+		{"medium, 1,147 lines or fewer: copilot, never cubic", pr{Number: 4, Files: code(1147)}, nil, "copilot"},
+		{"medium, 1,147 lines or fewer, copilot benched: claude, not cubic", pr{Number: 4, Files: code(1147)}, map[string]bool{"copilot": true}, "claude"},
+		{"medium, over 1,147 lines, copilot benched: cubic", pr{Number: 4, Files: code(1148)}, map[string]bool{"copilot": true}, "cubic"},
 		{"medium, every bot benched: claude", pr{Number: 4, Files: code(101)}, all, "claude"},
 		{"medium, every bot benched, pre-push review: no one", pr{Number: 4, Files: code(101), Body: prePushBody}, all, ""},
 		{"medium, cubic benched: copilot", pr{Number: 4, Files: code(101)}, map[string]bool{"cubic": true}, "copilot"},
@@ -91,7 +91,7 @@ func TestReviewer(t *testing.T) {
 		{"a rule, markdown only: no bot", pr{Rules: "R9 in SPEC.md", Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
 		{"SPEC.md with no rule changed: no one", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
 		{"the Makefile, small: no one, as any small change", pr{Number: 7, Files: []file{{Path: "Makefile", Additions: 4}}}, nil, ""},
-		{"no score, with code: medium, the PR's turn", pr{Number: 4, Files: code(1151)}, nil, "cubic"},
+		{"no score, with code: medium, the PR's turn", pr{Number: 4, Files: code(1148)}, nil, "cubic"},
 		{"low, pre-push review: no one", pr{Number: 4, Files: code(25), Body: prePushBody}, nil, ""},
 		{"low, pre-push review capped with a P2 open: claude", pr{Number: 4, Files: code(25), Body: prePushBody + capOpen + "\n- open cmd/x.go:2 P2: a leak\n"}, nil, "claude"},
 		{"medium, pre-push review, a bot free: the PR's turn", pr{Number: 4, Files: code(101), Body: prePushBody}, nil, "copilot"},
@@ -113,7 +113,7 @@ func TestReviewer(t *testing.T) {
 // out-of-budget notice must not pass.
 func TestAwaits(t *testing.T) {
 	rotating(t)
-	high := pr{Rating: medRated, Files: []file{{Path: "cmd/sdlc/next.go", Additions: 1151}}}
+	high := pr{Rating: medRated, Files: []file{{Path: "cmd/sdlc/next.go", Additions: 1148}}}
 	with := func(comments, reviews []say) pr {
 		p := high
 		p.Comments, p.Reviews = comments, reviews
@@ -139,9 +139,9 @@ func TestAwaits(t *testing.T) {
 		wantAsked bool
 	}{
 		{"not asked", high, "cubic", false},
-		{"1,150 lines or fewer, cubic asked: not waited on, copilot's turn", func() pr {
+		{"1,147 lines or fewer, cubic asked: not waited on, copilot's turn", func() pr {
 			p := with([]say{ask}, nil)
-			p.Files = []file{{Path: "cmd/sdlc/next.go", Additions: 1150}}
+			p.Files = []file{{Path: "cmd/sdlc/next.go", Additions: 1147}}
 			return p
 		}(), "copilot", false},
 		{"asked", with([]say{ask}, nil), "cubic", true},
