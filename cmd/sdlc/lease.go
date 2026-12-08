@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -25,18 +24,11 @@ type Lease struct{}
 const leaseEvery = time.Minute
 
 func (Lease) run(ctx context.Context, in io.Reader) {
-	var hook struct {
-		Cwd string `json:"cwd"`
-	}
-	if json.NewDecoder(in).Decode(&hook) != nil || hook.Cwd == "" {
-		return
-	}
-	ctx, cancel := context.WithTimeout(ctx, wipWait)
-	defer cancel()
-	wt, branch, ok := sdlcWorktree(ctx, hook.Cwd)
-	if !ok {
-		return
-	}
+	inHookWorktree(ctx, in, renewLease)
+}
+
+// renewLease renews the lease on the bead branch names, from worktree wt.
+func renewLease(ctx context.Context, wt, branch string) {
 	f := strings.SplitN(branch, "-", 3) // the bead's id is the name's first two words (branchName)
 	if len(f) < 3 {
 		return
