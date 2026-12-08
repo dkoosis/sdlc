@@ -549,7 +549,10 @@ func TestScenarioSweepStartsNoneAfterItsEnd(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
 	w.script("claude", noPlugins+"cat > /dev/null\n")
-	if got, err := w.sdlc("", "sweep", "-t", "1ms", "--least", "0"); err != nil || strings.Contains(got, "building, limit") {
+	// the bead checks' bd ready sleeps past -t, so the loop's first check
+	// passes and only the re-read after the checks can stop the start
+	w.script("bd", `[ "$1" = ready ] && sleep 2; PATH=${PATH#"$WORLD/bin:"} exec bd "$@"`)
+	if got, err := w.sdlc("", "sweep", "-t", "1s", "--least", "0"); err != nil || strings.Contains(got, "building, limit") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 }
