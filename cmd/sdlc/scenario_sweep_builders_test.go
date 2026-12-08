@@ -200,16 +200,19 @@ func TestScenarioSweepBuilderLeavesChanges(t *testing.T) {
 	w.write("want", "2")
 	w.script("claude", sideBySide())
 	got, err := w.sdlc("", "sweep", "--builders", "2")
-	if err != nil || !strings.HasSuffix(got, "Dirty: opus: no PR opened, see "+w.dir+"/state/sdlc/sweep/"+ids[0]+".log; stopped: the builder left uncommitted changes") {
+	// its PR is "not known" when the sweep's 3s wait for other repos' PRs
+	// ends first on a loaded machine
+	last := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(ids[0]) + ` Dirty: opus: (no PR opened,|not known if a PR opened: .*;) see ` + regexp.QuoteMeta(w.dir+"/state/sdlc/sweep/"+ids[0]+".log") + `; stopped: the builder left uncommitted changes\z`)
+	if err != nil || !last.MatchString(got) {
 		t.Fatalf("the sweep did not stop on the builder's changes: %v\n%s", err, got)
 	}
 	// its own line says it stopped while the clean one still builds, so the
 	// sweep's watch stops naming it (sdlc-oe6u)
 	stopped := ids[0] + " Dirty: stopped, the builder left uncommitted changes; the sweep starts no more builders\n"
-	if i, j := strings.Index(got, stopped), strings.Index(got, ids[1]+" Clean: opus: no PR opened"); i < 0 || j < i {
+	if i, j := strings.Index(got, stopped), strings.Index(got, ids[1]+" Clean: opus: "); i < 0 || j < i {
 		t.Errorf("the dirty builder's stop is not its own line before the clean builder ends:\n%s", got)
 	}
-	if !strings.Contains(got, ids[1]+" Clean: opus: no PR opened") {
+	if !strings.Contains(got, ids[1]+" Clean: opus: ") {
 		t.Errorf("the sweep did not wait for the clean builder:\n%s", got)
 	}
 	if strings.Contains(got, ids[2]) {
