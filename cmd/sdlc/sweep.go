@@ -45,8 +45,11 @@ type Sweep struct {
 	// mn-p8za.19 mid review-fix and its bead needed a second sweep
 	// (sdlc-1lc7); of 187 builders' runs to 2026-12-02, nine in ten took 22
 	// minutes or less. -t bounds when beads start, not when they end.
-	Least   time.Duration `default:"30m" hidden:"" help:"The least time limit the sweep's end leaves one builder; only --minutes sets less."`
-	Dollars float64       `default:"5" help:"The most one builder may spend, in dollars."`
+	Least time.Duration `default:"30m" hidden:"" help:"The least time limit the sweep's end leaves one builder; only --minutes sets less."`
+	// Heartbeat is how often the sweep renews a building bead's lease, well
+	// inside bd's five-minute lease; tests alone change it (sdlc-dlq6).
+	Heartbeat time.Duration `default:"1m" hidden:"" help:"How often the sweep renews the lease on a bead its builder works."`
+	Dollars   float64       `default:"5" help:"The most one builder may spend, in dollars."`
 	// Total is how sdlc health keeps the sweep Bruce runs within its own
 	// --dollars: it hands the cap down in the environment (sdlc-6oce.9).
 	Total float64 `name:"total-dollars" env:"SDLC_SWEEP_TOTAL_DOLLARS" help:"The most the whole sweep's builders may spend, in dollars; 0, no cap. It starts no builder once less than --dollars is left under it."`
@@ -183,7 +186,7 @@ func holdSweep(ctx context.Context) (*os.File, error) {
 		if record.Type == syscall.F_UNLCK {
 			continue // the holder exited between the two calls; try taking it
 		}
-		err = fmt.Errorf("sweep %d is already running in %s", record.Pid, filepath.Dir(common))
+		err = fmt.Errorf("sweep %d is already running in %s (%s)", record.Pid, filepath.Dir(common), sweepProcess(ctx, int(record.Pid)))
 		break
 	}
 	_ = f.Close()
@@ -832,6 +835,34 @@ func unclaim(ctx context.Context, b bead) {
 		"--if-assignee", actor(ctx), "--if-status", statusInProgress)
 }
 
+// keepLease renews the lease on b, which the sweep claimed, each
+// s.Heartbeat until the func it returns is called: bd lets a lease lapse
+// after five minutes with no heartbeat, and a builder runs far longer, so a
+// peer read its bead as abandoned (sdlc-dlq6). A refused heartbeat, as once
+// the builder's PR merged and closed b, is left: the next tries again. A
+// heartbeat of 0 or less, as a Sweep a test builds leaves it, renews none.
+func (s Sweep) keepLease(ctx context.Context, b bead) func() {
+	if s.Heartbeat <= 0 {
+		return func() {}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		t := time.NewTicker(s.Heartbeat)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				_, _ = command(ctx, "bd", "heartbeat", b.ID)
+			}
+		}
+	}()
+	return func() { cancel(); <-done }
+}
+
 // cutShort says the sweep's end, not the bead, stopped a builder at its
 // limit: the limit was under nine tenths of s.full, the seconds the checks
 // before a start take aside, and over s.Least. A builder given a typical
@@ -885,7 +916,12 @@ func (s Sweep) runOne(ctx context.Context, out io.Writer, b bead, dir string) bu
 		work = s.checked
 	}
 	r := builderEnd{b: b}
+	stop := func() {}
+	if b.Type != typeEpic { // an epic is checked unclaimed
+		stop = s.keepLease(ctx, b)
+	}
 	r.said, r.n, r.ok = work(ctx, out, dir, b)
+	stop()
 	r.left = leftChanges(ctx, dir)
 	if !r.ok && !r.left && b.Type != typeEpic {
 		// a builder may open its PR and still fail; only GitHub, read in
