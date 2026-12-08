@@ -203,3 +203,26 @@ func ciWaits(w wait) bool { return w == onHung || w == onRunning || w == onUnkno
 // mayUnstick says whether unstick may act on a PR that waits on w: CI that
 // runs, or that fails because a run sdlc cancelled was not rerun.
 func mayUnstick(w wait) bool { return ciWaits(w) || w == onFailing }
+
+// staleAttempt says whether p still lists the old attempt of a run sdlc
+// reran since the reruns record read before (one not in it as now): GitHub
+// shows the cancelled or stalled attempt for a while after gh run rerun, and
+// merge, which reran it, waits on it in place of calling it failing or
+// stalled again (sdlc-53y1).
+func staleAttempt(p pr, before []rerun) bool {
+	rs := slices.DeleteFunc(readReruns(), func(r rerun) bool { return r.cancelled || slices.Contains(before, r) })
+	for _, c := range p.Checks {
+		m := actionsRun.FindStringSubmatch(c.DetailsURL)
+		if m == nil || c.Name != "" && slices.ContainsFunc(p.Checks, func(o check) bool { return o.Name == c.Name && o.StartedAt > c.StartedAt }) {
+			continue
+		}
+		i := slices.IndexFunc(rs, func(r rerun) bool { return r.run == m[1] })
+		if i < 0 {
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339, c.StartedAt); c.Conclusion == "CANCELLED" || err != nil || at.Before(rs[i].at) {
+			return true
+		}
+	}
+	return false
+}

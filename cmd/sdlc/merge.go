@@ -187,6 +187,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 			}
 		}
 	}
+	before := readReruns() // a rerun recorded after this read is this call's (staleAttempt)
 	ciEnd, waited := time.Now().Add(m.Wait), false
 	for updates := 0; ; {
 		p, threads, err := readPR(ctx, n)
@@ -213,7 +214,9 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 		// a run sdlc reran is waited on like any running CI, so one call
 		// sees it through (sdlc-53y1); a run stalled again is reported
 		blocked, reran := false, false
-		if p.State != prMerged && p.State != prClosed && mayUnstick(w) {
+		if p.State != prMerged && p.State != prClosed && mayUnstick(w) && staleAttempt(p, before) {
+			reran = true // GitHub still lists the attempt it reran
+		} else if p.State != prMerged && p.State != prClosed && mayUnstick(w) {
 			said, b, err := unstick(ctx, p)
 			blocked, reran = b, !b && said != ""
 			if err != nil {

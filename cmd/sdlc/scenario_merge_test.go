@@ -370,9 +370,12 @@ func TestScenarioMergeRerunsStalledRun(t *testing.T) {
 		return strings.Replace(pull(7, ""), green, checks, 1)
 	}
 	pending := fmt.Sprintf(`[{"name":"skill-tiers","status":"IN_PROGRESS","startedAt":%q,"detailsUrl":"https://github.com/o/r/actions/runs/55/job/9"}]`, ago(6*time.Hour))
-	// the one call waits for the rerun's CI and merges, so no caller loops on it (sdlc-53y1)
+	// the one call waits for the rerun's CI and merges, so no caller loops on it;
+	// GitHub still lists the cancelled attempt a while after the rerun, which
+	// is waited on, not called failing (sdlc-53y1)
 	w.write("gh/pr-view-7", view(pending))
-	w.write("gh/pr-view-7.next", pull(7, ""))
+	w.write("gh/pr-view-7.next", view(strings.Replace(pending, `"status":"IN_PROGRESS"`, `"status":"COMPLETED","conclusion":"CANCELLED"`, 1)))
+	w.write("gh/pr-view-7.then", pull(7, ""))
 	w.env = append(w.env, "SDLC_CI_POLL=10ms")
 	got, err := w.sdlc("", "merge", "7")
 	if err != nil || !strings.Contains(got, "#7: CI check skill-tiers sat queued or pending for 6h: cancelled run 55 and ran it again\n#7: CI is running: waiting for it") || !strings.Contains(got, "merged #7") {
