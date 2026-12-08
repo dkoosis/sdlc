@@ -551,9 +551,10 @@ func TestScenarioSweepStartsNoneAfterItsEnd(t *testing.T) {
 	w.script("claude", noPlugins+"cat > /dev/null\n")
 	// the bead checks' bd ready sleeps past -t, so the loop's first check
 	// passes and only the re-read after the checks can stop the start
-	w.script("bd", `[ "$1" = ready ] && sleep 2; PATH=${PATH#"$WORLD/bin:"} exec bd "$@"`)
-	if got, err := w.sdlc("", "sweep", "-t", "1s", "--least", "0"); err != nil || strings.Contains(got, "building, limit") {
-		t.Fatalf("got %v\n%s", err, got)
+	w.script("bd", `[ "$1" = ready ] && { sleep 2; touch "$WORLD/checked"; }; PATH=${PATH#"$WORLD/bin:"} exec bd "$@"`)
+	got, err := w.sdlc("", "sweep", "-t", "1s", "--least", "0")
+	if _, checked := os.Stat(filepath.Join(w.dir, "checked")); err != nil || checked != nil || strings.Contains(got, "building, limit") || strings.TrimSpace(got) != "time's up" {
+		t.Fatalf("got %v, bd ready ran: %v\n%s", err, checked == nil, got)
 	}
 }
 
