@@ -206,24 +206,32 @@ func mayUnstick(w wait) bool { return ciWaits(w) || w == onFailing }
 
 // staleAttempt says whether p still lists the old attempt of a run sdlc
 // reran since the reruns record read before (one not in it as now), one
-// that started before the rerun or has no start: GitHub
+// that started before the rerun, less rerunSkew, or has no start: GitHub
 // shows the cancelled or stalled attempt for a while after gh run rerun, and
 // merge, which reran it, waits on it in place of calling it failing or
-// stalled again (sdlc-53y1).
+// stalled again (sdlc-53y1). A PR whose other checks fail is not waited
+// on: its failure is reported at once.
 func staleAttempt(p pr, before []rerun) bool {
 	rs := slices.DeleteFunc(readReruns(), func(r rerun) bool { return r.cancelled || slices.Contains(before, r) })
-	for _, c := range p.Checks {
+	stale := func(c check) bool {
 		m := actionsRun.FindStringSubmatch(c.DetailsURL)
 		if m == nil || c.Name != "" && slices.ContainsFunc(p.Checks, func(o check) bool { return o.Name == c.Name && o.StartedAt > c.StartedAt }) {
-			continue
+			return false
 		}
 		i := slices.IndexFunc(rs, func(r rerun) bool { return r.run == m[1] })
 		if i < 0 {
-			continue
+			return false
 		}
-		if at, err := time.Parse(time.RFC3339, c.StartedAt); err != nil || at.Before(rs[i].at) {
-			return true
-		}
+		at, err := time.Parse(time.RFC3339, c.StartedAt)
+		return err != nil || at.Before(rs[i].at.Add(-rerunSkew))
 	}
-	return false
+	rest := p
+	rest.Checks = slices.DeleteFunc(slices.Clone(p.Checks), stale)
+	return len(rest.Checks) < len(p.Checks) && rest.ci() != "failing"
 }
+
+// rerunSkew is how far the local clock, which dates a rerun (writeReruns),
+// may run ahead of GitHub's, which dates its new attempt: an attempt that
+// started within it of the rerun is the new one, not the old (staleAttempt).
+// The old attempt of a stalled run sat for hours.
+const rerunSkew = time.Minute
