@@ -1,6 +1,8 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"regexp"
@@ -109,5 +111,62 @@ exec `+realBd+` "$@"`)
 	must(t, err)
 	if m := regexp.MustCompile(`\.Description|\.Acceptance|comments`).Find(src); m != nil {
 		t.Errorf("due.go reads a bead's words: %s", m)
+	}
+}
+
+// TestHealthDueReading: each sdlc health run keeps the count of bets and
+// stalled beads past due in every repo in its readings ledger, as a lead:
+// row under sdlc's own repo; a run where a repo's beads cannot be read
+// keeps the row as not read, with why, and the run carries on (sdlc-jg91.2).
+func TestHealthDueReading(t *testing.T) {
+	w := newWorld(t)
+	releases := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(releases.Close)
+	root := w.dir + "/Projects"
+	app := root + "/dk/sdlc"
+	w.must(w.dir, "mkdir", "-p", root+"/dk")
+	w.must(w.dir, "cp", "-R", bdTemplate, app)
+	w.must(app, "git", "commit", "-q", "--allow-empty", "-m", "start")
+	id := w.must(app, "bd", "create", "a bead left half done", "--silent")
+	w.must(app, "bd", "update", id, "--status", "in_progress")
+	w.must(app, "git", "switch", "-q", "-c", id+"-work")
+	env := w.env
+	w.env = append(slices.Clone(env), "GIT_COMMITTER_DATE="+time.Now().AddDate(0, 0, -4).Format(time.RFC3339))
+	w.must(app, "git", "commit", "-q", "--allow-empty", "-m", "work")
+	w.env = env
+	w.must(app, "git", "switch", "-q", "main")
+	ledger := w.dir + "/state/sdlc/health/readings.tsv"
+	dueRows := func() []string {
+		t.Helper()
+		var rows []string
+		for _, l := range readLines(ledger) {
+			if len(l) == 9 && l[2] == "lead: bets and stalled beads past due" {
+				if !strings.HasSuffix(l[1], "/dk/sdlc") || l[0] != days(0) {
+					t.Errorf("row not under sdlc's repo today: %q", l)
+				}
+				rows = append(rows, l[3])
+			}
+		}
+		return rows
+	}
+	health := func() {
+		t.Helper()
+		if out, err := w.run(w.work, "", sdlcBin, "health", "--root", root, "--go-releases", releases.URL); err != nil {
+			t.Fatalf("sdlc health: %v\n%s", err, out)
+		}
+	}
+	health()
+	if got := dueRows(); !slices.Equal(got, []string{"1"}) {
+		t.Errorf("due rows after one run: %q, want [1]", got)
+	}
+	// a repo whose bd fails: an injected fault, which the real bd cannot raise on cue
+	w.must(w.dir, "mkdir", "-p", root+"/dk/broken/.git", root+"/dk/broken/.beads")
+	realBd, err := exec.LookPath("bd")
+	must(t, err)
+	w.script("bd", `case "$*" in *"/broken "*) echo "Error: database is locked" >&2; exit 1;; esac
+exec `+realBd+` "$@"`)
+	health()
+	if got := dueRows(); len(got) != 2 || got[1] != "not read: broken · not read: bd: database is locked" {
+		t.Errorf("due rows after a run with a broken repo: %q", got)
 	}
 }

@@ -100,6 +100,31 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 			}
 		}
 	}
+	if !nightly && !h.DryRun {
+		h.keepDue(ctx, repos, start)
+	}
+}
+
+// dueReading is the leading reading of the bets and stalled beads past due
+// in every repo (sdlc status --due --count), kept under sdlc's own repo.
+const dueReading = leadPrefix + "bets and stalled beads past due"
+
+// keepDue appends the count of bets and stalled beads past due in every repo
+// to the ledger, under sdlc's own repo among repos, or "not read: <why>"
+// when a repo's beads could not be read, so the count is not whole. It says
+// nothing: the reading is for the epic's target, read week by week.
+func (h Health) keepDue(ctx context.Context, repos []string, start time.Time) {
+	i := slices.IndexFunc(repos, func(dir string) bool { return filepath.Base(dir) == "sdlc" })
+	if i < 0 {
+		return
+	}
+	all, notes := dueIn(ctx, h.Root, start)
+	value := strconv.Itoa(pastDue(all))
+	if len(notes) > 0 {
+		value = "not read: " + strings.Join(notes, "; ")
+	}
+	day := start.Format(time.DateOnly)
+	_ = appendLedger([][]string{{day, realDir(repos[i]), dueReading, value, dirDown, day, "bd", "sdlc status --due --count", ""}}) // a ledger not written is the North Star line's to say
 }
 
 // worstReading is a repo's worst measure that moved against its direction:
