@@ -1400,12 +1400,15 @@ func TestScenarioSweepRerunsStalledRun(t *testing.T) {
 // A PR whose CI finishes after the sweep's time is up merges in that sweep:
 // a timed sweep whose builder ships as time runs out waits for its CI, up to
 // --replay, before it prints time's up, and so does a sweep of -t 0
-// (sdlc-btnl).
+// (sdlc-btnl). So does a PR open before the sweep began, whose CI still ran
+// in its opening pass: time's up leaves no green PR open (sdlc-xckw).
 func TestScenarioSweepMergesAfterTimeIsUp(t *testing.T) {
 	for name, args := range map[string][]string{
 		"time runs out while it builds": {"sweep", "-t", "5s"},
 		"a sweep of -t 0":               {"sweep", "-t", "0"},
 		"its checks not yet posted":     {"sweep", "-t", "5s", "--builders", "1"},
+		"a PR it did not ship":          {"sweep", "-t", "5s"},
+		"a PR it did not ship goes red": {"sweep", "-t", "5s"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -1417,7 +1420,7 @@ func TestScenarioSweepMergesAfterTimeIsUp(t *testing.T) {
 				return green, strings.Replace(green, `{"status":"COMPLETED","conclusion":"SUCCESS"}`, `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, 1)
 			}
 			green, built := running(bead + "-it")
-			if len(args) > 3 { // GitHub shows no check on the head it pushed
+			if name == "its checks not yet posted" { // GitHub shows no check on the head it pushed
 				built = strings.Replace(green, `[{"status":"COMPLETED","conclusion":"SUCCESS"}]`, `[]`, 1)
 			}
 			want := "#8 feat: x: waiting for its CI, limit 1h0m0s\n#8 feat: x: merged\ntime's up"
@@ -1428,20 +1431,38 @@ func TestScenarioSweepMergesAfterTimeIsUp(t *testing.T) {
 				w.write("gh/pr-view-8", built)
 				want = "#8 feat: x: waiting for its CI, limit 1h0m0s\n#8 feat: x: merged\n"
 			}
+			ships := `
+git switch -q -c ` + bead + `-it
+git commit -q --allow-empty -m built
+git push -q -u origin ` + bead + `-it
+cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8
+`
+			if strings.HasPrefix(name, "a PR it did not ship") { // open before the sweep, its CI running; the builder ships nothing
+				w.branch()
+				w.write("gh/pr-list-open", `[{"number":8,"isDraft":false}]`)
+				green, built = running("feat")
+				w.write("gh/pr-view-8", built)
+				ships = "\n"
+			}
+			if name == "a PR it did not ship goes red" { // -t has passed: no builder fixes it
+				green = strings.Replace(green, `"conclusion":"SUCCESS"`, `"conclusion":"FAILURE"`, 1)
+				want = "#8 feat: x: waiting for its CI, limit 1h0m0s\n#8 feat: x: waiting: "
+			}
 			w.write("gh/pr-view-green", green)
 			w.write("gh/pr-view-built", built)
-			// the builder ships as the sweep's time runs out
-			w.script("claude", noPlugins+`sleep 5
-git switch -q -c `+bead+`-it
-git commit -q --allow-empty -m built
-git push -q -u origin `+bead+`-it
-cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8
-`)
+			// the builder ends as the sweep's time runs out
+			w.script("claude", noPlugins+`sleep 5`+ships)
 			// CI finishes once watched, after the time limit
 			w.script("gh", `case "$*" in "pr checks 8 --json name,bucket") cp "$WORLD/gh/pr-view-green" "$WORLD/gh/pr-view-8"; echo '[{"name":"check","bucket":"pass"}]'; exit 0;;
 "pr merge 8"*) echo '[]' > "$WORLD/gh/pr-list-open";; esac
 `+fakes["gh"])
 			got, err := w.sdlc("", args...)
+			if name == "a PR it did not ship goes red" {
+				if err != nil || !strings.Contains(got, want) || !strings.Contains(got, "the sweep's time is up, so no builder fixes it\ntime's up") || strings.Contains(w.calls(), "pr merge 8") {
+					t.Fatalf("want #8 left to its next pass, unfixed and unmerged; got %v\n%s", err, got)
+				}
+				return
+			}
 			if err != nil || !strings.Contains(got+"\n", want) || !strings.Contains(w.calls(), "pr merge 8") {
 				t.Fatalf("want #8 merged once its CI passed after the time limit; got %v\n%s\nwant\n%s", err, got, want)
 			}
@@ -1505,5 +1526,28 @@ func TestScenarioSweepZeroWaitsForCI(t *testing.T) {
 				t.Fatalf("got %v\n%s\nwant\n%s\ncalls:\n%s", err, got, want, w.calls())
 			}
 		})
+	}
+}
+
+// Time's up waits for the CI of every open PR in its scope, but all those
+// waits keep to one --replay from time's up, not one --replay a PR: two PRs
+// it did not ship, whose CI never ends, hold the sweep about one --replay
+// past -t, not two: the first PR's wait uses it all (sdlc-xckw).
+func TestScenarioSweepTimesUpWaitsOneReplay(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	w.write("gh/pr-list-open", `[{"number":8,"isDraft":false},{"number":9,"isDraft":false}]`)
+	for _, n := range []int{8, 9} {
+		w.write(fmt.Sprintf("gh/pr-view-%d", n), strings.Replace(pull(n, ""), `{"status":"COMPLETED","conclusion":"SUCCESS"}`, `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, 1))
+	}
+	w.script("claude", noPlugins+"sleep 2\n")
+	w.script("gh", `case "$*" in "pr checks "*" --json name,bucket") echo '[{"name":"check","bucket":"pending"}]'; exit 0;; esac
+`+fakes["gh"])
+	start := time.Now()
+	got, err := w.sdlc("", "sweep", "-t", "2s", "--replay", "6s")
+	took := time.Since(start)
+	if err != nil || !strings.Contains(got, "#8 feat: x: waiting for its CI, limit 6s") || took > 12*time.Second {
+		t.Fatalf("want both PRs' CI waited on within one 6s --replay of time's up; took %s, got %v\n%s", took, err, got)
 	}
 }
