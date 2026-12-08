@@ -118,8 +118,9 @@ func readAll(t *testing.T, readings func(*world) [][]string, directions []string
 			`{"type":"assistant","timestamp":"`+at(10)+`","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1000000,"output_tokens":0},"content":[{"type":"text","text":"I recommend the first."}]}}`+"\n"+
 			`{"type":"user","timestamp":"`+at(35)+`","message":{"role":"user","content":"yes"}}`+"\n") // 25 minutes after the reply: 10 count
 	merged := time.Now().Add(-time.Hour).Format(time.RFC3339)
-	first := time.Now().Add(-4 * time.Hour).Format(time.RFC3339) // the fake gh takes a PR's first commit as its merge when it names none
-	w.write("gh/pr-list-merged", `[{"number":2,"title":"feat: b","mergedAt":"`+merged+`","firstCommit":"`+first+`","body":""},{"number":1,"title":"feat: a","mergedAt":"`+merged+`","body":""}]`)
+	first := time.Now().Add(-4 * time.Hour).Format(time.RFC3339)        // the fake gh, like GitHub, lists a PR's commits oldest first; one with none listed has one at its merge
+	broughtUp := time.Now().Add(-65 * time.Minute).Format(time.RFC3339) // brought up to main 5 minutes before its merge: lead time still counts from the first commit
+	w.write("gh/pr-list-merged", `[{"number":2,"title":"feat: b","mergedAt":"`+merged+`","commits":["`+first+`","`+broughtUp+`"],"body":""},{"number":1,"title":"feat: a","mergedAt":"`+merged+`","body":""}]`)
 	out, err := w.sdlc("", "--outcomes")
 	if err != nil {
 		t.Fatalf("--outcomes: %v\n%s", err, out)

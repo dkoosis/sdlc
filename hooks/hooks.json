@@ -33,6 +33,11 @@
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/sdlc\" --hook delegate",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/sdlc\" --hook lease",
+            "timeout": 5
           }
         ]
       }
