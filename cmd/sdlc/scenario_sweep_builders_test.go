@@ -104,9 +104,12 @@ func TestScenarioSweepBuilders(t *testing.T) {
 			if err != nil || w.most() != c.most || outstanding(got) != c.most {
 				t.Fatalf("%d builders ran at once, %d by the lines, want %d: %v\n%s", w.most(), outstanding(got), c.most, err, got)
 			}
+			// each bead's own end line, its id and its result on one line; on
+			// a loaded machine the sweep's 3s wait for other repos' PRs can
+			// end first, and the line says it does not know
 			for _, id := range ids {
-				if !strings.Contains(got, id+" Build ") || !strings.Contains(got, ": opus: no PR opened") {
-					t.Errorf("%s was not built:\n%s", id, got)
+				if !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(id) + ` Build \d+: opus: (no|not known if a) PR opened`).MatchString(got) {
+					t.Errorf("%s has no end line of its own:\n%s", id, got)
 				}
 			}
 		})
