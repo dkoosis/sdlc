@@ -47,14 +47,14 @@ func (h Health) pullBeads(ctx context.Context) error {
 				err = doltPull(ctx, dir)
 			}
 		}
-		if err != nil && unpushedRemote(err.Error()) {
+		if err != nil && !pushFailed && unpushedRemote(err.Error()) {
 			err = nil // nothing to pull, but this repo's beads still go up
 		}
 		if err == nil && !pushed {
 			err = doltPush(ctx, dir)
 			pushFailed = err != nil
 		}
-		if err == nil || nothingToPull(err.Error()) {
+		if err == nil || (!pushFailed && nothingToPull(err.Error())) { // a push's words say nothing of the pull
 			continue
 		}
 		why := pullWhy(err.Error())
