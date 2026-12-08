@@ -187,6 +187,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 			}
 		}
 	}
+	before := readReruns() // a rerun recorded after this read is this call's (staleAttempt)
 	ciEnd, waited := time.Now().Add(m.Wait), false
 	for updates := 0; ; {
 		p, threads, err := readPR(ctx, n)
@@ -210,27 +211,31 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 			updates++
 			continue // the read above says what its CI said
 		}
-		unstuck := false // a stalled run sdlc cancelled or reran is reported, not waited on
-		if p.State != prMerged && p.State != prClosed && mayUnstick(w) {
-			said, blocked, err := unstick(ctx, p)
-			unstuck = blocked || said != ""
+		// a run sdlc reran is waited on like any running CI, so one call
+		// sees it through (sdlc-53y1); a run stalled again is reported
+		blocked, reran := false, false
+		if p.State != prMerged && p.State != prClosed && mayUnstick(w) && staleAttempt(p, before) {
+			reran = true // GitHub still lists the attempt it reran
+		} else if p.State != prMerged && p.State != prClosed && mayUnstick(w) {
+			said, b, err := unstick(ctx, p)
+			blocked, reran = b, !b && said != ""
 			if err != nil {
 				return fmt.Errorf("#%s not merged: %w", n, err)
 			}
 			if blocked {
 				reason = said
-			} else if said != "" {
+			} else if reran {
 				if err := write(out, "#"+n+": "+said+"\n"); err != nil {
 					return err
 				}
 				reason = "its CI runs again: sdlc merge " + n + " once it finishes"
 			}
 		}
-		stuck := p.State != prMerged && p.State != prClosed && w == onRunning && stuckCI(ctx, p)
+		stuck := p.State != prMerged && p.State != prClosed && w == onRunning && !reran && !blocked && stuckCI(ctx, p)
 		if stuck { // no CI run started on its head: waiting cannot help (sdlc-s81z)
 			reason = noCIRun(p)
 		}
-		if p.State != prMerged && p.State != prClosed && (w == onRunning || w == onUnknown) && !unstuck && !stuck { // it waits for CI itself, so no caller polls (sdlc-tew5)
+		if p.State != prMerged && p.State != prClosed && (reran || (w == onRunning || w == onUnknown) && !blocked && !stuck) { // it waits for CI itself, so no caller polls (sdlc-tew5)
 			left := time.Until(ciEnd)
 			if left <= 0 {
 				if m.Wait == 0 {
