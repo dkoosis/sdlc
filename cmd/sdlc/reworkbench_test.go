@@ -125,13 +125,16 @@ func TestReworkBench(t *testing.T) {
 	if out, _ := reworkRun(w, "STATE="+names); !strings.Contains(out, "case client-4-5: found") || !strings.Contains(out, "rework bench: 6 older cases not replayed, past the 30 a run replays") {
 		t.Errorf("a newer fix with a lower number from another repo:\n%s", out)
 	}
-	// tracked or not, no case file is in the work repo the bench scores
+	// tracked or not, no case file is in the work repo the bench scores,
+	// whatever its name
 	ls := exec.Command("git", "ls-files", "--cached", "--others")
 	ls.Dir = w.work
 	files, err := ls.Output()
 	must(t, err)
 	for f := range strings.Lines(string(files)) {
-		if strings.Contains(f, "bench/rework") || strings.HasSuffix(strings.TrimSpace(f), ".json") && strings.Contains(f, "rework") {
+		f = strings.TrimSpace(f)
+		var c reworkCase
+		if data, err := os.ReadFile(filepath.Join(w.work, f)); err == nil && json.Unmarshal(data, &c) == nil && c.Diff != "" {
 			t.Errorf("a case file is in the repo: %s", f)
 		}
 	}
