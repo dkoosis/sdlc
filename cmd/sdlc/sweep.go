@@ -1551,6 +1551,8 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 				s.watchCI(ctx, n)
 			}
 			updated = true
+		case s.noFix && rounds[p.Number] >= fixRounds: // still dk's, as an earlier pass left it
+			return said(outcomeLeft, fmt.Sprintf("left for dk after %d rounds of fixes: %s", fixRounds, why))
 		case s.noFix:
 			return said("waiting", "waiting: "+why+"; the sweep's time is up, so no builder fixes it")
 		case s.fixLater && !conflicted:
