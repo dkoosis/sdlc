@@ -141,6 +141,9 @@ func banner(v view, st style, width int) string {
 		fmt.Fprintf(&b, "%s\n", st.dim("! "+n))
 	}
 	for _, n := range v.health {
+		if n[1] == healthMore { // clipped here too, so the agent's context does not carry it all
+			n[0] = clip(n[0], healthRunMax)
+		}
 		fmt.Fprintf(&b, "%s\n", st.dim("! "+n[0]+n[1]))
 	}
 	for _, n := range v.aside {
@@ -157,7 +160,7 @@ func banner(v view, st style, width int) string {
 // Star, wrapped under the bar; the last recap, dimmed and wrapped, else the
 // page's standing line (reports); ! the first note (an old copy, a source
 // that could not answer) and how many more, dimmed, but not the bot notes
-// and leftovers (aside), then the health lines (healthNotes), each wrapped whole unless it has a count to keep; and the ▶ lines (stepLines). The epic, branch and
+// and leftovers (aside), then the health lines (healthNotes), each wrapped whole unless it has a tail to keep (a count, or the pointer to sdlc status on a long run note), when it is clipped to one line with the tail kept; and the ▶ lines (stepLines). The epic, branch and
 // PR lines stay in the whole report, which the session's context gets and
 // bare sdlc prints, so dk's attention goes to the goal and the step. A part
 // with nothing to say is left out. Under the ▶ lines, the Todo line
