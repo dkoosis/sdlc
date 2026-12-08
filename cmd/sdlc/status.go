@@ -395,6 +395,7 @@ func lastOutput(ctx context.Context, pid int, status string) time.Time {
 // stdoutFile is the file process pid writes its output to, as lsof finds
 // it. piped is true, with no path, when its stdout is a pipe, socket or
 // terminal; neither is set when lsof failed or names nothing it can stat,
+// as a deleted file,
 // so a failed read is not taken for a pipe.
 func stdoutFile(ctx context.Context, pid int) (path string, piped bool) {
 	out, err := command(ctx, "lsof", "-p", strconv.Itoa(pid), "-a", "-d", "1", "-Fn")
@@ -428,7 +429,7 @@ func sweepProcess(ctx context.Context, pid int) string {
 	case piped:
 		return fmt.Sprintf("pid %d, output to a pipe or terminal", pid)
 	}
-	return fmt.Sprintf("pid %d, output file unknown: lsof could not read it", pid)
+	return fmt.Sprintf("pid %d, output file unknown", pid)
 }
 
 // boardRows is a line for each item of p, most urgent first: each held
