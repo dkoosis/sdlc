@@ -179,7 +179,7 @@ func holdSweep(ctx context.Context) (*os.File, error) {
 		if record.Type == syscall.F_UNLCK {
 			continue // the holder exited between the two calls; try taking it
 		}
-		err = fmt.Errorf("sweep %d is already running in %s", record.Pid, filepath.Dir(common))
+		err = fmt.Errorf("sweep %d is already running in %s (%s)", record.Pid, filepath.Dir(common), sweepProcess(ctx, int(record.Pid)))
 		break
 	}
 	_ = f.Close()
