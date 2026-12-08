@@ -159,6 +159,23 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	if got, err := w.sdlc("", "status"); err != nil || !strings.HasPrefix(got, wantLine) {
 		t.Errorf("sdlc status with a sweep running: %v\n%s\nwant prefix %s", err, got, wantLine)
 	}
+	// a sweep writing to a pipe has no file to name; a failed lsof is not
+	// taken for a pipe
+	piped := exec.Command("sleep", "60")
+	_, err = piped.StdoutPipe()
+	must(t, err)
+	must(t, piped.Start())
+	t.Cleanup(func() { _ = piped.Process.Kill(); _ = piped.Wait() })
+	w.write(statusFile, fmt.Sprintf(`{"pid":%d,"done":[]}`, piped.Process.Pid))
+	if got, err := w.sdlc("", "status"); err != nil || !strings.HasPrefix(got, fmt.Sprintf("sweep: running, between beads (pid %d, output to a pipe or terminal)\n", piped.Process.Pid)) {
+		t.Errorf("sdlc status with a sweep writing to a pipe: %v\n%s", err, got)
+	}
+	w.write(statusFile, fmt.Sprintf(`{"pid":%d,"done":[]}`, sweep.Process.Pid))
+	w.script("lsof", "exit 1")
+	if got, err := w.sdlc("", "status"); err != nil || !strings.HasPrefix(got, fmt.Sprintf("sweep: running, between beads (pid %d, output file unknown: lsof could not read it)\n", sweep.Process.Pid)) {
+		t.Errorf("sdlc status with lsof failing: %v\n%s", err, got)
+	}
+	must(t, os.Remove(w.dir+"/bin/lsof"))
 	// a second sweep, refused while the first holds the lock, names the
 	// holder's pid and where it writes too
 	lock, err := os.OpenFile(w.dir+"/"+statusFile+".lock", os.O_CREATE|os.O_RDWR, 0o644)

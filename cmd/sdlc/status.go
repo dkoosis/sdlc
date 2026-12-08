@@ -384,7 +384,7 @@ func lastOutput(ctx context.Context, pid int, status string) time.Time {
 	if fi, err := os.Stat(status); err == nil {
 		last = fi.ModTime()
 	}
-	if path := stdoutFile(ctx, pid); path != "" {
+	if path, _ := stdoutFile(ctx, pid); path != "" {
 		if fi, err := os.Stat(path); err == nil && fi.ModTime().After(last) {
 			last = fi.ModTime()
 		}
@@ -393,26 +393,42 @@ func lastOutput(ctx context.Context, pid int, status string) time.Time {
 }
 
 // stdoutFile is the file process pid writes its output to, as lsof finds
-// it; "" when its stdout is a pipe or terminal, or lsof cannot say.
-func stdoutFile(ctx context.Context, pid int) string {
-	out, _ := command(ctx, "lsof", "-p", strconv.Itoa(pid), "-a", "-d", "1", "-Fn")
+// it. piped is true, with no path, when its stdout is a pipe, socket or
+// terminal; neither is set when lsof failed or names nothing it can stat,
+// so a failed read is not taken for a pipe.
+func stdoutFile(ctx context.Context, pid int) (path string, piped bool) {
+	out, err := command(ctx, "lsof", "-p", strconv.Itoa(pid), "-a", "-d", "1", "-Fn")
+	if err != nil {
+		return "", false
+	}
 	for l := range strings.Lines(out) {
-		if path, ok := strings.CutPrefix(strings.TrimSpace(l), "n"); ok {
-			if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() {
-				return path
+		name, ok := strings.CutPrefix(strings.TrimSpace(l), "n")
+		if !ok {
+			continue
+		}
+		if !strings.HasPrefix(name, "/") {
+			return "", true // "->0x…" on macOS, "pipe:[…]" or "socket:[…]" on Linux
+		}
+		if fi, err := os.Stat(name); err == nil {
+			if fi.Mode().IsRegular() {
+				return name, false
 			}
+			return "", true // a terminal, or a named pipe
 		}
 	}
-	return ""
+	return "", false
 }
 
 // sweepProcess is where a session re-attaches to the sweep process pid:
 // its pid and the file it writes to (sdlc-wqjq).
 func sweepProcess(ctx context.Context, pid int) string {
-	if path := stdoutFile(ctx, pid); path != "" {
+	switch path, piped := stdoutFile(ctx, pid); {
+	case path != "":
 		return fmt.Sprintf("pid %d, output %s", pid, path)
+	case piped:
+		return fmt.Sprintf("pid %d, output to a pipe or terminal", pid)
 	}
-	return fmt.Sprintf("pid %d, output to a pipe or terminal", pid)
+	return fmt.Sprintf("pid %d, output file unknown: lsof could not read it", pid)
 }
 
 // boardRows is a line for each item of p, most urgent first: each held
