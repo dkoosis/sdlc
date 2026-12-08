@@ -1408,6 +1408,7 @@ func TestScenarioSweepMergesAfterTimeIsUp(t *testing.T) {
 		"a sweep of -t 0":               {"sweep", "-t", "0"},
 		"its checks not yet posted":     {"sweep", "-t", "5s", "--builders", "1"},
 		"a PR it did not ship":          {"sweep", "-t", "5s"},
+		"a PR it did not ship goes red": {"sweep", "-t", "5s"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -1436,12 +1437,16 @@ git commit -q --allow-empty -m built
 git push -q -u origin ` + bead + `-it
 cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8
 `
-			if name == "a PR it did not ship" { // open before the sweep, its CI running; the builder ships nothing
+			if strings.HasPrefix(name, "a PR it did not ship") { // open before the sweep, its CI running; the builder ships nothing
 				w.branch()
 				w.write("gh/pr-list-open", `[{"number":8,"isDraft":false}]`)
 				green, built = running("feat")
 				w.write("gh/pr-view-8", built)
 				ships = "\n"
+			}
+			if name == "a PR it did not ship goes red" { // -t has passed: no builder fixes it
+				green = strings.Replace(green, `"conclusion":"SUCCESS"`, `"conclusion":"FAILURE"`, 1)
+				want = "#8 feat: x: waiting for its CI, limit 1h0m0s\n#8 feat: x: waiting: "
 			}
 			w.write("gh/pr-view-green", green)
 			w.write("gh/pr-view-built", built)
@@ -1452,6 +1457,12 @@ cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8
 "pr merge 8"*) echo '[]' > "$WORLD/gh/pr-list-open";; esac
 `+fakes["gh"])
 			got, err := w.sdlc("", args...)
+			if name == "a PR it did not ship goes red" {
+				if err != nil || !strings.Contains(got, want) || !strings.Contains(got, "the sweep's time is up, so no builder fixes it\ntime's up") || strings.Contains(w.calls(), "pr merge 8") {
+					t.Fatalf("want #8 left to its next pass, unfixed and unmerged; got %v\n%s", err, got)
+				}
+				return
+			}
 			if err != nil || !strings.Contains(got+"\n", want) || !strings.Contains(w.calls(), "pr merge 8") {
 				t.Fatalf("want #8 merged once its CI passed after the time limit; got %v\n%s\nwant\n%s", err, got, want)
 			}

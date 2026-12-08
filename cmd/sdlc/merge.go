@@ -517,7 +517,12 @@ func land(ctx context.Context, p pr) (string, error) {
 	// merged: one gh pr merge sat ten minutes, and a sweep left a green PR
 	// open on a timeout (sdlc-xckw).
 	for try := 1; ; try++ {
-		cctx, cancel := context.WithTimeout(ctx, mergeCallLimit)
+		// the last ask waits as long as GitHub takes: a merge it makes
+		// late is still settled here
+		cctx, cancel := context.WithCancel(ctx)
+		if try < mergeTries {
+			cctx, cancel = context.WithTimeout(ctx, mergeCallLimit)
+		}
 		_, err := command(cctx, "gh", "pr", "merge", n, "--squash", "--delete-branch", "--repo", repo, "--match-head-commit", p.Head)
 		cut := cctx.Err() != nil && ctx.Err() == nil
 		cancel()

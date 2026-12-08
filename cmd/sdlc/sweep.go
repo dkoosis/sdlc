@@ -69,6 +69,7 @@ type Sweep struct {
 	oneFix   bool      // a timed sweep's opening PR pass: a PR gets one round of fixes, its CI not waited for, and the build comes back to it (sdlc-vejz)
 	ciLater  bool      // a -t 0 PR pass's first round: a PR whose CI runs is put off, and its CI waited for (sdlc-5rqp)
 	waited   bool      // a -t 0 sweep's wait for this PR's CI is over: one whose CI still runs is skipped
+	noFix    bool      // a timed sweep's last pass over PRs it did not ship: one that needs a fix gets no builder
 	ciEnd    time.Time // when a -t 0 sweep's one wait for its PRs' CI ends; zero, not yet begun
 	vault    string    // where the project's terms are read (--vault)
 	end      time.Time // when it stops starting beads
@@ -479,21 +480,41 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	// timesUp has each open PR in its scope, not only those it shipped,
 	// wait for its CI, up to --replay, and merge, then ends the sweep
 	// (sdlc-btnl): a green PR whose CI ran on, or whose merge GitHub did not
-	// answer, in an earlier pass is not left open (sdlc-xckw). why, if any,
-	// is what the PRs and beads it read were left.
+	// answer, in an earlier pass is not left open (sdlc-xckw). A PR it
+	// shipped with a round of fixes left may be fixed; any other gets no
+	// builder, as -t has passed. Each CI wait after a PR is brought up to
+	// main keeps to one --replay from here. why, if any, is what the PRs
+	// and beads it read were left.
 	timesUp := func(why string) error {
-		open := map[int]bool{}
+		sw := s
+		sw.ciEnd = time.Now().Add(s.Replay)
+		fixable, rest := map[int]bool{}, map[int]bool{}
 		for n := range shipped {
-			open[n] = true
-		}
-		if nums, err := s.lastPRs(ctx); err == nil {
-			for _, n := range nums {
-				open[n] = true
+			if rounds[n] < fixRounds {
+				fixable[n] = true
+			} else {
+				rest[n] = true
 			}
 		}
-		maps.DeleteFunc(open, func(n int, _ bool) bool { return rounds[n] >= fixRounds })
-		if len(open) > 0 {
-			if err := s.sweepPRs(ctx, out, open, rounds); err != nil {
+		nums, err := s.lastPRs(ctx)
+		if err != nil {
+			if err := write(out, "open PRs not read: "+err.Error()+"; only those it shipped are seen to\n"); err != nil {
+				return err
+			}
+		}
+		for _, n := range nums {
+			if !fixable[n] {
+				rest[n] = true
+			}
+		}
+		if len(fixable) > 0 {
+			if err := sw.sweepPRs(ctx, out, fixable, rounds); err != nil {
+				return err
+			}
+		}
+		if len(rest) > 0 {
+			sw.noFix = true
+			if err := sw.sweepPRs(ctx, out, rest, rounds); err != nil {
 				return err
 			}
 		}
@@ -1530,6 +1551,8 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 				s.watchCI(ctx, n)
 			}
 			updated = true
+		case s.noFix:
+			return said("waiting", "waiting: "+why+"; the sweep's time is up, so no builder fixes it")
 		case s.fixLater && !conflicted:
 			return said(putOff, why)
 		case rounds[p.Number] >= fixRounds:
@@ -2070,7 +2093,7 @@ func watchChecks(ctx context.Context, n string) (none bool) {
 }
 
 // ciLimit is how long the sweep waits for a PR's CI: up to --replay and what
-// -t has left. A sweep of -t 0 has no time left to keep, so it waits up to
+// -t has left, or once -t has passed, what the last pass's wait has left. A sweep of -t 0 has no time left to keep, so it waits up to
 // --replay, and once its one wait for its PRs' CI has begun, to that wait's end.
 func (s Sweep) ciLimit() time.Duration {
 	if s.T == 0 {
@@ -2078,6 +2101,9 @@ func (s Sweep) ciLimit() time.Duration {
 			return min(s.Replay, time.Until(s.ciEnd))
 		}
 		return s.Replay
+	}
+	if !s.ciEnd.IsZero() { // its time is up: the last pass's own wait
+		return min(s.Replay, time.Until(s.ciEnd))
 	}
 	return min(s.Replay, time.Until(s.end))
 }
