@@ -216,6 +216,12 @@ func beadPR(ctx context.Context, b bead, since time.Time) (p *pr, unread string)
 // read as fields: the one GraphQL search both PRs in other repos and merged
 // PRs' findings run.
 func searchPRs[T any](ctx context.Context, q, fields string) ([]T, error) {
+	return searchPRsIn[T](ctx, "", q, fields)
+}
+
+// searchPRsIn is searchPRs run in the repo at dir, whose {owner} and {repo}
+// gh fills in.
+func searchPRsIn[T any](ctx context.Context, dir, q, fields string) ([]T, error) {
 	query := `query($q: String!, $endCursor: String) {
   search(query: $q, type: ISSUE, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest { ` + fields + ` } } }
@@ -227,7 +233,10 @@ func searchPRs[T any](ctx context.Context, q, fields string) ([]T, error) {
 			} `json:"search"`
 		} `json:"data"`
 	}
-	err := ghJSON(ctx, &pages, "api", "graphql", "--paginate", "--slurp", "-F", "q="+q, "-f", "query="+query)
+	raw, err := commandIn(ctx, dir, "gh", "api", "graphql", "--paginate", "--slurp", "-F", "q="+q, "-f", "query="+query)
+	if err == nil {
+		err = decode(raw, &pages)
+	}
 	var nodes []T
 	for _, p := range pages {
 		nodes = append(nodes, p.Data.Search.Nodes...)
@@ -256,13 +265,18 @@ func elsewherePRs(ctx context.Context) ([]pr, error) {
 // page: the owner's repos merge hundreds of PRs in 14 days, and few close
 // this repo's beads. With no prefix read, it is those closing any bead.
 func searchElsewhere(ctx context.Context, state string) ([]pr, error) {
+	return searchElsewhereIn(ctx, "", state)
+}
+
+// searchElsewhereIn is searchElsewhere for the repo at dir.
+func searchElsewhereIn(ctx context.Context, dir, state string) ([]pr, error) {
 	closing := `"Closes:"`
-	if prefix, err := command(ctx, "bd", "config", "get", "issue_prefix"); err == nil && prefix != "" {
+	if prefix, err := commandIn(ctx, dir, "bd", "config", "get", "issue_prefix"); err == nil && prefix != "" {
 		closing = `"Closes: ` + prefix + `-"`
 	}
 	q := `user:{owner} is:pr ` + state + ` -repo:{owner}/{repo} ` + closing
 	// the fields a Closes line and prFor read
-	prs, err := searchPRs[pr](ctx, q, "number title body url headRefName headRefOid baseRefName mergedAt")
+	prs, err := searchPRsIn[pr](ctx, dir, q, "number title body url headRefName headRefOid baseRefName mergedAt")
 	for i := range prs {
 		prs[i].Elsewhere = true
 	}
