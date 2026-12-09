@@ -41,6 +41,8 @@ type owed struct {
 	line string
 	past bool
 	b    bead
+	// worked says at is a commit on the bead's branch, not its update
+	worked bool
 }
 
 // dueStatus prints what open work is owed in every repo health walks,
@@ -254,13 +256,14 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 		}
 	}
 	// a bead whose work merged is owed a close, not a resumption (sdlc-e2rp)
-	merged, err := mergedFor(ghCtx, dir, left)
+	merged, err := mergedFor(ctx, dir, left)
 	if err != nil {
 		return found, name + " · stalled beads not read: GitHub did not answer"
 	}
 	for i := range left {
 		o := &left[i]
-		if p := prFor(merged, o.b.ID); p != nil {
+		// work on its branch after the merge is not done, so it stays stalled
+		if p := prFor(merged, o.b.ID); p != nil && (!o.worked || !o.at.After(p.MergedAt)) {
 			o.at = p.MergedAt
 			o.line = o.b.ID + " · work merged in " + p.name() + " on " + p.MergedAt.Local().Format("01-02") + ", bead still open: close it or say what is left · " + o.b.Title
 		}
@@ -273,15 +276,19 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 const mergedBatch = 6
 
 // mergedFor is the merged PRs, in any repo of the owner of the repo at dir,
-// whose text names a bead of quiet; prFor picks which one closes which.
+// whose title or body names a bead of quiet (GitHub's search does not read
+// a branch); prFor picks which one closes which. Each search has its own
+// sourceWait, so the reads before it do not use up its time.
 func mergedFor(ctx context.Context, dir string, quiet []owed) ([]pr, error) {
 	var all []pr
 	for batch := range slices.Chunk(quiet, mergedBatch) {
+		gh, cancel := context.WithTimeout(ctx, sourceWait)
 		ids := make([]string, len(batch))
 		for i := range batch {
 			ids[i] = `"` + batch[i].b.ID + `"`
 		}
-		prs, err := searchPRsIn[pr](ctx, dir, "user:{owner} is:pr is:merged "+strings.Join(ids, " OR "), "number title body url headRefName mergedAt")
+		prs, err := searchPRsIn[pr](gh, dir, "user:{owner} is:pr is:merged "+strings.Join(ids, " OR "), "number title body url headRefName mergedAt")
+		cancel()
 		if err != nil {
 			return nil, err
 		}
@@ -310,19 +317,19 @@ func owedOf(ctx context.Context, dir string, bs []bead, now time.Time) (found, q
 			continue
 		}
 		last, _ := time.Parse(time.RFC3339, b.UpdatedAt)
-		where := "no branch"
+		where, worked := "no branch", false
 		for _, br := range branches {
 			if !strings.HasPrefix(br, b.ID+"-") {
 				continue
 			}
 			if at, ok := workAt(ctx, dir, br, mains); ok && (where == "no branch" || at.After(last)) {
-				where, last = "branch "+br, at
+				where, last, worked = "branch "+br, at, true
 			}
 		}
 		if last.IsZero() || now.Sub(last) < stalledAfter {
 			continue
 		}
-		quiet = append(quiet, owed{last, b.ID + " · stalled since " + last.Local().Format("01-02") + " · " + where + ", no PR · " + b.Title, true, *b})
+		quiet = append(quiet, owed{last, b.ID + " · stalled since " + last.Local().Format("01-02") + " · " + where + ", no PR · " + b.Title, true, *b, worked})
 	}
 	return found, quiet
 }

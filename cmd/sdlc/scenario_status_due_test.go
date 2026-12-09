@@ -18,7 +18,8 @@ import (
 // the test sets to 3 s) prints as not read and the rest still print, and a
 // repo whose bd is slow but answers in 30 s is read (sdlc-jg91.8). --count prints the past-due bets and
 // stalled beads as one number. A stalled bead whose PR merged, in this
-// repo or another, is listed as owed a close, not as stalled (sdlc-e2rp). It reads bd's fields, never a bead's words
+// repo or another, and has no work on its branch since, is listed as owed a
+// close, not as stalled (sdlc-e2rp). It reads bd's fields, never a bead's words
 // (R24, sdlc-jg91.1).
 func TestStatusDue(t *testing.T) {
 	w := newWorld(t)
@@ -91,15 +92,16 @@ exec `+realBd+` "$@"`)
 	shipsElsewhere := started("a bead shipped from another repo")
 	branch(shipsElsewhere, 4*24*time.Hour)
 	w.write("gh/elsewhere", `[{"data":{"search":{"nodes":[{"number":3,"title":"feat: x","headRefName":"x","body":"Closes: `+shipsElsewhere+`"}]}}}]`)
-	// a bead whose work merged, in this repo by its branch or in another by its Closes line, is owed a close;
-	// a merged PR that only mentions a bead leaves it stalled (sdlc-e2rp)
+	// a bead whose PR merged, in this repo or another, is owed a close; a merged PR that only mentions
+	// a bead, or one older than the work on its branch, leaves it stalled (sdlc-e2rp)
 	mergedHere := started("a bead whose PR merged")
-	branch(mergedHere, 4*24*time.Hour)
+	branch(mergedHere, 7*24*time.Hour)
 	mergedThere := started("a bead whose PR merged in another repo")
-	branch(mergedThere, 4*24*time.Hour)
+	branch(mergedThere, 8*24*time.Hour)
 	w.write("gh/merged-named", `[{"data":{"search":{"nodes":[`+
-		`{"number":12,"title":"feat: y","headRefName":"`+mergedHere+`-work","body":"","url":"https://github.com/o/app/pull/12","mergedAt":"`+now.AddDate(0, 0, -6).Format(time.RFC3339)+`"},`+
+		`{"number":12,"title":"feat: y","headRefName":"`+mergedHere+`-work","body":"Closes: `+mergedHere+`","url":"https://github.com/o/app/pull/12","mergedAt":"`+now.AddDate(0, 0, -6).Format(time.RFC3339)+`"},`+
 		`{"number":4,"title":"feat: z","headRefName":"z","body":"Closes: `+mergedThere+`","url":"https://github.com/o/cc/pull/4","mergedAt":"`+now.AddDate(0, 0, -7).Format(time.RFC3339)+`"},`+
+		`{"number":6,"title":"fix: v","headRefName":"v","body":"Closes: `+stalled+`","url":"https://github.com/o/app/pull/6","mergedAt":"`+now.AddDate(0, 0, -10).Format(time.RFC3339)+`"},`+
 		`{"number":5,"title":"docs: w","headRefName":"w","body":"`+left+` stays open","url":"https://github.com/o/app/pull/5","mergedAt":"`+now.AddDate(0, 0, -8).Format(time.RFC3339)+`"}]}}}]`)
 	w.write("gh/pr-list-open", `[{"number":7,"title":"feat: a bead in review","headRefName":"`+branch(withPR, 4*24*time.Hour)+`"}]`)
 
