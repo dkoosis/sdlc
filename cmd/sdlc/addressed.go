@@ -110,7 +110,7 @@ func readPRFindings(ctx context.Context, p pr) (remarks []remark, commits []chan
 // copy, its cost and findings, how many were fixed and declined, how many
 // have a failing test, and the path it came by (via), none on a line from
 // before the path was written.
-var prePush = regexp.MustCompile(`(?m)^[\w.:/-]+(` + regexp.QuoteMeta(proofMark) + `)?, \$(\d+\.\d+): (\d+) findings, (\d+) fixed, (\d+) declined(?:, (\d+) with a failing test)?(?:, via ` + paths + `)?`)
+var prePush = regexp.MustCompile(`(?m)^[\w.:/-]+(` + regexp.QuoteMeta(proofMark) + `)?, \$(\d+\.\d+): (\d+) findings, (\d+) fixed, (\d+) declined(?:, (\d+) with a failing test)?(?:, via ` + paths + `)?`) //nolint:gocritic // built from constants: it compiles at init or never
 
 // The paths a review comes by (R36): a bot's own review through its GitHub
 // app; a read sdlc runs itself (claude -p, the second read); or one the
@@ -125,7 +125,7 @@ const (
 
 // markVia finds the path on the first line of a Claude review or of its
 // comment on a line (postReview).
-var markVia = regexp.MustCompile(`^` + regexp.QuoteMeta(claudeMark) + `\S+ via ` + paths)
+var markVia = regexp.MustCompile(`^` + regexp.QuoteMeta(claudeMark) + `\S+ via ` + paths) //nolint:gocritic // built from constants: it compiles at init or never
 
 // via is the path name's review of p came by: a bot's, or an app's inline
 // finding from a "[bot]" login, is its GitHub app's;

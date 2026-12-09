@@ -149,8 +149,12 @@ func avoided(diff string, ts []term) []hit {
 	var pats []pat
 	for _, t := range ts {
 		for _, p := range t.avoid {
-			if !slices.ContainsFunc(ts, func(u term) bool { return strings.EqualFold(u.word, p) }) {
-				pats = append(pats, pat{regexp.MustCompile(`(?i)(^|\W)` + regexp.QuoteMeta(p) + `($|\W)`), p, t})
+			if slices.ContainsFunc(ts, func(u term) bool { return strings.EqualFold(u.word, p) }) {
+				continue
+			}
+			// A phrase that is not UTF-8 makes no pattern, and no text holds it.
+			if re, err := regexp.Compile(`(?i)(^|\W)` + regexp.QuoteMeta(p) + `($|\W)`); err == nil {
+				pats = append(pats, pat{re, p, t})
 			}
 		}
 	}

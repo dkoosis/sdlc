@@ -44,10 +44,11 @@ func (s state) counts() (merged, review, build int) {
 // exactly, sdlc-a.32-x names sdlc-a.32, not sdlc-a.3, or whose body closes
 // it, as a PR in another repo may name it nowhere else.
 func prFor(prs []pr, id string) *pr {
-	named := regexp.MustCompile(regexp.QuoteMeta(id) + `([^0-9.]|\.[^0-9]|$)`)
+	re, err := regexp.Compile(regexp.QuoteMeta(id) + `([^0-9.]|\.[^0-9]|$)`)
+	named := func(s string) bool { return err == nil && re.MatchString(s) }
 	for i := range prs {
 		p := &prs[i]
-		if named.MatchString(p.Title) || named.MatchString(p.Branch) || slices.Contains(closes(p.Body), id) {
+		if named(p.Title) || named(p.Branch) || slices.Contains(closes(p.Body), id) {
 			return &prs[i]
 		}
 	}
