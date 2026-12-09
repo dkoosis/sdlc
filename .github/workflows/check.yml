@@ -107,19 +107,22 @@ jobs:
       # the contract tests in cmd/sdlc/pr_test.go run, not skip, and -v logs each PASS.
       # Their search reads dk's other repos, which github.token cannot, so the token
       # is a repo secret; without it the audit fails and names it (sdlc-jg91.11).
+      # make audit runs whatever they return, without SDLC_GH so they do not run
+      # twice more, and the step fails at the end.
       - name: make audit # daily and on demand; a PR gets make check and the scenarios
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && steps.gate.outputs.full == 'true')
         env:
           GH_TOKEN: ${{ secrets.GH_CONTRACT_TOKEN }}
         run: |
           set -euo pipefail
+          contract=0
           if [ -z "${GH_TOKEN:-}" ]; then
             echo "::error::the gh contract tests cannot run: set the repo secret GH_CONTRACT_TOKEN to a token that reads dk's repos' pull requests"
-            exit 1
+            contract=1
+          else
+            SDLC_GH="$(command -v gh)" go test -count=1 -v -run '^(TestBeadPRContract|TestMergedForContract)$' ./cmd/sdlc || contract=1
           fi
-          SDLC_GH="$(command -v gh)"
-          export SDLC_GH
-          go test -count=1 -v -run '^(TestBeadPRContract|TestMergedForContract)$' ./cmd/sdlc
           make audit
+          exit "$contract"
       - run: make vuln # unchanged main: vuln only
         if: github.event_name == 'schedule' && steps.gate.outputs.full != 'true'

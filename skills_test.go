@@ -299,15 +299,49 @@ func TestScenariosRunOnPRsAndDaily(t *testing.T) {
 	_, script, _ := strings.Cut(audit, "run: |\n")
 	script = strings.ReplaceAll(script, "\n          ", "\n")
 	script = strings.TrimPrefix(script, "          ")
-	for _, want := range []string{"GH_TOKEN: ${{ secrets.GH_CONTRACT_TOKEN }}", "export SDLC_GH", "go test -count=1 -v -run '^(TestBeadPRContract|TestMergedForContract)$' ./cmd/sdlc\n", "make audit"} {
-		if !strings.Contains(audit, want) {
-			t.Errorf("check.yml's make audit step lacks %q:\n%s", want, audit)
+	if !strings.Contains(audit, "GH_TOKEN: ${{ secrets.GH_CONTRACT_TOKEN }}") {
+		t.Errorf("check.yml's make audit step takes GH_TOKEN from no secret GH_CONTRACT_TOKEN:\n%s", audit)
+	}
+	// The script runs with go, gh and make faked: go logs each call and fails
+	// when go_fails is set, so a missing token or a failed contract test still
+	// runs make audit, and fails the step after it.
+	bin := t.TempDir()
+	for name, body := range map[string]string{
+		"go":   `echo "go SDLC_GH=${SDLC_GH:-} $*"; [ ! -e "$(dirname "$0")/go_fails" ]`,
+		"gh":   `exit 0`,
+		"make": `echo "make $* SDLC_GH=${SDLC_GH:-}"`,
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("bash", "-c", script)
-	cmd.Env = append(os.Environ(), "GH_TOKEN=")
-	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "set the repo secret GH_CONTRACT_TOKEN") {
-		t.Errorf("with GH_TOKEN empty, the make audit step got %v:\n%s\nwant a failure that names the secret GH_CONTRACT_TOKEN", err, out)
+	for _, tc := range []struct {
+		name, token string
+		goFails     bool
+		want        []string
+		ok          bool
+	}{
+		{"no token", "", false, []string{"set the repo secret GH_CONTRACT_TOKEN", "make audit SDLC_GH=\n"}, false},
+		{"a contract test fails", "t", true, []string{"make audit SDLC_GH=\n"}, false},
+		{"both pass", "t", false, []string{"go SDLC_GH=" + filepath.Join(bin, "gh") + " test -count=1 -v -run ^(TestBeadPRContract|TestMergedForContract)$ ./cmd/sdlc\n", "make audit SDLC_GH=\n"}, true},
+	} {
+		os.Remove(filepath.Join(bin, "go_fails"))
+		if tc.goFails {
+			if err := os.WriteFile(filepath.Join(bin, "go_fails"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.Command("bash", "-c", script)
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GH_TOKEN="+tc.token, "SDLC_GH=")
+		out, err := cmd.CombinedOutput()
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: the make audit step got %v, want ok %v:\n%s", tc.name, err, tc.ok, out)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(string(out), want) {
+				t.Errorf("%s: the make audit step's output lacks %q:\n%s", tc.name, want, out)
+			}
+		}
 	}
 	if !strings.Contains(wf, "group: check-${{ github.event_name }}-${{ github.ref }}\n  cancel-in-progress: true") {
 		t.Error("check.yml does not cancel a run a newer one of the same event and ref replaces")
