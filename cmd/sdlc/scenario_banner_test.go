@@ -755,7 +755,7 @@ func TestScenarioStartListsNext(t *testing.T) {
 	}
 	hook := func(dir string, env ...string) (shown, agent, raw string) {
 		t.Helper()
-		cmd := exec.Command(sdlcBin, "--hook")
+		cmd := reaped(t, exec.Command(sdlcBin, "--hook"))
 		cmd.Dir, cmd.Env = dir, append(slices.Clone(w.env), env...)
 		out, err := cmd.Output()
 		if err != nil {

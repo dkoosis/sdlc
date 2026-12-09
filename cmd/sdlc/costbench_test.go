@@ -77,7 +77,7 @@ func costRun(w *world, env ...string) (string, int) {
 		}
 		return false
 	})
-	cmd := exec.Command(sdlcBin, args...)
+	cmd := reaped(w.t, exec.Command(sdlcBin, args...))
 	cmd.Dir, cmd.Env = w.work, append(slices.Clone(w.env), append([]string{"TMPDIR=" + w.dir + "/tmp"}, env...)...)
 	out, _ := cmd.CombinedOutput()
 	return string(out), cmd.ProcessState.ExitCode()
@@ -230,7 +230,7 @@ func TestCostBenchAdd(t *testing.T) {
 	add(n, bad, map[string]string{"lib/b.go": "package lib\n\nfunc B() int { return 1 }\n", fmt.Sprintf("lib/t%d_test.go", n): test(n, "B")})
 	w.write("gh/pr-list-merged", "["+strings.Join(prs, ",")+"]")
 	w.git("worktree", "add", "-q", w.dir+"/wt")
-	cmd := exec.Command(sdlcBin, "cost-bench", "--add")
+	cmd := reaped(t, exec.Command(sdlcBin, "cost-bench", "--add"))
 	cmd.Dir, cmd.Env = w.dir+"/wt", append(slices.Clone(w.env), "TMPDIR="+w.dir+"/tmp")
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "cost bench: 8 cases, 4 of them held back") {

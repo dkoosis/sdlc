@@ -71,7 +71,7 @@ func delegateHook(t *testing.T, input map[string]any) (string, int) {
 	t.Helper()
 	b, err := json.Marshal(input)
 	must(t, err)
-	cmd := exec.Command(sdlcBin, "--hook", "delegate")
+	cmd := reaped(t, exec.Command(sdlcBin, "--hook", "delegate"))
 	cmd.Stdin = bytes.NewReader(b)
 	cmd.Env = append(os.Environ(), "SDLC_HEADLESS=")
 	out, err := cmd.Output()
@@ -152,7 +152,7 @@ func TestDelegateHook(t *testing.T) {
 			t.Errorf("%s: printed %q, exit %d; want nothing, exit 0", name, out, code)
 		}
 	}
-	cmd := exec.Command(sdlcBin, "--hook", "delegate")
+	cmd := reaped(t, exec.Command(sdlcBin, "--hook", "delegate"))
 	cmd.Stdin = strings.NewReader("not json")
 	if out, err := cmd.Output(); len(out) != 0 || err != nil {
 		t.Errorf("bad input: printed %q, err %v; want nothing, exit 0", out, err)

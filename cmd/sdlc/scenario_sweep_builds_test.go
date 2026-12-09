@@ -594,7 +594,7 @@ n=$(( $(cat "$WORLD/next-pr" 2>/dev/null || echo 10) + 1 )); echo $n > "$WORLD/n
 title=$(bd show "$id" --json | jq -r '(if type=="array" then .[0] else . end).title')
 jq -nc --argjson n $n --arg t "feat: $title" --arg b "Closes: $id" '{number:$n,title:$t,state:"OPEN",headRefName:("pr-\($n)"),baseRefName:"main",statusCheckRollup:[{status:"COMPLETED",conclusion:"SUCCESS"}],files:[{path:"cmd/x.go",additions:1}],body:$b}' > "$WORLD/prs/open/$n.json"
 cp "$WORLD/prs/open/$n.json" "$WORLD/gh/pr-view-$n"; regen; result 0.10`)
-	sweep := exec.Command(sdlcBin, "sweep", "ex-e", "--minutes", "0.05")
+	sweep := reaped(t, exec.Command(sdlcBin, "sweep", "ex-e", "--minutes", "0.05"))
 	var first bytes.Buffer
 	sweep.Dir, sweep.Env, sweep.Stdout, sweep.Stderr = w.work, w.env, &first, &first
 	must(t, sweep.Start())
