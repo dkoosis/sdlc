@@ -20,6 +20,24 @@ func TestPickBeadStoppedTwice(t *testing.T) {
 	}
 }
 
+// A sweep resumes a stalled bead before a ready one, but not one whose work
+// merged: that bead is owed a close, which is not a builder's to judge
+// (sdlc-e2rp).
+func TestPickBeadMergedNotResumed(t *testing.T) {
+	stalled := bead{ID: "s-1", Status: statusInProgress}
+	merged := bead{ID: "s-2", Status: statusInProgress}
+	ready := bead{ID: "s-3", Status: "open"}
+	at := time.Now().AddDate(0, 0, -5)
+	st := state{due: []owed{{at: at, past: true, b: merged, merged: &pr{Number: 12}}}}
+	if got, ok, _ := pickBead(st, []bead{ready}, nil, nil, nil); !ok || got.ID != "s-3" {
+		t.Errorf("only a merged bead due: got %q %v, want s-3", got.ID, ok)
+	}
+	st.due = append(st.due, owed{at: at.Add(time.Hour), past: true, b: stalled})
+	if got, ok, _ := pickBead(st, []bead{ready}, nil, nil, nil); !ok || got.ID != "s-1" {
+		t.Errorf("a merged and a stalled bead due: got %q %v, want s-1", got.ID, ok)
+	}
+}
+
 // A sweep builds a ready bead with no epic once the epic's path is blocked,
 // and when nothing is left it says why each open bead was passed over
 // (sdlc-ta5).
