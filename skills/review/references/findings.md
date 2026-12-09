@@ -14,7 +14,7 @@
 - A state shown, not written back; one value with two writers or homes (two hosts pushing one remote); one string printed, another recorded.
 - A step reported or run before its dependency; an instant CLI wait; a package var spawning or writing at init.
 - A fixed limit on growing work; a child timed only in total; a client timeout under lock wait; a gate varying with load; timers blind to sleep.
-- A child left in caller's group, unwaited, outliving its hold; a lock outliving holder or target; a shared helper changed for one caller, breaking others and old data (delete rewriting linkers a fold hash-checks).
+- A child left in caller's group, unwaited, outliving its hold; a lock outliving holder or target; a shared helper changed for one caller, breaking others and old data.
 
 ## Half-done work, others' edits
 
@@ -28,8 +28,8 @@
 - A switch or blank setting acting, not holding: a blank key sent; a gate missing GitHub-enforced state; a per-pass cap, not total; a capped read or run deemed complete.
 - A check only warning, refusing its own case, advice, spec or host's forward `[[name]]`; a skip flag where nothing proves a person answered.
 - A fallback, second path or exempt input skipping check or review (unowned fault filed by default); searching one of two lists, hosts or fields; trapping SIGTERM, not SIGHUP.
-- A rule run on names, tags or words the folder, structure, language or sense fixes; identity by position or reused key; a key coarser than its owner; an empty id meaning all; a lookup tied to one harness or copy.
-- A figure or phase gated by an unrelated switch; a replay filtering unlike the code; blame on lines a release rewrites or split moved (`--ignore-rev` losing moves).
+- A rule run on names, tags or words the folder, structure, language or sense fixes ("saved a rule" blocked, nothing written); identity by position or reused key; a key coarser than its owner; an empty id meaning all; a lookup tied to one harness or copy.
+- A figure or phase gated by an unrelated switch; a replay filtering unlike the code; blame on lines a release rewrites or split moved.
 - A path never asking its repo; hard-coding a tool's or host's spelling (`~/projects`); a readiness check ignoring the far side.
 
 ## Tests that prove less
