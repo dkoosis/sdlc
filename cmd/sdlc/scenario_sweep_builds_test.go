@@ -94,9 +94,10 @@ func TestScenarioSweep(t *testing.T) {
 // replay the merge reads the PR again, as the replay may run an hour
 // (sdlc-e5w7; mnemd #747 merged before its replay showed precision fall).
 func sweepReplayGatesMerge(t *testing.T) {
-	for name, tt := range map[string]struct {
+	for name, tt := range map[string]*struct {
 		before, exit, comments string
 		replay                 string // the Replay line, else one that runs before and exit
+		clauses                string // the PR body's boxes
 		args                   []string
 		ran, met, merged       bool
 		want                   string
@@ -113,6 +114,10 @@ func sweepReplayGatesMerge(t *testing.T) {
 		// cc-plugins #620 and #622: prose on the Replay line is not run as shell
 		"prose names no command and is held": {replay: "Replay: the comment's command exits 0 when the cut holds", want: "left for dk: the Replay line of @B@ names no command in backticks, so none ran: the comment's command exits 0 when the cut holds"},
 		"prose after the command is not run": {replay: "Replay: `pwd > \"$WORLD/replayed\"; echo precision 0.670; exit 0` exits 0 when precision holds", ran: true, merged: true, want: "replay of @B@ met; merged"},
+		// mnemd #1310: its replay exited 0 but the run its clauses asked for
+		// never happened, and "met" was relayed as the bead's acceptance
+		"a clause unticked on the PR is named": {exit: "0", clauses: "- [x] TestA passes.\n- [ ] A dated comment gives each arm's reading.\n- [ ] The comment names the verdict.\n- [ ] Replay: `x` (the sweep runs it)\n", ran: true, merged: true, want: "replay of @B@ exited 0, but #5 leaves 2 of its clauses unticked, first: A dated comment gives each arm's reading.; merged"},
+		"one read from the PR is named too":    {exit: "0", clauses: "- [ ] A dated comment gives each arm's reading.\n", comments: "Replay of @B@ at @SHA@: met its criteria", merged: true, want: "replay of @B@ exited 0, but #5 leaves 1 of its clauses unticked, first: A dated comment gives each arm's reading.; merged"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -127,7 +132,7 @@ func sweepReplayGatesMerge(t *testing.T) {
 			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 			w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
 			w.write("gh/rating", "medium: it changes 10 lines of code\n")
-			view := strings.Replace(pullMedium(5, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n\nCloses: "+bead+"\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+			view := strings.Replace(pullMedium(5, "Did it.\n\n"+tt.clauses+"\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n\nCloses: "+bead+"\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
 			view = strings.Replace(view, `"number":5,`, fmt.Sprintf(`"number":5,"headRefOid":%q,"comments":[{"body":%q}],`, sha, sub.Replace(tt.comments)), 1)
 			w.write("gh/pr-view-5", view)
 			got, err := w.sdlc("", append([]string{"sweep", "-t", "0"}, tt.args...)...)
@@ -265,17 +270,33 @@ func TestScenarioSweepSaysWhyItBuiltNothing(t *testing.T) {
 	}
 }
 
-// the builder runs on opus unless --builder names another model
+// the builder runs on opus unless --builder names another model, and a
+// bead's model label names its own, so one sweep mixes models (sdlc-nx11);
+// a model label that names no model, as cc-plugins' model:3 does, is not one
 func TestScenarioSweepBuilderModel(t *testing.T) {
-	w := newWorld(t)
-	w.epic()
-	w.write("gh/pr-list-open", `[]`)
-	w.script("claude", `case "$*" in plugin*--json) echo '[]'; exit;; plugin*) exit;; esac
+	for _, tt := range []struct{ label, want string }{
+		{"", "haiku"},
+		{"model:sonnet", "sonnet"},
+		{"model:3", "haiku"},
+	} {
+		t.Run(tt.label, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			if tt.label != "" {
+				w.bd("label", "add", bead, tt.label)
+			}
+			w.write("gh/pr-list-open", `[]`)
+			w.script("claude", `case "$*" in plugin*--json) echo '[]'; exit;; plugin*) exit;; esac
 echo "$*" > "$WORLD/argv"
 `)
-	_, _ = w.sdlc("", "sweep", "--builder", "haiku")
-	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model haiku --max-budget-usd 5.00") {
-		t.Errorf("the builder was not run on haiku: %s", a)
+			got, _ := w.sdlc("", "sweep", "--builder", "haiku")
+			if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model "+tt.want+" --max-budget-usd 5.00") {
+				t.Errorf("the builder was not run on %s: %s", tt.want, a)
+			}
+			if !strings.Contains(got, bead+" Build it: "+tt.want+": ") {
+				t.Errorf("the bead's line does not name %s:\n%s", tt.want, got)
+			}
+		})
 	}
 }
 

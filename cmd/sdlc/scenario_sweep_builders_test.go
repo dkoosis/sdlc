@@ -208,7 +208,7 @@ func TestScenarioSweepBuilderLeavesChanges(t *testing.T) {
 	}
 	// its own line says it stopped while the clean one still builds, so the
 	// sweep's watch stops naming it (sdlc-oe6u)
-	stopped := ids[0] + " Dirty: stopped, the builder left uncommitted changes; the sweep starts no more builders\n"
+	stopped := ids[0] + " Dirty: opus: stopped, the builder left uncommitted changes; the sweep starts no more builders\n"
 	if i, j := strings.Index(got, stopped), strings.Index(got, ids[1]+" Clean: opus: "); i < 0 || j < i {
 		t.Errorf("the dirty builder's stop is not its own line before the clean builder ends:\n%s", got)
 	}
@@ -584,7 +584,7 @@ esac
 			}
 			said := slow + " Slow: opus: "
 			if dirty {
-				said = slow + " Slow: stopped, the builder left uncommitted changes"
+				said = slow + " Slow: opus: stopped, the builder left uncommitted changes"
 			}
 			ended, merged := strings.Index(got, said), strings.Index(got, "#8 feat: x: merged")
 			if ended < 0 || merged < 0 || ended > merged {
@@ -654,7 +654,7 @@ case "$p" in *Slow*)
 esac
 `)
 	got, _ := w.sdlc("", "sweep", "--builders", "2")
-	if !strings.Contains(got, slow+" Slow: stopped, the builder left uncommitted changes") {
+	if !strings.Contains(got, slow+" Slow: opus: stopped, the builder left uncommitted changes") {
 		t.Fatalf("Slow did not stop on its changes:\n%s", got)
 	}
 	if strings.Contains(got, later+" Later: building") {
@@ -680,7 +680,7 @@ case "$p" in *Slow*) touch "$WORLD/started"
 esac
 `)
 	got, _ := w.sdlc("", "sweep", "--builders", "2")
-	stop := strings.Index(got, ids[0]+" Slow: stopped, the builder left uncommitted changes; the sweep starts no more builders")
+	stop := strings.Index(got, ids[0]+" Slow: opus: stopped, the builder left uncommitted changes; the sweep starts no more builders")
 	if stop < 0 {
 		t.Fatalf("Slow did not stop on its changes:\n%s", got)
 	}
