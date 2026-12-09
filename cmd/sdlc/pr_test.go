@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,5 +53,38 @@ func TestBeadPRContract(t *testing.T) {
 		if p, unread := beadPR(t.Context(), b, time.Date(2026, 11, 6, 9, 0, 0, 0, time.UTC)); p == nil || p.Number != 510 || p.State != "MERGED" || unread != "" {
 			t.Errorf("branch %s: got %+v, %q; want #510 merged", branchName(b), p, unread)
 		}
+	}
+}
+
+// closeMerged closes the open bead a merged PR closes, this repo's or
+// another's, and decides to view the PR before the goroutine that drops a
+// reopened bead starts, so the two do not race on its beads
+// (sdlc-v2y3.61): go test -race reports the race, which the scenarios, run
+// as a subprocess, cannot see. Another repo's PR is not viewed, so no
+// second subprocess orders the two goroutines and hides the race.
+func TestCloseMergedClosesOpenBead(t *testing.T) {
+	fakeBins(t, t.TempDir(), map[string]string{
+		"gh": `case "$1 $2" in
+"pr view") echo '{"number":7,"body":"Closes: sdlc-x","baseRefName":"main"}';;
+esac`,
+		"bd": `case "$1" in
+history) echo '[]';;
+esac`,
+	})
+	at := time.Now().Add(-time.Hour)
+	for _, tc := range []struct {
+		name string
+		p    pr
+		want string
+	}{
+		{"this repo's", pr{Number: 7, Body: "Closes: sdlc-x", Base: branchMain, MergedAt: at}, "closed sdlc-x: #7 merged"},
+		{"another repo's", pr{Number: 8, Body: "Closes: sdlc-x", Base: branchMain, MergedAt: at, URL: "https://github.com/o/cc/pull/8", Elsewhere: true}, "closed sdlc-x: cc#8 merged"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			said, ok := closeMerged(t.Context(), []pr{tc.p}, []bead{{ID: "sdlc-x"}})
+			if want := []string{tc.want}; !ok || !slices.Equal(said, want) {
+				t.Errorf("closeMerged = %q, %v; want %q, true", said, ok, want)
+			}
+		})
 	}
 }
