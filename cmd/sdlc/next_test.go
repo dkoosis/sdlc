@@ -60,7 +60,7 @@ func TestNext(t *testing.T) {
 		{"blocked", goal, 1, []bead{blocked}, nil, "blocked", "build", nil, nil},
 		{"blocked and deferred", goal, 2, []bead{blocked, sooner}, nil, "blocked", "build", nil, nil},
 		{"all deferred, none dated", goal, 6, []bead{iced}, nil, "its open beads are all deferred: check", "learn", nil, nil},
-		{"all deferred, one dated: learn, not wait", goal, 6, []bead{sooner}, nil, "check", "learn", nil, nil},
+		{"all deferred, one dated: learn, not wait", goal, 6, []bead{sooner}, nil, "e.6 until 2026-10-20", "learn", nil, nil},
 		{"all closed, no Spec: line", goal, 3, nil, nil, "check the epic against its goal, open its requirements as a PR to SPEC.md for dk when SPEC.md does not hold them yet, then close it", "learn", nil, nil},
 		{"the claimed bead's PR waits on CI: wait, not continue it", goal, 2, []bead{claimed}, nil, "wait for CI on #8", "build", []pr{{Number: 8, Title: "feat: x", Branch: "e.1-a", Checks: running.Checks}}, nil},
 		{"a PR GitHub has not judged, CI running: the bead", goal, 1, []bead{ready}, []bead{ready}, "start e.2", "build", []pr{{Number: 8, Title: "feat: x", Mergeable: "UNKNOWN", Checks: running.Checks}}, nil},
