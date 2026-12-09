@@ -79,13 +79,13 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	}
 	var closes []bead
 	if !slices.Equal(s.Closes, []string{"none"}) {
-		if err := bdJSON(ctx, &closes, append([]string{"show"}, s.Closes...)...); err != nil {
+		if closes, err = showBeads(ctx, s.Closes); err != nil {
 			return err
 		}
 	}
 	judge := closes // a re-push with --closes none judges the clauses of the beads its PR closes
 	if len(judge) == 0 && len(onPR) > 0 {
-		if err := bdJSON(ctx, &judge, append([]string{"show"}, onPR...)...); err != nil {
+		if judge, err = showBeads(ctx, onPR); err != nil {
 			return err
 		}
 	}
