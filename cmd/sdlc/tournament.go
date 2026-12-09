@@ -283,8 +283,8 @@ func (h Health) tournament(ctx context.Context, dir string, cands []worstReading
 	switch {
 	case !firstClosed:
 		return said + h.closeTournament(ctx, dir, rows, i, "its first bead did not close")
-	case doubted: // the monthly question puts it to dk, with the bead's close reason (R69)
-		return said + h.closeTournament(ctx, dir, rows, i, "its first bead doubts "+measure+" as a measure; that goes to you in the monthly question")
+	case doubted: // health's next question to dk puts it to him, with the bead's close reason (R69)
+		return said + h.closeTournament(ctx, dir, rows, i, "its first bead doubts "+measure+" as a measure; that goes to you in health's next question on its measures")
 	case own < fewestVariants: // the follow-up health filed is none of the first bead's
 		why := fmt.Sprintf("its first bead named %d variants with a hypothesis, and %d are needed", own, fewestVariants)
 		if unstated > 0 {
@@ -656,7 +656,7 @@ func firstPrompt(ctx context.Context, dir string, rows []tRow, w worstReading, e
 	}
 	b.WriteString("\nBefore you name a variant, read outside the repo: the vault's research nugs and inquiries on this subject (mnemd recall '<the problem the measure sees>'), and how others solve the same problem (search the web). In each variant bead's description, name the sources that shaped it.\n")
 	if plateau {
-		fmt.Fprintf(&b, "The control won the last %s tournaments on this measure. If what you read shows the measure itself is wrong, file no variant; put it to dk instead: bd update %s --add-label %s, then bd close %s --reason '<why the measure misleads>'. He decides on it in the monthly question.\n", plateauSaid, first, labelInDoubt, first)
+		fmt.Fprintf(&b, "The control won the last %s tournaments on this measure. If what you read shows the measure itself is wrong, file no variant; put it to dk instead: bd update %s --add-label %s, then bd close %s --reason '<why the measure misleads>'. He decides on it in health's next question on its measures.\n", plateauSaid, first, labelInDoubt, first)
 	}
 	fmt.Fprintf(&b, "\nFile one bead for each idea for a variant, under the epic, labelled variant: bd create '<what it changes>' -t task --parent %s --labels %s --description '<what it changes>\n\n%s %s <up or down>, because <why: the educated guess, and the sources behind it>'. "+
 		"The %s line is the variant's hypothesis: which way it expects %s's held-back score on the test bench to move, which its measurement will say held or not; health builds no variant without one. "+
