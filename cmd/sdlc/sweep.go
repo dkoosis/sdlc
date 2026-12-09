@@ -753,7 +753,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				starting.Lock()
 				leftEnded.Store(true)
 				starting.Unlock()
-				line = b.ID + " " + b.Title + ": stopped, " + errLeft.Error() + "; the sweep starts no more builders"
+				line = b.ID + " " + b.Title + ": " + sw.Builder + ": stopped, " + errLeft.Error() + "; the sweep starts no more builders"
 			}
 			r.err = write(out, line+"\n")
 			sw.status.stopped(b.ID)
