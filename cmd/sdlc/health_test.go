@@ -279,6 +279,19 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 	if e := beads[epic]; e.Title != healthEpic || e.Type != typeEpic {
 		t.Errorf("the epic is %+v", e)
 	}
+	if e := beads[epic]; !strings.Contains(e.Description, "runs lintbrush's reviews on the packages that changed on main") {
+		t.Errorf("the Go repo's health epic's goal:\n%s", e.Description)
+	}
+	// lib has no go.mod, so lintbrush skips it; its health epic, made for
+	// its clutter ask, names the checks that file there (ccp-n0mc.8)
+	var libBeads []bead
+	must(t, json.Unmarshal([]byte(w.must(lib, "bd", "list", "--all", "--json", "--limit", "0", "--type", "epic")), &libBeads))
+	if len(libBeads) != 1 || libBeads[0].Title != healthEpic {
+		t.Fatalf("lib's epics: %+v", libBeads)
+	}
+	if goal := libBeads[0].Description; strings.Contains(goal, "runs lintbrush's reviews") || !strings.Contains(goal, "review escapes") || !strings.Contains(goal, "bd lint") || !strings.Contains(goal, "the epic check") || !strings.Contains(goal, "North Star") {
+		t.Errorf("the non-Go repo's health epic's goal:\n%s", goal)
+	}
 	if b := beads[plain]; b.Parent != epic || needsDK(b) || !strings.Contains(b.Description, "Where: pkg/a/a_test.go:3") {
 		t.Errorf("the finding's bead is %+v", b)
 	}
