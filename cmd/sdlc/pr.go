@@ -146,8 +146,15 @@ func (p pr) ci() string {
 }
 
 // sourceWait is how long a source other than bd may take before the banner
-// goes on without it, well inside the hook's 30s.
-var sourceWait = 3 * time.Second
+// goes on without it, well inside the hook's 30s. SDLC_SOURCE_WAIT, a
+// test's, sets it: on a loaded CI runner a fake gh took over 3s to answer,
+// and the banner gained a line a test did not expect (sdlc-c5i6).
+var sourceWait = func() time.Duration {
+	if d, err := time.ParseDuration(os.Getenv("SDLC_SOURCE_WAIT")); err == nil {
+		return d
+	}
+	return 3 * time.Second
+}()
 
 // mergedWait is sourceWait for the merged PRs' reads: GitHub takes about 6s
 // to give twenty PRs' checks, files and reviews.
