@@ -105,6 +105,10 @@ func hook(out io.Writer, wait time.Duration, report func() (shown, agent string,
 // vault root and the page's notes (pageNotes), that goes into the session's
 // context.
 func reports(ctx context.Context, cli CLI, root string) (shown, agent string, err error) {
+	due := make(<-chan string)
+	if cli.Hook {
+		due = dueContext(ctx, root, cli.Vault)
+	}
 	var star link
 	var page string
 	if isVault(cli.Vault, root) {
@@ -150,6 +154,7 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	agent = banner(v, plain, 80) + skillNote(v.next) + page
 	agent += <-notes
 	if cli.Hook {
+		agent += <-due
 		if v.recap == noRecap {
 			v.recap = standing(ctx, root, cli.Vault, bannerStyle())
 		}
