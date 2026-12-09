@@ -236,7 +236,13 @@ func fixBlame(ctx context.Context, hash, diff string) (map[string][]blameLine, e
 		out, _ := command(ctx, "git", "show", hash+":"+path) // a file it cannot read carries nothing
 		return out
 	}
-	for path, hunks := range changed(diff, unextended(diff, src)) {
+	// seen is whether lit, a Go literal, is anywhere in the tree the fix
+	// changed: a const that names it names a case the code had.
+	seen := func(lit string) bool {
+		out, _ := command(ctx, "git", "grep", "-l", "-F", lit, hash+"^") // a tree it cannot search hides nothing
+		return strings.TrimSpace(out) != ""
+	}
+	for path, hunks := range changed(diff, unextended(diff, src, seen)) {
 		// blame -C finds a move only in a block of 20 letters or more of the
 		// lines it is asked about, so each run is blamed with blamePad lines
 		// either side and only its own lines are kept: a short line a split
@@ -374,12 +380,14 @@ func blamable(path, line string) bool {
 // through the lines #503 wrote, and named it in their error). So too a
 // Go line whose one part the fix moves into a function it adds, which
 // returns that part (extracted). A new case counts as widened too when it
-// names a const or var the fix adds, and two lines that serve only that
+// names a const or var the fix adds whose literal the tree before it never
+// held (seen): a const for a value the old code had, as a missed case is,
+// still blames. Two lines that serve only that
 // case blame no one: a message whose case name becomes the subject the if
 // above it tests (recased), and a named part the fix adds to only inside
 // "if … == <new case> {" (named). mnemd's fix #1313 added face-page-size
 // so to lines #1118, #1219 and #1147 wrote.
-func unextended(diff string, src func(path string) string) func(path, line string, at int) bool {
+func unextended(diff string, src func(path string) string, seen func(lit string) bool) func(path, line string, at int) bool {
 	added := map[string][]string{}
 	declared := map[string]bool{}
 	targets, rewritten := map[string]bool{}, map[string]bool{}
@@ -393,7 +401,7 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 	prevHunk := -1
 	runs := map[string][][]string{}                           // by Go file, each hunk's added lines, trimmed
 	funcs := map[string]bool{}                                // the functions the fix adds
-	consts, oldConsts := map[string]bool{}, map[string]bool{} // each const or var an added, or a deleted, Go line declares at the left margin
+	consts, oldConsts := map[string]bool{}, map[string]bool{} // each const or var an added Go line declares at the left margin, true when its literal is new; each a deleted one did
 	type decl struct {
 		path, name string
 		at         int // its line in the fixed file, or the one a deleted line came before
@@ -431,10 +439,10 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 				gone[d.oldPath+" "+m[1]] = true
 			}
 		}
-		if m := newConst.FindStringSubmatch(d.text); m != nil && filepath.Ext(d.oldPath) == ".go" {
+		if m := newConst.FindStringSubmatch(d.text); m != nil && filepath.Ext(d.oldPath+d.newPath) == ".go" {
 			switch d.sign {
 			case '+':
-				consts[m[1]] = true
+				consts[m[1]] = m[2] != "" && !seen(m[2])
 			case '-':
 				oldConsts[m[1]] = true
 			}
@@ -482,7 +490,8 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		delete(consts, n) // one the fix only rewrote is not new
 	}
 	// fresh is whether Go code x calls a function the fix adds or names a
-	// const or var it adds: a case only the fix has a word for.
+	// const or var it adds set to a literal new to the tree: a case only
+	// the fix has a word for.
 	fresh := func(x string) bool {
 		return slices.ContainsFunc(called.FindAllStringSubmatch(x, -1), func(m []string) bool { return funcs[m[1]] }) ||
 			slices.ContainsFunc(goWord.FindAllString(x, -1), func(w string) bool { return consts[w] })
@@ -920,8 +929,9 @@ func inLiteral(code string) bool {
 }
 
 // newConst finds the name of a Go const or var a line declares at the
-// left margin, m[1].
-var newConst = regexp.MustCompile(`^(?:const|var) ([A-Za-z_]\w*)\b`)
+// left margin, m[1], and the string or number literal it is set to, m[2],
+// or "".
+var newConst = regexp.MustCompile(`^(?:const|var) ([A-Za-z_]\w*)\b(?:[^=]*= ("(?:[^"\\]|\\.)*"|\d+)\s*(?://.*)?$)?`)
 
 // goWord finds each Go name or keyword.
 var goWord = regexp.MustCompile(`[A-Za-z_]\w*`)

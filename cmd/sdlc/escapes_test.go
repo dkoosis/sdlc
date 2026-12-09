@@ -480,8 +480,8 @@ func TestEscapes(t *testing.T) {
 	// (#601's), a message whose literal case name becomes the code the if
 	// tests (#602's), and a call whose argument is first named, then added
 	// to only under "if flag() == codeNew" (#603's). The same fix with a
-	// const it did not add, a reworded message and an add not under the new
-	// case still blames each (#605).
+	// new const for a value the code already had, a reworded message and an
+	// add not under the new case still blames each (#605).
 	rf := func(cond, msg, extra, ret string) string {
 		return "package a\n\nconst codeOld = \"old\"\n\nconst codeOther = \"other\"\n\nfunc R(code, body string) string {\n\tif " + cond + " {\n\t\tsay(" + msg + ")\n\t}\n" + extra + "\treturn " + ret + "\n}\n"
 	}
@@ -493,8 +493,8 @@ func TestEscapes(t *testing.T) {
 	widen := func(cond, msg, guard string) string {
 		return rf(cond, msg, "\t// the history goes with it\n\ttext := body\n\tif "+guard+" {\n\t\ttext += history\n\t}\n", "rewrite(text)")
 	}
-	commit("fix: r (#604)", map[string]string{"rf1.go": strings.Replace(widen("code == codeOld || code == codeNew", `code + ": polish rewrites it, by rule " + code`, "flag() == codeNew"), "\n\nconst codeOther", "\n\nconst codeNew = \"new\"\n\nconst codeOther", 1)})
-	commit("fix: r (#605)", map[string]string{"rf2.go": widen("code == codeOld || code == codeOther", `code + ": polish skips it, by rule " + code`, "body != \"\"")})
+	commit("fix: r (#604)", map[string]string{"rf1.go": strings.Replace(widen("code == codeOld || code == codeNew", `code + ": polish rewrites it, by rule " + code`, "flag() == codeNew"), "\n\nconst codeOther", "\n\nconst codeNew = \"face-new\"\n\nconst codeOther", 1)})
+	commit("fix: r (#605)", map[string]string{"rf2.go": strings.Replace(widen("code == codeOld || code == codeAgain", `code + ": polish skips it, by rule " + code`, "body != \"\""), "\n\nconst codeOther", "\n\nconst codeAgain = \"other\"\n\nconst codeOther", 1)})
 	if got, err := readFixes(t.Context(), []pr{{Number: 604}, {Number: 605}}); err != nil || len(got) != 2 || len(got[0].wrote) != 0 || !slices.Equal(got[1].wrote, []string{"(#601)", "(#602)", "(#603)"}) {
 		t.Fatalf("readFixes = %+v, %v, want #604 to blame no one and #605 #601, #602 and #603", got, err)
 	}

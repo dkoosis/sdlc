@@ -26,7 +26,7 @@ func TestWidenedAnywhere(t *testing.T) {
 				for _, fixed := range fixes {
 					body := fixed + "\n}\n\nfunc " + name + "(x string, _ ...string) bool {\n\treturn x == \"\"\n}\n"
 					diff := "--- a/x.go\n+++ b/x.go\n@@ -1 +1,5 @@\n-" + old + "\n+" + strings.ReplaceAll(strings.TrimSuffix(body, "\n"), "\n", "\n+") + "\n"
-					if got := changed(diff, unextended(diff, func(string) string { return body })); len(got) != 0 {
+					if got := changed(diff, unextended(diff, func(string) string { return body }, func(string) bool { return false })); len(got) != 0 {
 						t.Errorf("%s\n -> %s\nblames %v, want no one", old, fixed, got)
 					}
 				}
