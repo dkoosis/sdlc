@@ -174,10 +174,20 @@ func (h Health) escapes(ctx context.Context, dir string, start time.Time) nightC
 	}
 	// readFixes reads local main, so a fix merged on GitHub but not yet on it
 	// is not seen: the read counts only up to main's tip, and that fix is read
-	// the night main has it.
-	if tip, err := command(ctx, "git", "log", "-1", "--format=%cI", "main"); err == nil {
-		if t, err := time.Parse(time.RFC3339, strings.TrimSpace(tip)); err == nil && t.Before(now) {
-			now = t.UTC()
+	// the night main has it. The tip's fix counts by GitHub's merge time,
+	// which can fall a second after its commit's, so it is not read again
+	// (sdlc-v2y3.64: #875, read at main's tip, was filed twice).
+	if tip, err := command(ctx, "git", "log", "-1", "--format=%cI %s", "main"); err == nil {
+		at, subject, _ := strings.Cut(strings.TrimSpace(tip), " ")
+		if t, err := time.Parse(time.RFC3339, at); err == nil {
+			if m := mergedAs.FindStringSubmatch(subject); m != nil {
+				if n, _ := strconv.Atoi(m[1]); byNum[n].MergedAt.After(t) {
+					t = byNum[n].MergedAt
+				}
+			}
+			if t.Before(now) {
+				now = t.UTC()
+			}
 		}
 	}
 	record := func() { _ = setStateAt(dir, "escapes", now, "") } // a failed write reads these again next night
