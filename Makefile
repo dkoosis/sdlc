@@ -1,8 +1,8 @@
 # sdlc Makefile
 #
-# check   — vet + lint + nilcheck + test + dupe + build + budget. Pre-commit; required in CI; no network
-#           once nilaway and jscpd are cached.
-# audit   — check (nilcheck and dupe with it) + race + fuzz + deadcode + vuln (ferret's, plus deadcode); the race run
+# check   — vet + lint + nilcheck + deadcode + test + dupe + build + budget. Pre-commit; required in CI; no network
+#           once nilaway, deadcode and jscpd are cached.
+# audit   — check (nilcheck, deadcode and dupe with it) + race + fuzz + vuln (ferret's, plus deadcode); the race run
 #           takes the scenarios too. CI runs it daily on main.
 #
 # The gate is ferret's (bead sdlc-bocv): .golangci.yml and .golangci-rules/ are copies,
@@ -48,7 +48,7 @@ LDFLAGS := -X main.version=$(VERSION)
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "%-14s %s\n", $$1, $$2}'
 
-check: vet lint nilcheck test dupe build budget ## Fast gate: vet + lint + nilcheck + test + dupe + build + budget; no network once nilaway and jscpd are cached
+check: vet lint nilcheck deadcode test dupe build budget ## Fast gate: vet + lint + nilcheck + deadcode + test + dupe + build + budget; no network once nilaway, deadcode and jscpd are cached
 	@echo "=== check pass ==="
 
 vet: ## go vet
@@ -96,7 +96,8 @@ dupe: ## Fail on code copied within production code (jscpd, pinned; tests may re
 nilcheck: ## Run nilaway (pinned); part of check
 	$(HEAVY) go run go.uber.org/nilaway/cmd/nilaway@$(NILAWAY_VER) -include-pkgs=github.com/dkoosis/sdlc ./...
 
-# deadcode and vuln run only in audit. Each fetches its pinned tool, so each needs the network.
+# deadcode runs in check, so a function only a test calls stops the ship, not the nightly audit (#855,
+# fixed by #926). It and vuln each fetch a pinned tool, so each needs the network once; deadcode is then cached.
 # deadcode lists each function no path from main reaches, and exits 0 either way,
 # so the target fails on any output.
 deadcode: ## Fail on any function unreachable from main (deadcode, pinned)
@@ -107,7 +108,7 @@ deadcode: ## Fail on any function unreachable from main (deadcode, pinned)
 vuln: ## Scan for known vulnerabilities (govulncheck, pinned)
 	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VER) ./...
 
-audit: check race fuzz deadcode vuln ## Exhaustive gate: check (nilcheck and dupe with it) + race + fuzz + deadcode + vuln
+audit: check race fuzz vuln ## Exhaustive gate: check (nilcheck, deadcode and dupe with it) + race + fuzz + vuln
 	@echo "=== audit pass ==="
 
 build: ## Build .bin/sdlc, which bin/sdlc runs (version-stamped)
