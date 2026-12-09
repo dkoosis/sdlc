@@ -811,19 +811,13 @@ func (h Health) closeWon(ctx context.Context, dir string) []string {
 // when no comment after it was written on or after that day, its check;
 // "" when none keeps the epic open.
 func keptUnchecked(cs []comment) (day, why string) {
-	at := -1
-	for i, c := range cs {
-		if _, _, ok := keptUntil(c.Text); ok {
-			at = i
+	for _, c := range cs {
+		if d, w, ok := keptUntil(c.Text); ok {
+			day, why = d, w // the newest wins
+			continue
 		}
-	}
-	if at < 0 {
-		return "", ""
-	}
-	day, why, _ = keptUntil(cs[at].Text)
-	for _, c := range cs[at+1:] {
-		if t, err := time.Parse(time.RFC3339, c.CreatedAt); err == nil && t.Local().Format(time.DateOnly) >= day {
-			return "", ""
+		if t, err := time.Parse(time.RFC3339, c.CreatedAt); err == nil && day != "" && t.Local().Format(time.DateOnly) >= day {
+			day, why = "", "" // its check is recorded
 		}
 	}
 	return day, why
