@@ -112,7 +112,8 @@ func TestScenarioNextIgnoresQuestion(t *testing.T) {
 
 // In a repo, the step names the oldest bet past its date, then the oldest
 // stalled bead, before any ready bead, whether or not either is in an epic;
-// never a bead blocked on a question for dk (R84, sdlc-jg91.5).
+// never a bead blocked on a question for dk (R84, sdlc-jg91.5). A stalled
+// bead whose PR merged is owed a close, not a resumption (sdlc-e2rp).
 func TestScenarioStepNamesDue(t *testing.T) {
 	w := newWorld(t)
 	_, ready := w.epic()
@@ -142,6 +143,12 @@ func TestScenarioStepNamesDue(t *testing.T) {
 	if got, want := step(), "▶ build · "+stalled+" stalled since "+md(-4)+", no PR  →  resume it, or defer it with a date and a one-line reason"; got != want {
 		t.Errorf("a stalled bead outside any epic and a ready epic bead:\ngot  %s\nwant %s", got, want)
 	}
+	// its PR merged after that work, so it is owed a close, not a resumption (sdlc-e2rp)
+	w.write("gh/merged-named", `[{"data":{"search":{"nodes":[{"number":12,"title":"feat: x","headRefName":"`+stalled+`-work","body":"Closes: `+stalled+`","url":"https://github.com/o/app/pull/12","mergedAt":"`+now.AddDate(0, 0, -3).Format(time.RFC3339)+`"}]}}}]`)
+	if got, want := step(), "▶ build · "+stalled+"'s work merged in app#12 on "+md(-3)+", bead still open  →  close it, or say what is left"; got != want {
+		t.Errorf("a stalled bead whose PR merged:\ngot  %s\nwant %s", got, want)
+	}
+	must(t, os.Remove(filepath.Join(w.dir, "gh", "merged-named")))
 	// blocked on a question for dk, it is not the step: the ready bead is
 	question := w.bd("create", "which line ships?", "-l", "needs-dk", "--silent")
 	w.bd("dep", "add", stalled, question)

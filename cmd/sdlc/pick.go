@@ -434,6 +434,8 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			skip[all[k].ID] = true
 		}
 	}
+	// a bead whose work merged is owed a close, which is not a builder's to judge (sdlc-e2rp)
+	st.due = slices.DeleteFunc(slices.Clone(st.due), func(o owed) bool { return o.merged != nil })
 	if o, ok := st.dueBead(func(b bead) bool {
 		why, _ := sibling(b)
 		return tried[b.ID] || why != "" || prFor(prs, b.ID) != nil || slices.Contains(b.Labels, stoppedTwice) || holdOf(known, b) != ""

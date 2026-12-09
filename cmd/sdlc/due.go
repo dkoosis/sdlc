@@ -41,6 +41,10 @@ type owed struct {
 	line string
 	past bool
 	b    bead
+	// worked says at is a commit on the bead's branch, not its update
+	worked bool
+	// merged is the PR that closed the bead's work, which is owed a close
+	merged *pr
 }
 
 // dueStatus prints what open work is owed in every repo health walks,
@@ -247,12 +251,73 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 	if err != nil {
 		return found, name + " · stalled beads not read: GitHub did not answer"
 	}
+	var left []owed
 	for i := range quiet {
 		if o := quiet[i]; prFor(open, o.b.ID) == nil && prFor(elsewhere, o.b.ID) == nil {
-			found = append(found, o)
+			left = append(left, o)
 		}
 	}
-	return found, ""
+	if err := markMerged(ctx, dir, left); err != nil {
+		return found, name + " · stalled beads not read: GitHub did not answer"
+	}
+	return append(found, left...), ""
+}
+
+// markMerged marks each stalled bead of quiet whose work merged as owed a
+// close, not a resumption (sdlc-e2rp): status --due, the banner's step and
+// the sweep's pick all read it.
+func markMerged(ctx context.Context, dir string, quiet []owed) error {
+	merged, err := mergedFor(ctx, dir, quiet)
+	if err != nil {
+		return err
+	}
+	for i := range quiet {
+		o := &quiet[i]
+		// work on its branch after the merge is not done, so it stays stalled
+		if p := lastMerged(merged, o.b.ID); p != nil && (!o.worked || !o.at.After(p.MergedAt)) {
+			o.at, o.merged = p.MergedAt, p
+			o.line = o.b.ID + " · work merged in " + p.name() + " on " + p.MergedAt.Local().Format("01-02") + ", bead still open: close it or say what is left · " + o.b.Title
+		}
+	}
+	return nil
+}
+
+// lastMerged is the PR of merged that closes bead id and merged last, as
+// prFor tells, or nil; GitHub's search lists by match, not by date.
+func lastMerged(merged []pr, id string) *pr {
+	var last *pr
+	for i := range merged {
+		if p := prFor(merged[i:i+1], id); p != nil && (last == nil || p.MergedAt.After(last.MergedAt)) {
+			last = p
+		}
+	}
+	return last
+}
+
+// mergedBatch is how many beads one search of merged PRs asks for: GitHub
+// takes at most five ORs in a query.
+const mergedBatch = 6
+
+// mergedFor is the merged PRs, in any repo of the owner of the repo at dir,
+// whose title or body names a bead of quiet (GitHub's search does not read
+// a branch); prFor picks which one closes which. Each search has its own
+// sourceWait, so the reads before it do not use up its time.
+func mergedFor(ctx context.Context, dir string, quiet []owed) ([]pr, error) {
+	var all []pr
+	for batch := range slices.Chunk(quiet, mergedBatch) {
+		gh, cancel := context.WithTimeout(ctx, sourceWait)
+		ids := make([]string, len(batch))
+		for i := range batch {
+			ids[i] = `"` + batch[i].b.ID + `"`
+		}
+		prs, err := searchPRsIn[pr](gh, dir, "user:{owner} is:pr is:merged "+strings.Join(ids, " OR "), "number title body url headRefName mergedAt")
+		cancel()
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, prs...)
+	}
+	return all, nil
 }
 
 // owedOf is, of the repo at dir with beads bs, the bets due and the beads
@@ -275,29 +340,29 @@ func owedOf(ctx context.Context, dir string, bs []bead, now time.Time) (found, q
 			continue
 		}
 		last, _ := time.Parse(time.RFC3339, b.UpdatedAt)
-		where := "no branch"
+		where, worked := "no branch", false
 		for _, br := range branches {
 			if !strings.HasPrefix(br, b.ID+"-") {
 				continue
 			}
 			if at, ok := workAt(ctx, dir, br, mains); ok && (where == "no branch" || at.After(last)) {
-				where, last = "branch "+br, at
+				where, last, worked = "branch "+br, at, true
 			}
 		}
 		if last.IsZero() || now.Sub(last) < stalledAfter {
 			continue
 		}
-		quiet = append(quiet, owed{last, b.ID + " · stalled since " + last.Local().Format("01-02") + " · " + where + ", no PR · " + b.Title, true, *b})
+		quiet = append(quiet, owed{last, b.ID + " · stalled since " + last.Local().Format("01-02") + " · " + where + ", no PR · " + b.Title, true, *b, worked, nil})
 	}
 	return found, quiet
 }
 
 // dueOf is the bets due and, when prsRead, the stalled beads of the repo
 // at the working dir with beads all, oldest first: a stalled bead is one
-// with no PR, so its PRs must have been read.
+// with no PR, so its PRs, merged ones too, must have been read.
 func dueOf(ctx context.Context, all []bead, prsRead bool) []owed {
 	found, quiet := owedOf(ctx, ".", all, time.Now())
-	if prsRead {
+	if prsRead && (len(quiet) == 0 || markMerged(ctx, ".", quiet) == nil) {
 		found = append(found, quiet...)
 	}
 	slices.SortStableFunc(found, func(a, b owed) int { return a.at.Compare(b.at) })
