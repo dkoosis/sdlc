@@ -87,7 +87,7 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 			h.say(out, start, dir, said)
 		}
 		if now := measuresOf(now); len(now) > 0 {
-			if asked := h.askMonthly(ctx, dir, start, now, ledger[realDir(dir)]); asked != "" {
+			if asked := h.askSharp(ctx, dir, start, now, ledger[realDir(dir)]); asked != "" {
 				h.say(out, start, dir, asked)
 			}
 		}
