@@ -923,6 +923,15 @@ func (h Health) file(ctx context.Context, wk repoWeek, found []healthFinding) []
 	return append([]string{line}, said...)
 }
 
+// healthGoalGo is the goal of a Go repo's health epic: lintbrush's weekly
+// reviews file there.
+const healthGoalGo = "Each week sdlc health runs lintbrush's reviews on the packages that changed on main, and each real finding lands here as a bead the sweep can build."
+
+// healthGoalNotGo is the goal of the health epic in a repo without go.mod,
+// which lintbrush's weekly reviews skip: it names the checks that do file
+// there (ccp-n0mc.8).
+const healthGoalNotGo = "Each night sdlc health's checks that need no session (review escapes since the last night, bd lint on the open epics' beads, the epic check, and the North Star measures and their bets) and each week its clutter check file what they find here as beads the sweep can build. lintbrush reviews Go only, so no weekly review files here."
+
 // healthEpicIn is the id of the health epic in the repo at dir, made when
 // missing, and the titles of its open beads and of all its beads, as
 // sameTitle has them.
@@ -932,6 +941,10 @@ func healthEpicIn(ctx context.Context, dir string) (epic string, open, ever map[
 		return "", nil, nil, err
 	}
 	open, ever = map[string]bool{}, map[string]bool{}
+	// main's go.mod, not the checkout's: the weekly review reads main
+	ref := mainRef(ctx, dir)
+	_, noModule := commandIn(ctx, dir, "git", "cat-file", "-e", ref+":go.mod")
+	goRepo := ref != "" && noModule == nil
 	for i := range all {
 		b := &all[i]
 		ever[sameTitle(b.Title)] = true
@@ -941,13 +954,27 @@ func healthEpicIn(ctx context.Context, dir string) (epic string, open, ever map[
 		open[sameTitle(b.Title)] = true
 		if b.Type == typeEpic && b.Title == healthEpic {
 			epic = b.ID
+			if b.Description == healthEpicGoal(!goRepo) {
+				// go.mod came or went since the epic was made; a goal dk wrote stays.
+				// A failed rewrite stops no filing: the next run tries again.
+				_, _ = commandIn(ctx, dir, "bd", "update", epic, "--description", healthEpicGoal(goRepo))
+			}
 		}
 	}
 	if epic == "" {
-		epic, err = commandIn(ctx, dir, "bd", "create", healthEpic, "-t", "epic", "-p", "2", "--silent", "--description",
-			"## Goal\n\nEach week sdlc health runs lintbrush's reviews on the packages that changed on main, and each real finding lands here as a bead the sweep can build.\n\nNorth Star measure: dk's attention")
+		epic, err = commandIn(ctx, dir, "bd", "create", healthEpic, "-t", "epic", "-p", "2", "--silent", "--description", healthEpicGoal(goRepo))
 	}
 	return epic, open, ever, err
+}
+
+// healthEpicGoal is the description of a health epic: the Go goal in a repo
+// with go.mod, else the goal naming the checks that do file there.
+func healthEpicGoal(goRepo bool) string {
+	goal := healthGoalNotGo
+	if goRepo {
+		goal = healthGoalGo
+	}
+	return "## Goal\n\n" + goal + "\n\nNorth Star measure: dk's attention"
 }
 
 // sameTitle is a title as dedup compares it: case and spacing ignored.

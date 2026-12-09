@@ -279,6 +279,19 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 	if e := beads[epic]; e.Title != healthEpic || e.Type != typeEpic {
 		t.Errorf("the epic is %+v", e)
 	}
+	if e := beads[epic]; !strings.Contains(e.Description, "runs lintbrush's reviews on the packages that changed on main") {
+		t.Errorf("the Go repo's health epic's goal:\n%s", e.Description)
+	}
+	// lib has no go.mod, so lintbrush skips it; its health epic, made for
+	// its clutter ask, names the checks that file there (ccp-n0mc.8)
+	var libBeads []bead
+	must(t, json.Unmarshal([]byte(w.must(lib, "bd", "list", "--all", "--json", "--limit", "0", "--type", "epic")), &libBeads))
+	if len(libBeads) != 1 || libBeads[0].Title != healthEpic {
+		t.Fatalf("lib's epics: %+v", libBeads)
+	}
+	if goal := libBeads[0].Description; strings.Contains(goal, "runs lintbrush's reviews") || !strings.Contains(goal, "review escapes") || !strings.Contains(goal, "bd lint") || !strings.Contains(goal, "the epic check") || !strings.Contains(goal, "North Star") {
+		t.Errorf("the non-Go repo's health epic's goal:\n%s", goal)
+	}
 	if b := beads[plain]; b.Parent != epic || needsDK(b) || !strings.Contains(b.Description, "Where: pkg/a/a_test.go:3") {
 		t.Errorf("the finding's bead is %+v", b)
 	}
@@ -331,6 +344,10 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 		w.must(app, "git", "push", "-q", "origin", "main")
 	}
 	land()
+	// an epic made with the Go goal in a repo without go.mod, as cc-plugins'
+	// was, gets the goal naming the checks that file there
+	goGoal := "## Goal\n\nEach week sdlc health runs lintbrush's reviews on the packages that changed on main, and each real finding lands here as a bead the sweep can build.\n\nNorth Star measure: dk's attention"
+	w.must(lib, "bd", "update", libBeads[0].ID, "--description", goGoal)
 	// a kept worktree that gained a file is the same question, not a new one
 	w.write("projects/dk/lib/.claude/worktrees/wip/z.go", "package main\n")
 	// a second run files nothing again, the long title included, and arete,
@@ -340,6 +357,11 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 	}
 	if got := dkAsked(); got != askedWant || !strings.Contains(clutter, "dk/lib: kept 1 with work not on GitHub\n") {
 		t.Errorf("the second run asked again:\n%s\n%s", got, clutter)
+	}
+	var libEpic []bead
+	must(t, json.Unmarshal([]byte(w.must(lib, "bd", "show", libBeads[0].ID, "--json")), &libEpic))
+	if len(libEpic) != 1 || libEpic[0].Description != libBeads[0].Description {
+		t.Errorf("the second run left lib's health epic with the Go goal: %+v", libEpic)
 	}
 	// the cap stops the run before a review it cannot pay for
 	land()
@@ -627,5 +649,45 @@ func TestHealthKeepsABuilderForBruce(t *testing.T) {
 	}
 	if got := h.builders(h.reviewDollars()); got < s.Dollars {
 		t.Errorf("Bruce's sweep gets $%v for builders, less than one builder's $%v", got, s.Dollars)
+	}
+}
+
+// TestHealthEpicGoalFollowsMain: the health epic's standard goal follows
+// main's go.mod, which the weekly review reads, not the checkout's; and a
+// failed rewrite of the goal still hands back the epic, so the run files.
+func TestHealthEpicGoalFollowsMain(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs the bd template: make audit runs it")
+	}
+	dir := t.TempDir() + "/r"
+	run := func(name string, args ...string) string {
+		t.Helper()
+		out, err := commandIn(t.Context(), dir, name, args...)
+		if err != nil {
+			t.Fatalf("%s %v: %v\n%s", name, args, err, out)
+		}
+		return out
+	}
+	if out, err := command(t.Context(), "cp", "-R", bdTemplate, dir); err != nil {
+		t.Fatal(err, out)
+	}
+	must(t, os.WriteFile(dir+"/go.mod", []byte("module r\n"), 0o644))
+	run("git", "add", "go.mod")
+	run("git", "commit", "-q", "-m", "go")
+	must(t, os.Remove(dir+"/go.mod")) // the checkout has none; main has one
+	id := run("bd", "create", healthEpic, "-t", "epic", "--silent", "--description", healthEpicGoal(false))
+	goal := func() string {
+		var b []bead
+		must(t, json.Unmarshal([]byte(run("bd", "show", id, "--json")), &b))
+		return b[0].Description
+	}
+	if epic, _, _, err := healthEpicIn(t.Context(), dir); err != nil || epic != id || goal() != healthEpicGoal(true) {
+		t.Errorf("main has go.mod, but the epic %q (%v) has the goal:\n%s", epic, err, goal())
+	}
+	run("bd", "update", id, "--description", healthEpicGoal(false))
+	bin := t.TempDir()
+	fakeBins(t, bin, map[string]string{"bd": `[ "$1" = update ] && { echo "bd: database is locked" >&2; exit 1; }; PATH=${PATH#"` + bin + `:"} exec bd "$@"`})
+	if epic, _, _, err := healthEpicIn(t.Context(), dir); err != nil || epic != id {
+		t.Errorf("a failed goal rewrite stopped the filing: %q %v", epic, err)
 	}
 }
