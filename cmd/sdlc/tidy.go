@@ -165,8 +165,8 @@ func (t *tidier) worktrees() error {
 			t.ahead = append(t.ahead, branch)
 			continue
 		}
-		t.land("worktree "+wt, branch, w.head)
 		if t.dry {
+			t.land("worktree "+wt, branch, w.head)
 			t.removed = append(t.removed, "worktree "+wt)
 			continue
 		}
@@ -181,6 +181,9 @@ func (t *tidier) worktrees() error {
 		} else if _, err = t.git("worktree", "remove", "--force", "--force", wt); err != nil {
 			return err
 		}
+		// read after the removal, so no wait on GitHub falls between the
+		// status check and a forced remove; the branch and head still stand
+		t.land("worktree "+wt, branch, w.head)
 		t.removed = append(t.removed, "worktree "+wt)
 	}
 	return nil
@@ -402,7 +405,11 @@ func (t *tidier) landing(branch, rev string) string {
 		return "landed on main"
 	}
 	if branch != "" && t.intoMain != nil {
-		if heads, err := t.intoMain(branch); err == nil && t.shipped(branch, heads) {
+		heads, err := t.intoMain(branch)
+		if err != nil {
+			return "not known to be on main: " + oneLine(err.Error())
+		}
+		if t.shipped(branch, heads) {
 			return "landed on main: a merged PR holds its tip"
 		}
 	}
@@ -417,7 +424,7 @@ func (t *tidier) landing(branch, rev string) string {
 	if r, err := t.git("rev-list", "--count", rev, "--not", "--remotes", "--"); err == nil && r == "0" {
 		return "not on main: its " + commits + " stay on GitHub"
 	}
-	return "not on main: its " + commits + " stay on a local branch"
+	return "not on main: its " + commits + " are on no remote branch"
 }
 
 // shipped reports whether branch's tip is in one of the merged PR heads,

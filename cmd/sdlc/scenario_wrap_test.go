@@ -134,7 +134,7 @@ func TestScenarioWrapCodex(t *testing.T) {
 // work landed on main: a squash-merged branch, whose commits git cherry finds
 // missing, has, through its merged PR; a branch whose PR merged into another
 // base, as a stacked PR into its parent, has not; nor has a pushed worktree
-// with no PR (sdlc-kog3). Its help offers no --unattended: no caller is left.
+// with no PR. When gh cannot say, it says that (sdlc-kog3). Its help offers no --unattended: no caller is left.
 func TestScenarioWrapTidyOnlyPeer(t *testing.T) {
 	w := newWorld(t)
 	w.leaveBranches()
@@ -160,10 +160,16 @@ func TestScenarioWrapTidyOnlyPeer(t *testing.T) {
 exit 0`)
 	peer := "removed: no unfinished worktree: loto shows another session holding the repo: target=a.go owner=12df"
 	done := w.finishedWorktree("done")
+	unread := w.finishedWorktree("unread")
+	w.must(unread, "git", "commit", "-q", "--allow-empty", "-m", "more")
+	w.must(unread, "git", "push", "-q", "origin", "unread")
+	w.write("gh/heads-unread", w.git("rev-parse", "unread"))
+	w.write("gh/intomain-fails-unread", "")
 	landed := "landed on main: a merged PR holds its tip\n"
 	if got, err := w.sdlc("", "wrap", "--tidy-only"); err != nil || !strings.Contains(got, peer) || !strings.Contains(got, "removed: branch merged: "+landed) ||
 		!strings.Contains(got, "removed: worktree "+done+": "+landed) ||
-		!strings.Contains(got, "removed: branch stacked: not on main: a PR not merged into main keeps its 1 commit on GitHub\n") {
+		!strings.Contains(got, "removed: branch stacked: not on main: a PR not merged into main keeps its 1 commit on GitHub\n") ||
+		!strings.Contains(got, "removed: worktree "+unread+": not known to be on main: ") || !strings.Contains(got, "HTTP 502\n") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if exists(done) || w.git("show", "refs/wip/done:wip.txt") != "done" {
