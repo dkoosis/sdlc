@@ -76,7 +76,7 @@ func TestCheckPrompt(t *testing.T) {
 		}
 	}
 	_, step4, _ := strings.Cut(p, "\n4. ")
-	if want := `bd comments add e "` + keptPrefix; !strings.Contains(step4, want) {
+	if want := `bd comments add e "` + keptPrefix + "<YYYY-MM-DD>: "; !strings.Contains(step4, want) {
 		t.Errorf("step 4 lacks %q:\n%s", want, step4)
 	}
 	if ran, closes := strings.Index(step4, "If it has run"), strings.Index(step4, "bd close e"); ran < 0 || closes < ran {
