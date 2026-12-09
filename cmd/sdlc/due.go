@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,11 +25,13 @@ const betSoon = 48 * time.Hour
 const stalledAfter = 48 * time.Hour
 
 // owed is one line of sdlc status --due: a bet due or a stalled bead, the
-// time it is dated by, and whether it counts as past due.
+// time it is dated by, whether it counts as past due, and its bead, which
+// the report's step reads (dueStep).
 type owed struct {
 	at   time.Time
 	line string
 	past bool
+	b    bead
 }
 
 // dueStatus prints what open work is owed in every repo health walks,
@@ -47,8 +48,8 @@ func dueStatus(ctx context.Context, out io.Writer, count bool) error {
 		return err
 	}
 	var lines []string
-	for _, o := range all {
-		lines = append(lines, o.line)
+	for i := range all {
+		lines = append(lines, all[i].line)
 	}
 	lines = append(lines, notes...)
 	if len(lines) == 0 {
@@ -167,8 +168,8 @@ func dueSection(all []owed, gone ...string) string {
 	shown := all[:min(len(all), maxDue)]
 	var b strings.Builder
 	fmt.Fprintf(&b, "\nOpen work due (%d of %d; sdlc status --due):\n", len(shown), len(all))
-	for _, o := range shown {
-		b.WriteString(o.line + "\n")
+	for i := range shown {
+		b.WriteString(shown[i].line + "\n")
 	}
 	if n := len(all) - len(shown); n > 0 {
 		fmt.Fprintf(&b, "%d more: sdlc status --due\n", n)
@@ -188,8 +189,8 @@ func beadRepos(root string) []string {
 // pastDue is how many of all are past due.
 func pastDue(all []owed) int {
 	n := 0
-	for _, o := range all {
-		if o.past {
+	for i := range all {
+		if all[i].past {
 			n++
 		}
 	}
@@ -213,8 +214,39 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 		}
 		return nil, name + " · not read: bd: " + firstLine(why, 100)
 	}
-	var found []owed
-	quiet := map[string]owed{} // by bead id
+	found, quiet := owedOf(ctx, dir, bs, now)
+	if len(quiet) == 0 {
+		return found, ""
+	}
+	var open []pr
+	if remotes, _ := commandIn(ctx, dir, "git", "remote"); remotes == "" {
+		return append(found, quiet...), "" // no GitHub repo, so no PR
+	}
+	ghCtx, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	raw, err := commandIn(ghCtx, dir, "gh", "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body")
+	if err == nil {
+		err = decode(raw, &open)
+	}
+	if err != nil {
+		return found, name + " · stalled beads not read: GitHub did not answer"
+	}
+	// a bead of this repo can ship from another, by a Closes line (sdlc-qzd0)
+	elsewhere, err := searchElsewhereIn(ghCtx, dir, "is:open")
+	if err != nil {
+		return found, name + " · stalled beads not read: GitHub did not answer"
+	}
+	for i := range quiet {
+		if o := quiet[i]; prFor(open, o.b.ID) == nil && prFor(elsewhere, o.b.ID) == nil {
+			found = append(found, o)
+		}
+	}
+	return found, ""
+}
+
+// owedOf is, of the repo at dir with beads bs, the bets due and the beads
+// stalled but for an open PR, which the caller reads.
+func owedOf(ctx context.Context, dir string, bs []bead, now time.Time) (found, quiet []owed) {
 	branches, mains := branchRefs(ctx, dir)
 	for i := range bs {
 		b := &bs[i]
@@ -244,35 +276,9 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 		if last.IsZero() || now.Sub(last) < stalledAfter {
 			continue
 		}
-		quiet[b.ID] = owed{last, b.ID + " · stalled since " + last.Local().Format("01-02") + " · " + where + ", no PR · " + b.Title, true}
+		quiet = append(quiet, owed{last, b.ID + " · stalled since " + last.Local().Format("01-02") + " · " + where + ", no PR · " + b.Title, true, *b})
 	}
-	if len(quiet) == 0 {
-		return found, ""
-	}
-	var open []pr
-	if remotes, _ := commandIn(ctx, dir, "git", "remote"); remotes == "" {
-		return slices.AppendSeq(found, maps.Values(quiet)), "" // no GitHub repo, so no PR
-	}
-	ghCtx, cancel := context.WithTimeout(ctx, sourceWait)
-	defer cancel()
-	raw, err := commandIn(ghCtx, dir, "gh", "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body")
-	if err == nil {
-		err = decode(raw, &open)
-	}
-	if err != nil {
-		return found, name + " · stalled beads not read: GitHub did not answer"
-	}
-	// a bead of this repo can ship from another, by a Closes line (sdlc-qzd0)
-	elsewhere, err := searchElsewhereIn(ghCtx, dir, "is:open")
-	if err != nil {
-		return found, name + " · stalled beads not read: GitHub did not answer"
-	}
-	for id, o := range quiet {
-		if prFor(open, id) == nil && prFor(elsewhere, id) == nil {
-			found = append(found, o)
-		}
-	}
-	return found, ""
+	return found, quiet
 }
 
 // deferred says whether b waits on a defer date still to come.
@@ -303,7 +309,7 @@ func betDue(b bead, now time.Time) (owed, bool) {
 	at, err := time.Parse(time.RFC3339, b.DeferUntil)
 	if err != nil {
 		updated, _ := time.Parse(time.RFC3339, b.UpdatedAt)
-		return owed{updated, b.ID + " · bet incomplete: no date", false}, true
+		return owed{at: updated, line: b.ID + " · bet incomplete: no date", b: b}, true
 	}
 	if at.Sub(now) > betSoon {
 		return owed{}, false
@@ -315,7 +321,7 @@ func betDue(b bead, now time.Time) (owed, bool) {
 	} else {
 		line += fmt.Sprintf("run `%s` · baseline %v, expected %v", replay, b.Metadata["baseline"], b.Metadata["expected"])
 	}
-	return owed{at, line, at.Before(now)}, true
+	return owed{at: at, line: line, past: at.Before(now), b: b}, true
 }
 
 // branchRefs is the local branches of the repo at dir, but main, and the

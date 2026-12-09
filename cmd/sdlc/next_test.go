@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,6 +102,53 @@ func TestScenarioNextIgnoresQuestion(t *testing.T) {
 	want := "▶ build · nothing in progress, " + bead + " is ready  →  start " + bead
 	if !strings.Contains(before, want) || !strings.Contains(after, want) {
 		t.Errorf("want %q with and without the question; got\n%s\nthen\n%s", want, before, after)
+	}
+}
+
+// In a repo, the step names the oldest bet past its date, then the oldest
+// stalled bead, before any ready bead, whether or not either is in an epic;
+// never a bead blocked on a question for dk (R84, sdlc-jg91.5).
+func TestScenarioStepNamesDue(t *testing.T) {
+	w := newWorld(t)
+	_, ready := w.epic()
+	now := time.Now()
+	md := func(d int) string { return now.AddDate(0, 0, d).Format("01-02") }
+	step := func() string {
+		t.Helper()
+		out, err := w.sdlc("")
+		must(t, err)
+		for l := range strings.Lines(out) {
+			if strings.HasPrefix(l, "▶") {
+				return strings.TrimSpace(l)
+			}
+		}
+		t.Fatalf("no step in\n%s", out)
+		return ""
+	}
+	// a bead a session started outside any epic, its branch last touched 4 days ago
+	stalled := w.bd("create", "delegate line", "--silent")
+	w.bd("update", stalled, "--status", "in_progress", "--assignee", "dk")
+	w.git("switch", "-q", "-c", stalled+"-work")
+	env := w.env
+	w.env = append(slices.Clone(env), "GIT_COMMITTER_DATE="+now.AddDate(0, 0, -4).Format(time.RFC3339))
+	w.git("commit", "-q", "--allow-empty", "-m", "work")
+	w.env = env
+	w.git("switch", "-q", "main")
+	if got, want := step(), "▶ build · "+stalled+" stalled since "+md(-4)+", no PR  →  resume it, or defer it with a date and a one-line reason"; got != want {
+		t.Errorf("a stalled bead outside any epic and a ready epic bead:\ngot  %s\nwant %s", got, want)
+	}
+	// blocked on a question for dk, it is not the step: the ready bead is
+	question := w.bd("create", "which line ships?", "-l", "needs-dk", "--silent")
+	w.bd("dep", "add", stalled, question)
+	if got := step(); !strings.HasPrefix(got, "▶ build · nothing in progress, "+ready+" is ready") {
+		t.Errorf("a stalled bead blocked on a needs-dk bead is the step: %s", got)
+	}
+	w.bd("close", question)
+	// a bet past its date comes before the stalled bead
+	bet := w.bd("create", "saves rise with the reminder", "-l", "bet", "--defer", now.AddDate(0, 0, -1).Format(time.DateOnly), "--silent",
+		"--metadata", `{"replay":"echo 1","baseline":"0 (12-01)","expected":"1"}`)
+	if got, want := step(), "▶ learn · "+bet+"'s bet was due "+md(-1)+"  →  read its bet and do what the verdict says"; got != want {
+		t.Errorf("a past-due bet and a stalled bead:\ngot  %s\nwant %s", got, want)
 	}
 }
 

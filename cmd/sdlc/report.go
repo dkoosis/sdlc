@@ -354,6 +354,13 @@ func report(ctx context.Context, star link) (view, error) {
 		}
 	}
 	s.noStar, s.draft = star == starMissing || star.page, draftBead(bs.open())
+	s.all = bs.all
+	bets, quiet := owedOf(ctx, ".", bs.all, time.Now())
+	if g.note == "" && g.elsewhereNote == "" { // a stalled bead is one with no PR, so its PRs must have been read
+		bets = append(bets, quiet...)
+	}
+	slices.SortStableFunc(bets, func(a, b owed) int { return a.at.Compare(b.at) })
+	s.due = bets
 	v.next = nextStep(s, found, w)
 	v.notes = slices.Insert(v.notes, plugins, <-fresh...)
 	for _, n := range []string{g.note, g.mergedNote, g.elsewhereNote} {
