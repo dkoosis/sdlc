@@ -162,13 +162,17 @@ func TestScenarioStepNamesDue(t *testing.T) {
 	if got := step(); got != betStep {
 		t.Errorf("a past-due bet and a stalled bead:\ngot  %s\nwant %s", got, betStep)
 	}
-	// the sweep takes the same beads first, one builder at a time: the bet, then the stalled bead, then the ready one
+	// the sweep takes the same beads first, one builder at a time; an older
+	// bet a session holds with no live lease, as one waiting on dk does, it passes over
+	held := w.bd("create", "an older bet", "-l", "bet", "--defer", now.AddDate(0, 0, -2).Format(time.DateOnly), "--silent",
+		"--metadata", `{"replay":"echo 1","baseline":"0 (12-01)","expected":"1"}`)
+	w.bd("update", held, "--status", "in_progress", "--assignee", "other-session")
 	w.script("claude", noPlugins+`sed -n 's/^Build bead \([^ ]*\).*/\1/p' >> "$WORLD/built"`)
 	if got, err := w.sdlc("", "sweep", "--builders", "1"); err != nil {
 		t.Fatalf("the sweep failed: %v\n%s", err, got)
 	}
-	if b, _ := os.ReadFile(w.dir + "/built"); !strings.HasPrefix(string(b), bet+"\n"+stalled+"\n") {
-		t.Errorf("the sweep built %q, want %s then %s first", b, bet, stalled)
+	if b, _ := os.ReadFile(w.dir + "/built"); !strings.HasPrefix(string(b), bet+"\n"+stalled+"\n") || strings.Contains(string(b), held) {
+		t.Errorf("the sweep built %q, want %s then %s first, and not %s", b, bet, stalled, held)
 	}
 }
 

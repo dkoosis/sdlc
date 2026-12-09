@@ -121,7 +121,8 @@ func (s state) dueStep() (step, bool) {
 // dueBead is the repo's oldest bet past its date, else its oldest stalled
 // bead, of those pass does not pass over; never one that waits on dk (a
 // needs-dk bead, one blocked by an open one or with an open one under it),
-// is in an open PR, or another actor's live claim holds. The banner and
+// is in an open PR, or another actor's live claim holds, or, for a bet, any
+// claim of another actor's but an ended sweep's. The banner and
 // the sweep both take it first (dueStep, pickBead).
 func (s state) dueBead(pass func(bead) bool) (owed, bool) {
 	byID, now := indexBeads(s.all), time.Now()
@@ -139,6 +140,11 @@ func (s state) dueBead(pass func(bead) bool) (owed, bool) {
 		switch {
 		case !o.past || waitsOnDK(o.b) || s.inPR(o.b.ID) || pass(o.b) || o.b.Assignee != s.me && claimLive(o.b, now):
 		case slices.Contains(o.b.Labels, "bet"):
+			// a stalled bead's claim has lapsed 48 hours, so it is taken up; a
+			// bet's may have lapsed minutes ago, while its session waits on dk
+			if s.heldElsewhere(o.b) {
+				continue
+			}
 			return *o, true
 		case stalled == nil:
 			stalled = o
