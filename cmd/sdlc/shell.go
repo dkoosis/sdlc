@@ -45,20 +45,29 @@ func command(ctx context.Context, name string, args ...string) (string, error) {
 	return commandIn(ctx, "", name, args...)
 }
 
-// ghOnceMore is the context key that has commandIn run a failed gh call once
-// more after ghRetryWait: --outcomes --readings makes many gh calls, and one
-// 502 or TLS timeout among them cost sdlc its weekly North Star reading
-// (sdlc-v2y3.15). Its value is the context the reading began with, which the
-// second call runs under: a source's own short deadline, as rating's 3s,
+// ghOnceMore is the context key that has commandIn run a failed gh call
+// again, ghRetryWait apart: --outcomes --readings makes many gh calls, and
+// one 502 or TLS timeout among them cost sdlc its weekly North Star reading
+// (sdlc-v2y3.15). Its value is the context the reading began with, which
+// each later call runs under: a source's own short deadline, as rating's 3s,
 // would end before the wait does.
 type ghOnceMore struct{}
 
-// ghRetryWait is how long a failed gh call waits before it runs once more.
+// ghMore is the context key for how many times more a failed gh call runs.
+type ghMore struct{}
+
+// ghRetryWait is how long a failed gh call waits before it runs again.
 const ghRetryWait = 2 * time.Second
 
 // withGHRetry is ctx, under which each gh call that fails runs once more.
 func withGHRetry(ctx context.Context) context.Context {
-	return context.WithValue(ctx, ghOnceMore{}, ctx)
+	return withGHRetries(ctx, 1)
+}
+
+// withGHRetries is ctx, under which each gh call that fails runs up to more
+// times again.
+func withGHRetries(ctx context.Context, more int) context.Context {
+	return context.WithValue(context.WithValue(ctx, ghOnceMore{}, ctx), ghMore{}, more)
 }
 
 // commandIn is command run in dir; "" is this directory.
@@ -66,17 +75,31 @@ func commandIn(ctx context.Context, dir, name string, args ...string) (string, e
 	began := time.Now()
 	out, err := runIn(ctx, dir, name, args...)
 	outer, ok := ctx.Value(ghOnceMore{}).(context.Context)
+	more, _ := ctx.Value(ghMore{}).(int)
 	if err == nil || name != "gh" || !ok || errors.Is(ctx.Err(), context.Canceled) {
 		return out, err // a call cancelled on purpose is not run again
 	}
-	select {
-	case <-outer.Done():
-		return out, err
-	case <-time.After(ghRetryWait):
+	deadline, bounded := ctx.Deadline()
+	for range more {
+		select {
+		case <-outer.Done():
+			return out, err
+		case <-time.After(ghRetryWait):
+		}
+		out, err = runAgain(outer, bounded, deadline.Sub(began), dir, name, args...)
+		if err == nil {
+			break
+		}
 	}
-	if deadline, bounded := ctx.Deadline(); bounded { // the second try has the time the first had
+	return out, err
+}
+
+// runAgain is runIn under outer, given the time the first try had when that
+// try was bounded.
+func runAgain(outer context.Context, bounded bool, span time.Duration, dir, name string, args ...string) (string, error) {
+	if bounded {
 		var cancel context.CancelFunc
-		outer, cancel = context.WithTimeout(outer, deadline.Sub(began))
+		outer, cancel = context.WithTimeout(outer, span)
 		defer cancel()
 	}
 	return runIn(outer, dir, name, args...)
