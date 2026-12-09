@@ -92,13 +92,15 @@ exec `+realBd+` "$@"`)
 	shipsElsewhere := started("a bead shipped from another repo")
 	branch(shipsElsewhere, 4*24*time.Hour)
 	w.write("gh/elsewhere", `[{"data":{"search":{"nodes":[{"number":3,"title":"feat: x","headRefName":"x","body":"Closes: `+shipsElsewhere+`"}]}}}]`)
-	// a bead whose PR merged, in this repo or another, is owed a close; a merged PR that only mentions
-	// a bead, or one older than the work on its branch, leaves it stalled (sdlc-e2rp)
+	// a bead whose last PR merged after its branch's work, in this repo or another, is owed a close,
+	// whichever order the search lists them in; a merged PR that only mentions a bead, or one older
+	// than the work on its branch, leaves it stalled (sdlc-e2rp)
 	mergedHere := started("a bead whose PR merged")
 	branch(mergedHere, 7*24*time.Hour)
 	mergedThere := started("a bead whose PR merged in another repo")
 	branch(mergedThere, 8*24*time.Hour)
 	w.write("gh/merged-named", `[{"data":{"search":{"nodes":[`+
+		`{"number":11,"title":"feat: y, a first part","headRefName":"`+mergedHere+`-first","body":"Closes: `+mergedHere+`","url":"https://github.com/o/app/pull/11","mergedAt":"`+now.AddDate(0, 0, -9).Format(time.RFC3339)+`"},`+
 		`{"number":12,"title":"feat: y","headRefName":"`+mergedHere+`-work","body":"Closes: `+mergedHere+`","url":"https://github.com/o/app/pull/12","mergedAt":"`+now.AddDate(0, 0, -6).Format(time.RFC3339)+`"},`+
 		`{"number":4,"title":"feat: z","headRefName":"z","body":"Closes: `+mergedThere+`","url":"https://github.com/o/cc/pull/4","mergedAt":"`+now.AddDate(0, 0, -7).Format(time.RFC3339)+`"},`+
 		`{"number":6,"title":"fix: v","headRefName":"v","body":"Closes: `+stalled+`","url":"https://github.com/o/app/pull/6","mergedAt":"`+now.AddDate(0, 0, -10).Format(time.RFC3339)+`"},`+

@@ -263,12 +263,24 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 	for i := range left {
 		o := &left[i]
 		// work on its branch after the merge is not done, so it stays stalled
-		if p := prFor(merged, o.b.ID); p != nil && (!o.worked || !o.at.After(p.MergedAt)) {
+		if p := lastMerged(merged, o.b.ID); p != nil && (!o.worked || !o.at.After(p.MergedAt)) {
 			o.at = p.MergedAt
 			o.line = o.b.ID + " · work merged in " + p.name() + " on " + p.MergedAt.Local().Format("01-02") + ", bead still open: close it or say what is left · " + o.b.Title
 		}
 	}
 	return append(found, left...), ""
+}
+
+// lastMerged is the PR of merged that closes bead id and merged last, as
+// prFor tells, or nil; GitHub's search lists by match, not by date.
+func lastMerged(merged []pr, id string) *pr {
+	var last *pr
+	for i := range merged {
+		if p := prFor(merged[i:i+1], id); p != nil && (last == nil || p.MergedAt.After(last.MergedAt)) {
+			last = p
+		}
+	}
+	return last
 }
 
 // mergedBatch is how many beads one search of merged PRs asks for: GitHub
