@@ -144,11 +144,31 @@ func TestScenarioStepNamesDue(t *testing.T) {
 		t.Errorf("a stalled bead blocked on a needs-dk bead is the step: %s", got)
 	}
 	w.bd("close", question)
-	// a bet past its date comes before the stalled bead
+	// nor with a question for dk filed under it
+	child := w.bd("create", "is the line still wanted?", "-l", "needs-dk", "--parent", stalled, "--silent")
+	if got := step(); !strings.HasPrefix(got, "▶ build · nothing in progress, "+ready+" is ready") {
+		t.Errorf("a stalled bead with an open needs-dk child is the step: %s", got)
+	}
+	w.bd("close", child)
+	// a bet past its date comes before the stalled bead, but not while another session's live claim holds it
 	bet := w.bd("create", "saves rise with the reminder", "-l", "bet", "--defer", now.AddDate(0, 0, -1).Format(time.DateOnly), "--silent",
 		"--metadata", `{"replay":"echo 1","baseline":"0 (12-01)","expected":"1"}`)
-	if got, want := step(), "▶ learn · "+bet+"'s bet was due "+md(-1)+"  →  read its bet and do what the verdict says"; got != want {
-		t.Errorf("a past-due bet and a stalled bead:\ngot  %s\nwant %s", got, want)
+	betStep := "▶ learn · " + bet + "'s bet was due " + md(-1) + "  →  read its bet and do what the verdict says"
+	w.must(w.work, "env", "BEADS_ACTOR=other-session", "bd", "update", bet, "--claim")
+	if got := step(); strings.HasPrefix(got, "▶ learn · "+bet) {
+		t.Errorf("a bet another session holds is the step: %s", got)
+	}
+	w.bd("update", bet, "--status", "open", "--assignee", "", "--force")
+	if got := step(); got != betStep {
+		t.Errorf("a past-due bet and a stalled bead:\ngot  %s\nwant %s", got, betStep)
+	}
+	// the sweep takes the same beads first, one builder at a time: the bet, then the stalled bead, then the ready one
+	w.script("claude", noPlugins+`sed -n 's/^Build bead \([^ ]*\).*/\1/p' >> "$WORLD/built"`)
+	if got, err := w.sdlc("", "sweep", "--builders", "1"); err != nil {
+		t.Fatalf("the sweep failed: %v\n%s", err, got)
+	}
+	if b, _ := os.ReadFile(w.dir + "/built"); !strings.HasPrefix(string(b), bet+"\n"+stalled+"\n") {
+		t.Errorf("the sweep built %q, want %s then %s first", b, bet, stalled)
 	}
 }
 

@@ -281,6 +281,18 @@ func owedOf(ctx context.Context, dir string, bs []bead, now time.Time) (found, q
 	return found, quiet
 }
 
+// dueOf is the bets due and, when prsRead, the stalled beads of the repo
+// at the working dir with beads all, oldest first: a stalled bead is one
+// with no PR, so its PRs must have been read.
+func dueOf(ctx context.Context, all []bead, prsRead bool) []owed {
+	found, quiet := owedOf(ctx, ".", all, time.Now())
+	if prsRead {
+		found = append(found, quiet...)
+	}
+	slices.SortStableFunc(found, func(a, b owed) int { return a.at.Compare(b.at) })
+	return found
+}
+
 // deferred says whether b waits on a defer date still to come.
 func deferred(b bead, now time.Time) bool {
 	at, err := time.Parse(time.RFC3339, b.DeferUntil)

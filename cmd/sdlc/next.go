@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // state is what the engine knows about the current epic: how many
@@ -105,31 +106,48 @@ func nextStep(s state, found bool, w work) step {
 }
 
 // dueStep is the step for the repo's oldest bet past its date, else its
-// oldest stalled bead, in an epic or not (R84); never one that waits on dk,
-// is blocked by a bead that does, or is in an open PR.
+// oldest stalled bead, in an epic or not (R84; dueBead).
 func (s state) dueStep() (step, bool) {
-	byID := indexBeads(s.all)
+	o, ok := s.dueBead(func(bead) bool { return false })
+	switch {
+	case !ok:
+		return step{}, false
+	case slices.Contains(o.b.Labels, "bet"):
+		return step{stage: "learn", do: "read its bet and do what the verdict says", why: o.b.ID + "'s bet was due " + o.at.Local().Format("01-02")}, true
+	}
+	return step{stage: stageBuild, do: "resume it, or defer it with a date and a one-line reason", why: o.b.ID + " stalled since " + o.at.Local().Format("01-02") + ", no PR"}, true
+}
+
+// dueBead is the repo's oldest bet past its date, else its oldest stalled
+// bead, of those pass does not pass over; never one that waits on dk (a
+// needs-dk bead, one blocked by an open one or with an open one under it),
+// is in an open PR, or another actor's live claim holds. The banner and
+// the sweep both take it first (dueStep, pickBead).
+func (s state) dueBead(pass func(bead) bool) (owed, bool) {
+	byID, now := indexBeads(s.all), time.Now()
 	waitsOnDK := func(b bead) bool {
 		return needsDK(b) || slices.ContainsFunc(b.Deps, func(d dep) bool {
 			on, ok := byID[d.On]
 			return d.Type == "blocks" && ok && on.Status != statusClosed && needsDK(on)
+		}) || slices.ContainsFunc(s.all, func(c bead) bool {
+			return c.Parent == b.ID && c.Status != statusClosed && needsDK(c)
 		})
 	}
 	var stalled *owed
 	for i := range s.due {
 		o := &s.due[i]
 		switch {
-		case !o.past || waitsOnDK(o.b) || s.inPR(o.b.ID):
+		case !o.past || waitsOnDK(o.b) || s.inPR(o.b.ID) || pass(o.b) || o.b.Assignee != s.me && claimLive(o.b, now):
 		case slices.Contains(o.b.Labels, "bet"):
-			return step{stage: "learn", do: "read its bet and do what the verdict says", why: o.b.ID + "'s bet was due " + o.at.Local().Format("01-02")}, true
+			return *o, true
 		case stalled == nil:
 			stalled = o
 		}
 	}
 	if stalled == nil {
-		return step{}, false
+		return owed{}, false
 	}
-	return step{stage: stageBuild, do: "resume it, or defer it with a date and a one-line reason", why: stalled.b.ID + " stalled since " + stalled.at.Local().Format("01-02") + ", no PR"}, true
+	return *stalled, true
 }
 
 // draftTitle is the title of the bead that asks dk to weigh in on a drafted
