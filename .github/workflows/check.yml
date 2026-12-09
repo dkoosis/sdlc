@@ -85,7 +85,8 @@ jobs:
         if: steps.detect.outputs.run_check != 'false' && github.event_name == 'pull_request'
       # Skip the full audit when main has not moved since its last green
       # scheduled run (push runs never ran the audit, so only the schedule
-      # counts); vuln still runs, since new advisories can hit unchanged code.
+      # counts); vuln and the gh contract tests still run, since new advisories
+      # and GitHub itself can change what unchanged code does.
       - name: gate
         id: gate
         if: github.event_name == 'schedule'
@@ -107,12 +108,15 @@ jobs:
       # the contract tests in cmd/sdlc/pr_test.go run, not skip, and each must log PASS.
       # Their search reads dk's other repos, which github.token cannot, so the token
       # is a repo secret; without it the audit fails and names it (sdlc-jg91.11).
-      # make audit runs whatever they return, without SDLC_GH so they do not run
-      # twice more, and the step fails at the end.
+      # They run every scheduled day, even when main is unchanged, since GitHub can
+      # change when this repo has not. make audit (make vuln alone when the gate
+      # says main is unchanged) runs whatever they return, without SDLC_GH so they
+      # do not run twice more, and the step fails at the end.
       - name: make audit # daily and on demand; a PR gets make check and the scenarios
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && steps.gate.outputs.full == 'true')
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ secrets.GH_CONTRACT_TOKEN }}
+          FULL: ${{ github.event_name == 'workflow_dispatch' || steps.gate.outputs.full == 'true' }}
         run: |
           set -euo pipefail
           contract=0
@@ -126,7 +130,5 @@ jobs:
               grep -q -- "--- PASS: $t " <<<"$out" || { echo "::error::$t did not pass"; contract=1; }
             done
           fi
-          make audit
+          if [ "$FULL" = true ]; then make audit; else make vuln; fi # unchanged main: vuln only
           exit "$contract"
-      - run: make vuln # unchanged main: vuln only
-        if: github.event_name == 'schedule' && steps.gate.outputs.full != 'true'
