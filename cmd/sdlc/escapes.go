@@ -929,9 +929,10 @@ func inLiteral(code string) bool {
 }
 
 // newConst finds the name of a Go const or var a line declares at the
-// left margin, m[1], and the string or number literal it is set to, m[2],
-// or "".
-var newConst = regexp.MustCompile(`^(?:const|var) ([A-Za-z_]\w*)\b(?:[^=]*= ("(?:[^"\\]|\\.)*"|\d+)\s*(?://.*)?$)?`)
+// left margin, m[1], and the string literal it is set to, quotes and
+// all, m[2], or "": a number has no quotes to bound a search for it, so a
+// number const is never a new case.
+var newConst = regexp.MustCompile(`^(?:const|var) ([A-Za-z_]\w*)\b(?:[^=]*= ("(?:[^"\\]|\\.)*")\s*(?://.*)?$)?`)
 
 // goWord finds each Go name or keyword.
 var goWord = regexp.MustCompile(`[A-Za-z_]\w*`)
