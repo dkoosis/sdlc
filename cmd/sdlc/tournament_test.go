@@ -1021,7 +1021,7 @@ func TestScenarioHealthPlateau(t *testing.T) {
 		out := health()
 		epics := tournamentEpics(t, w, app)
 		epic := epics[len(epics)-1].ID
-		if want := "dk/app: North Star: tournament " + epic + " closed: its first bead doubts offer precision as a measure; that goes to you in the monthly question.\n"; !strings.Contains(out, want) {
+		if want := "dk/app: North Star: tournament " + epic + " closed: its first bead doubts offer precision as a measure; that goes to you in health's next question on its measures.\n"; !strings.Contains(out, want) {
 			t.Errorf("no line %q:\n%s", want, out)
 		}
 		if exists(w.dir + "/builds") {
@@ -1031,9 +1031,9 @@ func TestScenarioHealthPlateau(t *testing.T) {
 		if !strings.Contains(string(rows), app+"\t"+epic+"\toffer precision\t") || !strings.HasSuffix(string(rows), "\tclosed\n") {
 			t.Errorf("the tournament's row is not closed:\n%s", rows)
 		}
-		// this month's question was asked before the tournament; dk answers
-		// it, and next month's names the measure in doubt
-		title := "Do app's North Star readings match what you feel, and what do they miss?"
+		// offer precision fell 60 to 40, so the question was asked before
+		// the tournament; dk answers it, and the next names the measure in doubt
+		title := "Take health's recommendation on app's North Star measures?"
 		ask := func() *bead {
 			var all []bead
 			must(t, json.Unmarshal([]byte(w.must(app, "bd", "list", "--json", "--limit", "0", "--label", "needs-dk")), &all))
@@ -1046,18 +1046,16 @@ func TestScenarioHealthPlateau(t *testing.T) {
 		}
 		asked := ask()
 		if asked == nil {
-			t.Fatalf("no monthly question this month:\n%s", out)
+			t.Fatalf("no question on the sharp move:\n%s", out)
 		}
-		w.must(app, "bd", "close", asked.ID, "--reason", "they match")
-		now := time.Now()
-		next := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.Local).Format(time.DateOnly)
-		out = health("--today", next)
+		w.must(app, "bd", "close", asked.ID, "--reason", "yes")
+		out = health()
 		asked = ask()
 		if asked == nil {
-			t.Fatalf("no monthly question next month:\n%s", out)
+			t.Fatalf("no question on the measure in doubt:\n%s", out)
 		}
-		if want := "offer precision: " + epic + "'s first bead doubts this measure: it rewards an offer shown, not one used."; !strings.Contains(asked.Description, want) {
-			t.Errorf("next month's question lacks %q:\n%s", want, asked.Description)
+		if want := "offer precision: " + epic + "'s first bead doubts this measure: it rewards an offer shown, not one used.\nRecommendation: rewrite offer precision so it answers that doubt. Confidence: high; checked: "; !strings.Contains(asked.Description, want) {
+			t.Errorf("the next question lacks %q:\n%s", want, asked.Description)
 		}
 	})
 }

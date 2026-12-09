@@ -291,6 +291,7 @@ func TestScenarioBannerNamesUnansweredFinding(t *testing.T) {
 	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, reason) {
 		t.Errorf("want merge refused because %s; got %v\n%s", reason, err, got)
 	}
+	w.env = append(w.env, "SDLC_SOURCE_WAIT=3s") // the hung read's wait, inside the 10s this allows
 	for _, f := range []string{"gh/threads-fails", "gh/threads-hang"} {
 		w.write(f, "")
 		start := time.Now()

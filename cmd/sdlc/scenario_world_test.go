@@ -278,7 +278,7 @@ func setup(dir string) {
 var fakes = map[string]string{
 	"gh": `echo "$*" >> "$WORLD/gh.log"
 case "$1 $2" in
-"pr list") case "$*" in *reviewRequests*) [ -e "$WORLD/gh/list-fails" ] && { echo 'HTTP 502: Bad Gateway' >&2; exit 1; };; esac; f=pr-list-open; case "$*" in *"--state all --head"*) f=pr-list-all; [ -e "$WORLD/gh/head-$6" ] && f=head-$6;; *"--state all --search"*) f=pr-list-all;; *"--state open --json headRefOid"*) exit 0;; *"--state open --json number --jq"*) [ -e "$WORLD/gh/open-fails" ] && { echo 'HTTP 502' >&2; exit 1; }; cat "$WORLD/gh/open-$4" 2>/dev/null; exit 0;; *--jq*) cat "$WORLD/gh/heads-$4" 2>/dev/null; exit 0;; *merged*) [ -e "$WORLD/gh/merged-fails" ] && { echo 'HTTP 502' >&2; exit 1; }; [ -e "$WORLD/gh/merged-slow" ] && { rm "$WORLD/gh/merged-slow"; echo 'net/http: TLS handshake timeout' >&2; exit 1; }
+"pr list") case "$*" in *reviewRequests*) [ -e "$WORLD/gh/list-fails" ] && { echo 'HTTP 502: Bad Gateway' >&2; exit 1; };; esac; f=pr-list-open; case "$*" in *"--state all --head"*) f=pr-list-all; [ -e "$WORLD/gh/head-$6" ] && f=head-$6;; *"--state all --search"*) f=pr-list-all;; *"--state open --json headRefOid"*) exit 0;; *"--state open --json number --jq"*) [ -e "$WORLD/gh/open-fails" ] && { echo 'HTTP 502' >&2; exit 1; }; cat "$WORLD/gh/open-$4" 2>/dev/null; exit 0;; *"--base main --state merged"*) [ -e "$WORLD/gh/intomain-fails-$4" ] && { echo 'HTTP 502' >&2; exit 1; }; [ -e "$WORLD/gh/offmain-$4" ] || cat "$WORLD/gh/heads-$4" 2>/dev/null; exit 0;; *--jq*) cat "$WORLD/gh/heads-$4" 2>/dev/null; exit 0;; *merged*) [ -e "$WORLD/gh/merged-fails" ] && { echo 'HTTP 502' >&2; exit 1; }; [ -e "$WORLD/gh/merged-slow" ] && { rm "$WORLD/gh/merged-slow"; echo 'net/http: TLS handshake timeout' >&2; exit 1; }
   n=$(echo "$*" | sed -n 's/.*--limit \([0-9]*\).*/\1/p'); jq -c ".[:${n:-30}]" "$WORLD/gh/pr-list-merged" 2>/dev/null || echo '[]'; exit 0;; esac;;
 "pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f" ] || { jq -e ".[]|select(.number==$3)" "$WORLD/gh/pr-list-merged" 2>/dev/null && exit 0; }; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; [ -e "$WORLD/gh/$f.then" ] && mv "$WORLD/gh/$f.then" "$WORLD/gh/$f.next"; exit 0; }; grep -qs @HEAD@ "$WORLD/gh/$f" && { sed "s/@HEAD@/$(git rev-parse HEAD)/" "$WORLD/gh/$f"; exit 0; };;
 "pr create") while [ $# -gt 0 ]; do [ "$1" = --body ] && printf %s "$2" > "$WORLD/gh/body"; shift; done; echo https://github.com/o/r/pull/9; exit 0;;
@@ -390,7 +390,11 @@ func newWorld(t *testing.T) *world {
 		"XDG_STATE_HOME="+dir+"/state", "XDG_CONFIG_HOME="+dir+"/config", "CLAUDE_CONFIG_DIR="+dir+"/claude", "SDLC_VAULT="+dir+"/vault",
 		"NO_COLOR=1", "GIT_CONFIG_GLOBAL="+gitConfig, "GIT_CONFIG_NOSYSTEM=1", "SDLC_HEADLESS=", "CLAUDE_CODE_ENTRYPOINT=cli",
 		"CLAUDE_CODE_SESSION_ID=", "CODEX_THREAD_ID=", // a test names its session; the one running the tests is not it
-		"COLUMNS=200") // the banner is as wide on CI, which has no terminal, as here; a test may set its own
+		"COLUMNS=200", // the banner is as wide on CI, which has no terminal, as here; a test may set its own
+		// a fake gh on a loaded runner took over the 3s a real one gets, and
+		// the banner named a read that ran out (sdlc-c5i6); a test of one
+		// that runs out sets its own
+		"SDLC_SOURCE_WAIT=10s")
 	for name, script := range fakes {
 		w.script(name, script)
 	}

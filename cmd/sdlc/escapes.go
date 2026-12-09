@@ -3,8 +3,10 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -236,7 +238,16 @@ func fixBlame(ctx context.Context, hash, diff string) (map[string][]blameLine, e
 		out, _ := command(ctx, "git", "show", hash+":"+path) // a file it cannot read carries nothing
 		return out
 	}
-	for path, hunks := range changed(diff, unextended(diff, src)) {
+	// seen is whether lit, a Go literal, is anywhere in the tree the fix
+	// changed: a const that names it names a case the code had.
+	seen := func(lit string) bool {
+		_, err := command(ctx, "git", "grep", "-q", "-F", lit, hash+"^")
+		var exit *exec.ExitError
+		// grep exits 1 for no match; any other failure, as a parent it cannot
+		// read, counts as seen, so the line keeps its blame
+		return !errors.As(err, &exit) || exit.ExitCode() != 1
+	}
+	for path, hunks := range changed(diff, unextended(diff, src, seen)) {
 		// blame -C finds a move only in a block of 20 letters or more of the
 		// lines it is asked about, so each run is blamed with blamePad lines
 		// either side and only its own lines are kept: a short line a split
@@ -373,8 +384,15 @@ func blamable(path, line string) bool {
 // a name it declares (sdlc's fix #836 threaded a held bead's holder
 // through the lines #503 wrote, and named it in their error). So too a
 // Go line whose one part the fix moves into a function it adds, which
-// returns that part (extracted).
-func unextended(diff string, src func(path string) string) func(path, line string, at int) bool {
+// returns that part (extracted). A new case counts as widened too when it
+// names a const or var the fix adds whose literal the tree before it never
+// held (seen): a const for a value the old code had, as a missed case is,
+// still blames. Two lines that serve only that
+// case blame no one: a message whose case name becomes the subject the if
+// above it tests (recased), and a named part the fix adds to only inside
+// "if … == <new case> {" (named). mnemd's fix #1313 added face-page-size
+// so to lines #1118, #1219 and #1147 wrote.
+func unextended(diff string, src func(path string) string, seen func(lit string) bool) func(path, line string, at int) bool {
 	added := map[string][]string{}
 	declared := map[string]bool{}
 	targets, rewritten := map[string]bool{}, map[string]bool{}
@@ -386,8 +404,9 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 	newFuncs := map[string][]funcAt{} // by Go file, each "func " line the fix adds
 	gone := map[string]bool{}         // each Go file and function name a deleted "func " line held
 	prevHunk := -1
-	runs := map[string][][]string{} // by Go file, each hunk's added lines, trimmed
-	funcs := map[string]bool{}      // the functions the fix adds
+	runs := map[string][][]string{}                           // by Go file, each hunk's added lines, trimmed
+	funcs := map[string]bool{}                                // the functions the fix adds
+	consts, oldConsts := map[string]bool{}, map[string]bool{} // each const or var an added Go line declares at the left margin, true when its literal is new; each a deleted one did
 	type decl struct {
 		path, name string
 		at         int // its line in the fixed file, or the one a deleted line came before
@@ -423,6 +442,14 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 				newFuncs[d.newPath] = append(newFuncs[d.newPath], funcAt{m[1], d.new})
 			case '-':
 				gone[d.oldPath+" "+m[1]] = true
+			}
+		}
+		if m := newConst.FindStringSubmatch(d.text); m != nil && filepath.Ext(d.oldPath+d.newPath) == ".go" {
+			switch d.sign {
+			case '+':
+				consts[m[1]] = m[2] != "" && !seen(m[2])
+			case '-':
+				oldConsts[m[1]] = true
 			}
 		}
 		if m := makeTarget.FindStringSubmatch(d.text); m != nil && d.sign == '-' && makefile(d.oldPath) {
@@ -463,6 +490,16 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 				targets[m[1]] = true
 			}
 		}
+	}
+	for n := range oldConsts {
+		delete(consts, n) // one the fix only rewrote is not new
+	}
+	// fresh is whether Go code x calls a function the fix adds or names a
+	// const or var it adds set to a literal new to the tree: a case only
+	// the fix has a word for.
+	fresh := func(x string) bool {
+		return slices.ContainsFunc(called.FindAllStringSubmatch(x, -1), func(m []string) bool { return funcs[m[1]] }) ||
+			slices.ContainsFunc(goWord.FindAllString(x, -1), func(w string) bool { return consts[w] })
 	}
 	// A function the fix adds runs from its added "func " line to the "}"
 	// that closes it at the left margin, read in the fixed file: git may
@@ -563,7 +600,7 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 			}
 			ok = ok && !inLiteral(a[:s]) && !inLiteral(a[:e])
 			if ok {
-				return slices.ContainsFunc(called.FindAllStringSubmatch(x, -1), func(m []string) bool { return funcs[m[1]] })
+				return fresh(x)
 			}
 			if s == 0 || a[s-1] != a[e-1] {
 				return false
@@ -679,6 +716,35 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 			carries[p.path][p.old] = true
 		}
 	}
+	// newCase is the subject e of line, a Go "if e == … {" whose condition
+	// names a case only the fix has a word for (fresh), or "".
+	newCase := func(line string) string {
+		m := ifCase.FindStringSubmatch(strings.TrimSpace(line))
+		if len(m) < 3 || !fresh(m[1]) {
+			return ""
+		}
+		return m[2]
+	}
+	// recased is whether an added line of path, the first in the body of
+	// an if on a new case (newCase), is old with one word W of its string
+	// literal, each time it appears, put in as the if's subject e: the
+	// message names whichever case it serves, and reads as it did in the
+	// old one (mnemd's fix #1313 turned #1219's "retired-name: …" into
+	// u.Code + ": …" under "|| u.Code == codeFacePageSize"). A message the
+	// fix rewords still blames.
+	recased := func(path, old string) bool {
+		if _, ok := files[path]; !ok {
+			files[path] = strings.Split(src(path), "\n")
+		}
+		lines := files[path]
+		return slices.ContainsFunc(goAdded[path], func(a placed) bool {
+			if a.at < 2 || a.at > len(lines) {
+				return false
+			}
+			e := newCase(lines[a.at-2])
+			return e != "" && renamed(old, a.text, e)
+		})
+	}
 	// named is whether the line after an added "name = part" is old
 	// with part, each time it appears, replaced by name, where the fix
 	// declares name in that function and sets it nowhere else there: the
@@ -691,12 +757,16 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 			}
 			lines := files[path] // scope, through fixNames, has read it
 			fn := scope(path, n.at)
-			if n.at >= len(lines) || strings.TrimSpace(lines[n.at]) != strings.ReplaceAll(old, n.part, n.name) {
+			next := n.at
+			if next < len(lines) && newCase(lines[next]) != "" {
+				next = blockEnd(lines, next) + 1 // the new case's block sits between them
+			}
+			if next >= len(lines) || strings.TrimSpace(lines[next]) != strings.ReplaceAll(old, n.part, n.name) {
 				return false
 			}
 			sets := 0
 			for i := fn; i < len(lines) && !strings.HasPrefix(lines[i], "func "); i++ {
-				if assigns(strings.TrimSpace(lines[i]), n.name) {
+				if assigns(strings.TrimSpace(lines[i]), n.name) && (i == 0 || newCase(lines[i-1]) == "") {
 					sets++
 				}
 			}
@@ -733,7 +803,7 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 			return false
 		}
 		old := strings.TrimSpace(line[1:])
-		if filepath.Ext(path) == ".go" && named(path, old) {
+		if filepath.Ext(path) == ".go" && (named(path, old) || recased(path, old)) {
 			return false
 		}
 		var local map[string]bool
@@ -861,6 +931,55 @@ func inLiteral(code string) bool {
 		}
 	}
 	return open != 0
+}
+
+// newConst finds the name of a Go const or var a line declares at the
+// left margin, m[1], and the string literal it is set to, quotes and
+// all, m[2], or "": a number has no quotes to bound a search for it, so a
+// number const is never a new case.
+var newConst = regexp.MustCompile(`^(?:const|var) ([A-Za-z_]\w*)\b(?:[^=]*= ("(?:[^"\\]|\\.)*")\s*(?://.*)?$)?`)
+
+// goWord finds each Go name or keyword.
+var goWord = regexp.MustCompile(`[A-Za-z_]\w*`)
+
+// ifCase finds a Go if line that tests a subject against a case: m[1]
+// the whole condition; m[2] the subject, a name, a selector or a call
+// with no arguments, as "u.Code" or "r.flag()".
+var ifCase = regexp.MustCompile(`^if (([A-Za-z_][\w.]*(?:\(\))?) == .*) \{$`)
+
+// blockEnd is the index of the line that closes the block lines[at] opens:
+// the first after it that is "}" at the same indentation, or len(lines).
+func blockEnd(lines []string, at int) int {
+	indent := lines[at][:len(lines[at])-len(strings.TrimLeft(lines[at], " \t"))]
+	for i := at + 1; i < len(lines); i++ {
+		if lines[i] == indent+"}" {
+			return i
+		}
+	}
+	return len(lines)
+}
+
+// renamed is whether a is old with each "\" + e + \"", e + "\"" and "\" + e
+// read as one word W of a string literal in old, W the same each time and
+// holding a letter.
+func renamed(old, a, e string) bool {
+	if !strings.Contains(a, e) || strings.Contains(old, e) {
+		return false
+	}
+	q := strings.IndexByte(old, '"')
+	for k := q + 1; q >= 0 && k < len(old) && old[k] != '"'; k++ {
+		w := old[q+1 : k+1]
+		if !strings.ContainsFunc(w, unicode.IsLetter) {
+			continue
+		}
+		r := strings.ReplaceAll(a, `" + `+e+` + "`, w)
+		r = strings.ReplaceAll(r, e+` + "`, `"`+w)
+		r = strings.ReplaceAll(r, `" + `+e, w+`"`)
+		if r == old {
+			return true
+		}
+	}
+	return false
 }
 
 // newFunc finds the name of a Go function an added line declares, at the
