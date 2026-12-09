@@ -168,9 +168,9 @@ func waitOnPRs(cands []bead, prs []pr, tried map[string]bool, skipped []item, by
 	for k := range cands {
 		b := &cands[k]
 		// a bead this sweep would not build however its blocker lands is
-		// not waited for: deferred, waiting on dk, stopped twice, health's,
+		// not waited for: deferred, waiting on dk or held, stopped twice, health's,
 		// in its own PR or claimed by another
-		if b.Type == typeEpic || b.Status == statusClosed || b.Status == statusDeferred || needsDK(*b) || tried[b.ID] || named[b.ID] ||
+		if b.Type == typeEpic || b.Status == statusClosed || b.Status == statusDeferred || needsDK(*b) || holdOf(byID, *b) != "" || tried[b.ID] || named[b.ID] ||
 			slices.Contains(b.Labels, stoppedTwice) || healths(*b) ||
 			prFor(prs, b.ID) != nil || (state{me: me}).heldElsewhere(*b) {
 			continue
@@ -425,13 +425,18 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	bs := slices.Concat(st.open, ready)
 	for k := range bs {
 		b := &bs[k]
-		if why, _ := sibling(*b); why != "" || prFor(prs, b.ID) != nil || st.heldElsewhere(*b) || slices.Contains(b.Labels, stoppedTwice) {
+		if why, _ := sibling(*b); why != "" || prFor(prs, b.ID) != nil || st.heldElsewhere(*b) || slices.Contains(b.Labels, stoppedTwice) || holdOf(known, *b) != "" {
 			skip[b.ID] = true
+		}
+	}
+	for k := range all { // an ended sweep's bead, or a done epic, dk holds
+		if holdOf(known, all[k]) != "" {
+			skip[all[k].ID] = true
 		}
 	}
 	if o, ok := st.dueBead(func(b bead) bool {
 		why, _ := sibling(b)
-		return tried[b.ID] || why != "" || prFor(prs, b.ID) != nil || slices.Contains(b.Labels, stoppedTwice)
+		return tried[b.ID] || why != "" || prFor(prs, b.ID) != nil || slices.Contains(b.Labels, stoppedTwice) || holdOf(known, b) != ""
 	}); ok {
 		return o.b, true, nil
 	}
@@ -472,6 +477,8 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			return "in PR " + bp.ref(), localPR(bp)
 		case needsDK(b):
 			return "waits on dk", 0
+		case holdOf(known, b) != "":
+			return holdWhy(b, holdOf(known, b)), 0
 		case b.Status == statusInProgress && b.Assignee != "" && (st.heldElsewhere(b) || inEpic && (!tried[b.ID] || b.Assignee != st.me)):
 			return "claimed by " + b.Assignee + lease(b.LeaseUntil, time.Now()), 0
 		case tried[b.ID]:
