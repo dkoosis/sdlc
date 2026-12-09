@@ -367,7 +367,6 @@ echo '{"type":"result","duration_ms":1000,"total_cost_usd":'$c'}'`)
 		must(t, json.Unmarshal(data, &p))
 		return p
 	}
-	t.Log(got)
 	lines := strings.Split(got, "\n")
 	var want, built []string
 	for _, l := range lines[:len(lines)-1] {
