@@ -265,17 +265,33 @@ func TestScenarioSweepSaysWhyItBuiltNothing(t *testing.T) {
 	}
 }
 
-// the builder runs on opus unless --builder names another model
+// the builder runs on opus unless --builder names another model, and a
+// bead's model label names its own, so one sweep mixes models (sdlc-nx11);
+// a model label that names no model, as cc-plugins' model:3 does, is not one
 func TestScenarioSweepBuilderModel(t *testing.T) {
-	w := newWorld(t)
-	w.epic()
-	w.write("gh/pr-list-open", `[]`)
-	w.script("claude", `case "$*" in plugin*--json) echo '[]'; exit;; plugin*) exit;; esac
+	for _, tt := range []struct{ label, want string }{
+		{"", "haiku"},
+		{"model:sonnet", "sonnet"},
+		{"model:3", "haiku"},
+	} {
+		t.Run(tt.label, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			if tt.label != "" {
+				w.bd("label", "add", bead, tt.label)
+			}
+			w.write("gh/pr-list-open", `[]`)
+			w.script("claude", `case "$*" in plugin*--json) echo '[]'; exit;; plugin*) exit;; esac
 echo "$*" > "$WORLD/argv"
 `)
-	_, _ = w.sdlc("", "sweep", "--builder", "haiku")
-	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model haiku --max-budget-usd 5.00") {
-		t.Errorf("the builder was not run on haiku: %s", a)
+			got, _ := w.sdlc("", "sweep", "--builder", "haiku")
+			if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model "+tt.want+" --max-budget-usd 5.00") {
+				t.Errorf("the builder was not run on %s: %s", tt.want, a)
+			}
+			if !strings.Contains(got, bead+" Build it: "+tt.want+": ") {
+				t.Errorf("the bead's line does not name %s:\n%s", tt.want, got)
+			}
+		})
 	}
 }
 

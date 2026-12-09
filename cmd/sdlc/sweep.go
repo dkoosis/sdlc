@@ -60,7 +60,7 @@ type Sweep struct {
 	// measurement of ~40 minutes neither shares nor lengthens the build's
 	// (sdlc-e5w7; dk declined an hour for the build).
 	Replay  time.Duration `default:"60m" help:"The longest the replay a bead names may run before its PR merges, and the longest the sweep waits for a PR's CI that holds back the last bead, or, once its time is up or in a sweep of -t 0, for the open PRs' running CI, all of them together."`
-	Builder string        `default:"opus" enum:"opus,fable,sonnet,haiku" help:"The model Claude Code builds on: opus by default, good enough for everyday coding at less than fable; fable for tougher work; sonnet or haiku for less."`
+	Builder string        `default:"opus" enum:"opus,fable,sonnet,haiku" help:"The model Claude Code builds on: opus by default, good enough for everyday coding at less than fable; fable for tougher work; sonnet or haiku for less. A bead labelled model:<one of these> builds on that one."`
 	// Builders is how many build at once in this repo; the machine runs at
 	// most machineBuilders in all.
 	Builders int `default:"3" help:"How many builders run at once in this repo, each on a bead of another epic; a sweep of one id runs one. At most 5 run on the machine, across every repo."`
@@ -738,6 +738,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 		sw := s
 		sw.reserved = true // its cap is counted among those running
+		sw.Builder = s.modelFor(b)
 		go func() {
 			defer func() { _ = held.Close() }()
 			r := sw.runOne(ctx, out, b, dir)
@@ -886,7 +887,26 @@ type builderEnd struct {
 
 // endLine is the line that says what came of r's builder.
 func (s Sweep) endLine(r builderEnd) string {
-	return r.b.ID + " " + r.b.Title + ": " + s.Builder + ": " + r.said
+	return r.b.ID + " " + r.b.Title + ": " + s.modelFor(r.b) + ": " + r.said
+}
+
+// builderModels are the models --builder takes, as its enum lists them.
+var builderModels = []string{"opus", "fable", "sonnet", "haiku"}
+
+// modelLabel prefixes the label that names the model a bead builds on, as
+// model:sonnet, so one sweep mixes models (sdlc-nx11).
+const modelLabel = "model:"
+
+// modelFor is the model b builds on: the one its model label names, else
+// --builder. A model label that names no model --builder takes, as
+// cc-plugins' model:3, is not one.
+func (s Sweep) modelFor(b bead) string {
+	for _, l := range b.Labels {
+		if m, ok := strings.CutPrefix(l, modelLabel); ok && slices.Contains(builderModels, m) {
+			return m
+		}
+	}
+	return s.Builder
 }
 
 // workIn holds the lock of b's worktree name, takes b up there and makes
