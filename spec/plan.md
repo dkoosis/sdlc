@@ -4,7 +4,7 @@
 
 So that: "deployment frequency": settled pieces get built while an open one waits, so one question stalls nothing else.
 
-Check: `TestScenarioSweepStatus` builds the settled bead while a `needs-dk` one waits, and leaves a held bead and a held epic's bead; `bd ready` lists it.
+Check: `TestScenarioSweepStatus` builds the settled bead while a `needs-dk` one waits, and leaves a bead labelled `hold` and a bead under an epic so labelled; `bd ready` lists it.
 
 **R6.** An agent MUST first settle an open question itself, from the North Star, the epic's goal and dk's recorded decisions, and record the answer and its reason on the bead. Only a question those cannot settle goes to dk, as a child bead labeled `needs-dk` that says why they could not, so it is fixed as far upstream as possible.
 

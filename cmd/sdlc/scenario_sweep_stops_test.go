@@ -392,7 +392,7 @@ echo '{"type":"result","duration_ms":1000,"total_cost_usd":'$c'}'`)
 		}
 	}
 	if st, err := w.sdlc("", "status"); err != nil || strings.Contains(st, held) || strings.Contains(st, under) {
-		t.Errorf("status lists a held bead to build: %v\n%s", err, st)
+		t.Errorf("status lists a bead labelled hold to build: %v\n%s", err, st)
 	}
 	for i, id := range built {
 		p := read(fmt.Sprintf("doing-%d", i+1))
