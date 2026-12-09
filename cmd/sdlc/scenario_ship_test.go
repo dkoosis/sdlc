@@ -69,6 +69,33 @@ func TestScenarioShip(t *testing.T) {
 	}
 }
 
+// A review escape the nightly files as a bead in another repo is answered
+// by a PR in this one: ship reads that bead beside this repo for its
+// clauses and Closes line, and the merge closes it there, with no hand
+// step (sdlc-4ydm).
+func TestScenarioShipClosesAnotherRepoBead(t *testing.T) {
+	w := newWorld(t)
+	other := w.dir + "/other"
+	w.must(w.dir, "git", "init", "-q", other)
+	w.must(other, "bd", "init", "--quiet", "--setup-exclude", "--non-interactive")
+	bead := strings.TrimSpace(w.must(other, "bd", "create", "Review escape: x", "--acceptance", "the escape is caught.", "--silent"))
+	w.branch()
+	w.git("switch", "-q", "feat")
+	w.write("gh/pr-view-feat", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	body := "Catches the escape.\n\n- [x] the escape is caught.\n"
+	if got, err := w.sdlc(body, "ship", "--closes", bead, "--title", "fix: the escape is caught"); err != nil || !strings.Contains(w.calls(), "\nCloses: "+bead) {
+		t.Fatalf("ship did not open a PR closing %s, held beside this repo: %v\n%s\ncalls:\n%s", bead, err, got, w.calls())
+	}
+	w.git("switch", "-q", "main")
+	w.write("gh/pr-view-9", pull(9, body+"\nCloses: "+bead+"\n"))
+	if got, err := w.sdlc("", "merge", "9"); err != nil || !strings.Contains(got, "closed "+bead+"\n") {
+		t.Fatalf("merge did not close %s: %v\n%s", bead, err, got)
+	}
+	if got := w.must(other, "bd", "show", bead, "--json"); !strings.Contains(got, `"status": "closed"`) {
+		t.Errorf("%s is still open in the repo that holds it:\n%s", bead, got)
+	}
+}
+
 // ship --commit commits what is staged with the file's message before it
 // checks and pushes, and refuses, committing and pushing nothing, when
 // nothing is staged or a tracked file has unstaged changes; without
