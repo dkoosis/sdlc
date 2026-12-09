@@ -302,12 +302,18 @@ func TestScenariosRunOnPRsAndDaily(t *testing.T) {
 	if !strings.Contains(audit, "GH_TOKEN: ${{ secrets.GH_CONTRACT_TOKEN }}") {
 		t.Errorf("check.yml's make audit step takes GH_TOKEN from no secret GH_CONTRACT_TOKEN:\n%s", audit)
 	}
-	// The script runs with go, gh and make faked: go logs each call and fails
-	// when go_fails is set, so a missing token or a failed contract test still
-	// runs make audit, and fails the step after it.
+	// The script runs with go, gh and make faked: go logs each call, then
+	// passes both tests, fails or skips them as GO_DOES says. A missing token,
+	// or a contract test that fails or skips, still runs make audit, and fails
+	// the step after it.
 	bin := t.TempDir()
 	for name, body := range map[string]string{
-		"go":   `echo "go SDLC_GH=${SDLC_GH:-} $*"; [ ! -e "$(dirname "$0")/go_fails" ]`,
+		"go": `echo "go SDLC_GH=${SDLC_GH:-} $*"
+case "$GO_DOES" in
+fail) exit 1;;
+skip) echo "--- SKIP: TestBeadPRContract (0.00s)"; echo "--- SKIP: TestMergedForContract (0.00s)";;
+*) echo "--- PASS: TestBeadPRContract (1.00s)"; echo "--- PASS: TestMergedForContract (1.00s)";;
+esac`,
 		"gh":   `exit 0`,
 		"make": `echo "make $* SDLC_GH=${SDLC_GH:-}"`,
 	} {
@@ -316,23 +322,17 @@ func TestScenariosRunOnPRsAndDaily(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct {
-		name, token string
-		goFails     bool
-		want        []string
-		ok          bool
+		name, token, goDoes string
+		want                []string
+		ok                  bool
 	}{
-		{"no token", "", false, []string{"set the repo secret GH_CONTRACT_TOKEN", "make audit SDLC_GH=\n"}, false},
-		{"a contract test fails", "t", true, []string{"make audit SDLC_GH=\n"}, false},
-		{"both pass", "t", false, []string{"go SDLC_GH=" + filepath.Join(bin, "gh") + " test -count=1 -v -run ^(TestBeadPRContract|TestMergedForContract)$ ./cmd/sdlc\n", "make audit SDLC_GH=\n"}, true},
+		{"no token", "", "", []string{"set the repo secret GH_CONTRACT_TOKEN", "make audit SDLC_GH=\n"}, false},
+		{"a contract test fails", "t", "fail", []string{"make audit SDLC_GH=\n"}, false},
+		{"both skip", "t", "skip", []string{"TestBeadPRContract did not pass", "TestMergedForContract did not pass", "make audit SDLC_GH=\n"}, false},
+		{"both pass", "t", "", []string{"--- PASS: TestMergedForContract", "go SDLC_GH=" + filepath.Join(bin, "gh") + " test -count=1 -v -run ^(TestBeadPRContract|TestMergedForContract)$ ./cmd/sdlc\n", "make audit SDLC_GH=\n"}, true},
 	} {
-		os.Remove(filepath.Join(bin, "go_fails"))
-		if tc.goFails {
-			if err := os.WriteFile(filepath.Join(bin, "go_fails"), nil, 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
 		cmd := exec.Command("bash", "-c", script)
-		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GH_TOKEN="+tc.token, "SDLC_GH=")
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GH_TOKEN="+tc.token, "SDLC_GH=", "GO_DOES="+tc.goDoes)
 		out, err := cmd.CombinedOutput()
 		if (err == nil) != tc.ok {
 			t.Errorf("%s: the make audit step got %v, want ok %v:\n%s", tc.name, err, tc.ok, out)
