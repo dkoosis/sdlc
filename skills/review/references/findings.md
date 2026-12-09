@@ -14,12 +14,12 @@
 - A state shown, not written back; one value with two writers or homes (two hosts pushing one remote); one string printed, another recorded.
 - A step reported or run before its dependency; an instant CLI wait; a package var spawning or writing at init.
 - A fixed limit on growing work; a child timed only in total; a client timeout under lock wait; a gate varying with load; timers blind to sleep.
-- A child left in caller's group, unwaited, outliving its hold; a lock outliving holder or target; a shared helper changed for one caller, breaking others and old data (delete rewriting linkers a fold hash-checks).
+- A child left in caller's group, unwaited, outliving its hold; a lock outliving holder or target; a shared helper changed for one caller, breaking others and old data.
 
 ## Half-done work, others' edits
 
 - An error-path cleanup destroying earlier work (unpushed worktrees removed), or handling one of two copies; a retry, resume or staleness gate misreading half-done writes or awaiting one item's reopen.
-- A once-tried slow source, optional step, denied tool, pending mark or slot others hold ending the run (a fix left for dk); an early exit resetting others' state or skipping side effects; a generated file overwritten unchecked against last write; an "edited since" check on body alone; a cleanup dropping what another rule needs; a schema rebuild erasing tables; undoing a recorded decision; renaming dk's title.
+- A once-tried slow source, optional step, denied tool, pending mark or slot others hold ending the run (a fix left for dk; one 502 ending CI's wait); an early exit resetting others' state or skipping side effects; a generated file overwritten unchecked against last write; an "edited since" check on body alone; a cleanup dropping what another rule needs; a schema rebuild erasing tables; undoing a recorded decision; renaming dk's title.
 - An undo restoring the file, not links its delete changed.
 
 ## A fix that reaches too little
