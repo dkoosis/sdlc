@@ -46,6 +46,9 @@ func TestMain(m *testing.M) {
 	}
 	rotation = nil // read as the binary starts, from this machine's state; a test sets its own
 	dir, err := os.MkdirTemp("", "sdlc-scenarios")
+	if err != nil {
+		panic(err)
+	}
 	stopDog := runDog(dir)
 	sdlcBin, bdTemplate, epicBeads, gitConfig = filepath.Join(dir, ".bin", "sdlc"), filepath.Join(dir, "template"), filepath.Join(dir, "epic", ".beads"), filepath.Join(dir, "gitconfig")
 	skills, _ := filepath.Abs("../../skills")
@@ -100,7 +103,8 @@ const runPids = `{ ps -axEww -o pid= -o command= 2>/dev/null || ps axeww -o pid=
 
 // killRun kills each process runPids lists, with its process group, but
 // never the test's own group $G.
-const killRun = `for p in $(` + runPids + `); do
+const killRun = `case "$D" in /?*/?*) ;; *) exit 0 ;; esac # no folder, or / alone, would match nearly every process
+for p in $(` + runPids + `); do
   g=$(ps -o pgid= -p "$p" | tr -d ' ')
   [ -n "$g" ] && [ "$g" -gt 1 ] && [ "$g" != "$G" ] && kill -KILL -"$g" 2>/dev/null
   kill -KILL "$p" 2>/dev/null
@@ -115,6 +119,9 @@ func runEnv(dir string) []string {
 // endRun waits up to 3s for the run's processes to end, then kills those
 // left and lists them, one a line, or is "" when none were left.
 func endRun(dir string) string {
+	if dir == "" {
+		return ""
+	}
 	list := func() string {
 		cmd := exec.Command("/bin/sh", "-c", `for p in $(`+runPids+`); do ps -o pid= -o command= -p "$p"; done`)
 		cmd.Env = runEnv(dir)

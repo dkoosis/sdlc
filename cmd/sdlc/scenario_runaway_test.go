@@ -51,7 +51,9 @@ func TestRunEndsItsProcesses(t *testing.T) {
 		left := exec.Command("/bin/sh", dir+"/leak") // run from the run's folder, as sdlc is
 		left.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		must(t, left.Start())
-		must(t, os.WriteFile(os.Getenv("SDLC_PHTT_AT"), []byte(dir+"\n"+strconv.Itoa(left.Process.Pid)), 0o644))
+		at := os.Getenv("SDLC_PHTT_AT")
+		must(t, os.WriteFile(at+".new", []byte(dir+"\n"+strconv.Itoa(left.Process.Pid)), 0o644))
+		must(t, os.Rename(at+".new", at)) // whole, as the parent may read it the moment it is there
 		_ = left.Process.Release()
 		if mode == "killed" {
 			time.Sleep(5 * time.Minute)
@@ -109,22 +111,30 @@ func TestScenarioHooksPassWhenForkFails(t *testing.T) {
 		t.Skip("Linux counts threads under ulimit -u, so the Go runtime itself cannot start there; macOS counts processes")
 	}
 	w := newWorld(t)
+	// Claude Code runs each hook through the plugin's bin/sdlc, which runs .bin/sdlc beside it
+	wrapper, err := os.ReadFile("../../bin/sdlc")
+	must(t, err)
+	viaBin := filepath.Join(filepath.Dir(filepath.Dir(sdlcBin)), "bin", "sdlc")
+	must(t, os.MkdirAll(filepath.Dir(viaBin), 0o755))
+	must(t, os.WriteFile(viaBin, wrapper, 0o755))
 	// sh execs sdlc, which forks nothing more under a limit of one process
-	limited := func(args ...string) *exec.Cmd {
-		return reaped(t, exec.Command("/bin/sh", append([]string{"-c", `ulimit -u 1 && exec "$0" "$@"`, sdlcBin}, args...)...))
+	limited := func(exe string, args ...string) *exec.Cmd {
+		return reaped(t, exec.Command("/bin/sh", append([]string{"-c", `ulimit -u 1 && exec "$0" "$@"`, exe}, args...)...))
 	}
-	status := limited("status")
+	status := limited(sdlcBin, "status")
 	status.Dir, status.Env = w.work, w.env
 	if out, err := status.CombinedOutput(); err == nil || !strings.Contains(string(out), "resource temporarily unavailable") {
 		t.Fatalf("sdlc status ran with no fork allowed, so the limit proves nothing: %v\n%s", err, out)
 	}
-	for _, hook := range [][]string{{"--hook"}, {"--hook", "delegate"}, {"--hook", "lease"}, {"--hook", "wip"}} {
-		cmd := limited(hook...)
-		cmd.Dir, cmd.Env, cmd.Stdin = w.work, w.env, strings.NewReader(`{"session_id":"s1","cwd":"`+w.work+`"}`)
-		var out, errOut strings.Builder
-		cmd.Stdout, cmd.Stderr = &out, &errOut
-		if err := cmd.Run(); err != nil || out.Len() > 0 || errOut.Len() > 0 {
-			t.Errorf("sdlc %v with no fork allowed: %v, want exit 0 and nothing printed\nstdout: %s\nstderr: %s", hook, err, out.String(), errOut.String())
+	for _, exe := range []string{sdlcBin, viaBin} {
+		for _, hook := range [][]string{{"--hook"}, {"--hook", "delegate"}, {"--hook", "lease"}, {"--hook", "wip"}} {
+			cmd := limited(exe, hook...)
+			cmd.Dir, cmd.Env, cmd.Stdin = w.work, w.env, strings.NewReader(`{"session_id":"s1","cwd":"`+w.work+`"}`)
+			var out, errOut strings.Builder
+			cmd.Stdout, cmd.Stderr = &out, &errOut
+			if err := cmd.Run(); err != nil || out.Len() > 0 || errOut.Len() > 0 {
+				t.Errorf("%s %v with no fork allowed: %v, want exit 0 and nothing printed\nstdout: %s\nstderr: %s", exe, hook, err, out.String(), errOut.String())
+			}
 		}
 	}
 }

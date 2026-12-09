@@ -2,10 +2,22 @@
 # bin/sdlc runs the engine, building it into .bin/ first when there is no
 # build or the source is newer. Claude Code puts bin/ on PATH while the
 # plugin is enabled, so this file is tracked and the build is not.
+# It finds the build without a fork. Its check for newer source forks, and
+# when that fails, as when the process table is full, sh ends, and its exit
+# trap runs the build there is, saying nothing: each hook runs through here,
+# and one that failed then would fail every tool call (sdlc-phtt).
 set -e
-root=$(cd "$(dirname "$0")/.." && pwd)
+case "$0" in */*) bin=${0%/*} ;; *) bin=. ;; esac
+here=$PWD
+cd "$bin/.."
+root=$PWD
+cd "$here"
 exe="$root/.bin/sdlc"
-if [ ! -x "$exe" ] || [ -n "$(find "$root/cmd/sdlc" "$root/skills/review" "$root/review.go" "$root/go.mod" "$root/go.sum" -newer "$exe" | head -1)" ]; then
+exec 3>&2
+[ -x "$exe" ] && trap 'exec "$exe" "$@" 2>&3 3>&-' EXIT
+{ newer=$(find "$root/cmd/sdlc" "$root/skills/review" "$root/review.go" "$root/go.mod" "$root/go.sum" -newer "$exe" | head -1); } 2>/dev/null
+trap - EXIT
+if [ ! -x "$exe" ] || [ -n "$newer" ]; then
 	make -s -C "$root" build >&2 || exit 2
 fi
-exec "$exe" "$@"
+exec "$exe" "$@" 3>&-
