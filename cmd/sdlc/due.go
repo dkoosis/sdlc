@@ -88,7 +88,7 @@ func dueContext(ctx context.Context, dir, vault string) <-chan []owed {
 	go func() {
 		root := filepath.Join(os.Getenv("HOME"), "Projects")
 		client := sessionClient(dir, vault, root)
-		repos := slices.DeleteFunc(beadRepos(root), func(repo string) bool { return !shown(repo, root, client) })
+		repos := slices.DeleteFunc(beadRepos(root), func(repo string) bool { return !shown(repo, client) })
 		ch <- dueRead(ctx, dueHookWait, repos, func(ctx context.Context, repo string) []owed {
 			found, note := owedIn(ctx, repo, time.Now())
 			if note != "" {
@@ -124,20 +124,19 @@ wait:
 }
 
 // shown says whether a session of client may see repo's due work: repo is
-// dk's own or client's, by the folder it sits in under root and, when it is
-// a link, by the folder of the repo it links to.
-func shown(repo, root, client string) bool {
+// dk's own or client's, by the folder it sits in, ~/Projects/<client>/,
+// and, when repo is itself a link, by the folder of the repo it links to.
+func shown(repo, client string) bool {
 	paths := []string{repo}
-	if target, err := filepath.EvalSymlinks(repo); err == nil {
-		realRoot, _ := filepath.EvalSymlinks(root)
-		rel, err := filepath.Rel(realRoot, target)
-		if err != nil || strings.HasPrefix(rel, "..") {
-			return false // a link out of ~/Projects names no client
+	if fi, err := os.Lstat(repo); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		target, err := filepath.EvalSymlinks(repo)
+		if err != nil {
+			return false
 		}
-		paths = append(paths, filepath.Join(root, rel))
+		paths = append(paths, target)
 	}
 	for _, p := range paths {
-		if c := filepath.Base(filepath.Dir(p)); c != "dk" && c != client { // ~/Projects/<client>/<repo>
+		if c := filepath.Base(filepath.Dir(p)); c != "dk" && c != client {
 			return false
 		}
 	}

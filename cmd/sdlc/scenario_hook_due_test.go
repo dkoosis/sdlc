@@ -68,6 +68,11 @@ func TestHookListsDue(t *testing.T) {
 	}
 	repo := func(client string) string {
 		dir := w.dir + "/Projects/" + client + "/app"
+		w.must(w.dir, "mkdir", "-p", w.dir+"/Projects")
+		if client == "lifund" { // a client's folder may be a link to a synced drive
+			w.must(w.dir, "mkdir", "-p", w.dir+"/drive/lifund")
+			w.must(w.dir, "ln", "-s", w.dir+"/drive/lifund", w.dir+"/Projects/lifund")
+		}
 		w.must(w.dir, "mkdir", "-p", w.dir+"/Projects/"+client)
 		w.must(w.dir, "cp", "-R", bdTemplate, dir)
 		return dir
