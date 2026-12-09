@@ -3,8 +3,10 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -239,8 +241,11 @@ func fixBlame(ctx context.Context, hash, diff string) (map[string][]blameLine, e
 	// seen is whether lit, a Go literal, is anywhere in the tree the fix
 	// changed: a const that names it names a case the code had.
 	seen := func(lit string) bool {
-		out, _ := command(ctx, "git", "grep", "-l", "-F", lit, hash+"^") // a tree it cannot search hides nothing
-		return strings.TrimSpace(out) != ""
+		_, err := command(ctx, "git", "grep", "-q", "-F", lit, hash+"^")
+		var exit *exec.ExitError
+		// grep exits 1 for no match; any other failure, as a parent it cannot
+		// read, counts as seen, so the line keeps its blame
+		return !errors.As(err, &exit) || exit.ExitCode() != 1
 	}
 	for path, hunks := range changed(diff, unextended(diff, src, seen)) {
 		// blame -C finds a move only in a block of 20 letters or more of the
