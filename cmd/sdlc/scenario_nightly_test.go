@@ -19,7 +19,8 @@ import (
 // the vault; each is in the health line and lands as a bead under the health
 // epic. A night whose beads fail to file (an injected fault) reads them all
 // again the next night; a second good night files none again and reads no
-// escape twice (sdlc-tj6p). Fix #3 blames #1 and #6, both reviewed: one
+// escape twice (sdlc-tj6p), not even the fix at main's tip, which GitHub
+// dates a second after its commit (sdlc-v2y3.64). Fix #3 blames #1 and #6, both reviewed: one
 // escape, so one line and one bead (sdlc-5t2x). A bead typed bug but
 // written as a task is retyped task, not filed as lacking Steps to Reproduce,
 // and the epic check sees each bead's goal and the beads elsewhere that name
@@ -40,8 +41,12 @@ func TestScenarioHealthNightlyChecks(t *testing.T) {
 	}
 	w.git("push", "-q", "origin", "main")
 	ago := func(h int) string { return time.Now().UTC().Add(-time.Duration(h) * time.Hour).Format(time.RFC3339) }
+	// GitHub dates #5, main's tip, a second after its commit: the night that
+	// read up to the tip has read #5 (sdlc-v2y3.64: #875 was filed twice)
+	tip, err := time.Parse(time.RFC3339, strings.TrimSpace(w.git("log", "-1", "--format=%cI")))
+	must(t, err)
 	w.write("gh/pr-list-merged", `[{"number":6,"title":"feat: d","mergedAt":"`+ago(2)+`","reviews":[{"author":{"login":"copilot-pull-request-reviewer"},"body":"ok"}]},
-{"number":5,"title":"fix: c","body":"a setting changed after #4 merged","mergedAt":"`+ago(1)+`"},
+{"number":5,"title":"fix: c","body":"a setting changed after #4 merged","mergedAt":"`+tip.Add(time.Second).UTC().Format(time.RFC3339)+`"},
 {"number":4,"title":"feat: c","mergedAt":"`+ago(2)+`","reviews":[{"author":{"login":"cubic-dev-ai"},"body":"ok"}]},
 {"number":3,"title":"fix: a","mergedAt":"`+ago(1)+`"},
 {"number":2,"title":"feat: b","mergedAt":"`+ago(2)+`"},
@@ -126,7 +131,7 @@ exec `+bdPath+` "$@"`)
 		t.Errorf("a bead was filed for an escape set aside:\n%s", filed)
 	}
 	out = night()
-	if strings.Contains(out, "filed under") || strings.Contains(out, "blames #1") {
+	if strings.Contains(out, "filed under") || strings.Contains(out, "blames #1") || strings.Contains(out, "#5 on #4") {
 		t.Errorf("a second night filed again or read an escape twice:\n%s", out)
 	}
 }
