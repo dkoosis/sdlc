@@ -698,9 +698,10 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 		s.status.set(func() { tried[b.ID] = true })
 		// it claims the bead before it makes the worktree, so a second sweep
-		// that picked it too passes it over (bd refuses its claim)
+		// that picked it too passes it over (bd refuses its claim); a bead
+		// picked in progress under a lapsed claim is a stalled one (dueBead)
 		if b.Type != typeEpic {
-			if err := claim(ctx, b); err != nil {
+			if err := claim(ctx, b, true); err != nil {
 				starting.Unlock()
 				_ = slot.Close()
 				d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: outcomeLeft, Why: "not claimed: " + err.Error()}

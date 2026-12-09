@@ -354,6 +354,8 @@ func report(ctx context.Context, star link) (view, error) {
 		}
 	}
 	s.noStar, s.draft = star == starMissing || star.page, draftBead(bs.open())
+	s.me = cmp.Or(s.me, actor(ctx))
+	s.all, s.due = bs.all, dueOf(ctx, bs.all, g.note == "" && g.elsewhereNote == "")
 	v.next = nextStep(s, found, w)
 	v.notes = slices.Insert(v.notes, plugins, <-fresh...)
 	for _, n := range []string{g.note, g.mergedNote, g.elsewhereNote} {
