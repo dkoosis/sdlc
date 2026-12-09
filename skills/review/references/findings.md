@@ -2,7 +2,7 @@
 
 ## State read wrongly
 
-- A third state (a skip; an unfinished run; `omitempty` hiding empties) read as one of two; a missing record refused or created by reading; a done record not reopened; a thread answered after a person's reply.
+- A third state (a skip; an unfinished run; `omitempty` hiding empties) read as one of two; a missing record refused or created by reading; a done record not reopened (a reverted page held forever); a thread answered after a person's reply.
 - A failed read, miss, refusal or blank reply as answer: a blank folder reported ok; a refused write read as done, a partial one unsent; presence asked by proxy key; state read from error wording; one sentinel for all failures (DNS blip as broken build).
 - Model text matched exactly or by speaker-blind phrase; a reply voided for one missing line; a model check forgetting its verdict, or refusing forever.
 - Comparing display-rounded values; an unordered slice's first match as extreme.
@@ -10,7 +10,7 @@
 
 ## Snapshots, order, processes
 
-- A read before a loop, prompt, claim or tool rewrite, trusted after (a stem free at filing; a folder missing until the command's `mkdir`); `immutable=1` on a WAL database; an update guarded on id alone; an unguarded keyed write or check-then-insert; a check discarding its read.
+- A read before a loop, prompt, claim or tool rewrite, trusted after (a folder missing until its `mkdir`); `immutable=1` on a WAL database; an update guarded on id alone; an unguarded keyed write or check-then-insert; a check discarding its read.
 - A state shown, not written back; one value with two writers or homes (two hosts pushing one remote); one string printed, another recorded.
 - A step reported or run before its dependency; an instant CLI wait; a package var spawning or writing at init.
 - A fixed limit on growing work; a child timed only in total; a client timeout under lock wait; a gate varying with load (a wall clock timed in parallel `make check`); timers blind to sleep.
