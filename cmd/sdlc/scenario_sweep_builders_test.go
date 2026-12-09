@@ -167,14 +167,18 @@ func TestScenarioSweepStatusBuilders(t *testing.T) {
 // A builder's bead keeps a live lease while it builds: the sweep, which
 // claimed it, heartbeats it until the builder ends, so no peer reads a long
 // build as abandoned (sdlc-dlq6). The builder reads the lease as it starts
-// and again 2.5s on, after five of the sweep's half-second heartbeats.
+// and again until it moves, for up to 60s. The lease is kept to the second,
+// and on a loaded runner no heartbeat landed in a fixed 2.5s, so the two
+// reads matched (sdlc-c5i6).
 func TestScenarioSweepKeepsLeaseLive(t *testing.T) {
 	w := newWorld(t)
 	id := w.epics([]string{"Slow"}, 1)[0]
 	w.script("claude", noPlugins+`cat > /dev/null
-bd show `+id+` --json | jq -r '.[0].lease_expires_at' > "$WORLD/lease-start"
-sleep 2.5
-bd show `+id+` --json | jq -r '.[0].lease_expires_at' > "$WORLD/lease-later"
+lease() { bd show `+id+` --json | jq -r '.[0].lease_expires_at'; }
+start=$(lease); echo "$start" > "$WORLD/lease-start"
+end=$(($(date +%s) + 60))
+while later=$(lease); [ "$later" = "$start" ] && [ "$(date +%s)" -lt "$end" ]; do sleep 0.5; done
+echo "$later" > "$WORLD/lease-later"
 `)
 	got, _ := w.sdlc("", "sweep", "--heartbeat", "500ms")
 	read := func(name string) string { b, _ := os.ReadFile(w.dir + "/" + name); return strings.TrimSpace(string(b)) }
