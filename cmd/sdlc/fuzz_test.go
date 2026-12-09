@@ -42,7 +42,7 @@ func FuzzChanged(f *testing.F) {
 	f.Fuzz(func(_ *testing.T, diff, fixed string) {
 		changed(diff, nil)
 		changed(diff, func(_, line string, _ int) bool { return line != "" && line[0] == '+' })
-		changed(diff, unextended(diff, func(string) string { return fixed }))
+		changed(diff, unextended(diff, func(string) string { return fixed }, func(string) bool { return false }))
 	})
 }
 
