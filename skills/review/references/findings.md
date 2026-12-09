@@ -11,7 +11,7 @@
 ## Snapshots, order, processes
 
 - A read before a loop, prompt, claim or tool rewrite, trusted after (a folder missing until its `mkdir`); `immutable=1` on a WAL database; an update guarded on id alone; an unguarded keyed write or check-then-insert; a check discarding its read.
-- A state shown, not written back; one value with two writers or homes (two hosts pushing one remote); one string printed, another recorded.
+- A state shown, not written back; one value with two writers or homes (two hosts pushing one remote); one string printed, another recorded (a weekly row behind its page).
 - A step reported or run before its dependency; an instant CLI wait; a package var spawning or writing at init.
 - A fixed limit on growing work; a child timed only in total; a client timeout under lock wait; a gate varying with load (a wall clock timed in parallel `make check`); timers blind to sleep.
 - A child left in caller's group, unwaited, outliving its hold; a lock outliving holder or target; a shared helper changed for one caller, breaking others and old data.
@@ -43,7 +43,7 @@
 - A hand-written scanner where a parser exists, or one layout assumed (qualifiers only before `;`; x missed in `timeout 60 x`); a format's syntax read as one scalar; a list rebuilt from plain items.
 - Uncapped output to capped readers.
 - A shared map copied whole.
-- A secret written before its mode; a resolved-path check missing symlinks; a schema admitting shapes no client sends; a count or reading with no floor (a build given what -t left); an escape not escaping itself; a delimiter users type; a built file the format never seeks or lists, nor sync carries; a stale install; a build mark naming source by path; state migrated field by field.
+- A secret written before its mode; a resolved-path check missing symlinks; a schema admitting shapes no client sends; a count or reading with no floor; an escape not escaping itself; a delimiter users type; a built file the format never seeks or lists, nor sync carries; a stale install; a build mark naming source by path; state migrated field by field.
 
 ## Words reaching a person
 
