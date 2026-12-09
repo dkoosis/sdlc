@@ -141,8 +141,9 @@ func wonState(state string) (pr, score string, ok bool) {
 }
 
 // bets places a bet for each tournament winner of the repo at dir whose PR
-// has merged, and settles each of its bets whose day has come, from the
-// readings now and the ledger's earlier ones; it is a line for each.
+// has merged, a winner sdlc ship refused counting once its PR merges by
+// hand, and settles each of its bets whose day has come, from the readings
+// now and the ledger's earlier ones; it is a line for each.
 func (h Health) bets(ctx context.Context, dir string, now, earlier []ledgerReading, start time.Time) []string {
 	repo := realDir(dir)
 	bets, err := readBets()
@@ -156,7 +157,11 @@ func (h Health) bets(ctx context.Context, dir string, now, earlier []ledgerReadi
 			continue
 		}
 		for _, v := range r.variants {
-			if pr, score, ok := wonState(v.state); ok {
+			pr, score, ok := wonState(v.state)
+			if !ok && strings.HasPrefix(v.state, "unshipped: ") {
+				pr, ok = handMerged(ctx, dir, v)
+			}
+			if ok {
 				line, b := h.placeBet(ctx, dir, r, pr, score, now, earlier)
 				if b != nil {
 					bets = append(bets, *b)
@@ -183,6 +188,19 @@ func (h Health) bets(ctx context.Context, dir string, now, earlier []ledgerReadi
 		lines = append(lines, h.settle(ctx, dir, bets, i, now, earlier, start))
 	}
 	return lines
+}
+
+// handMerged is the PR a winner sdlc ship refused has merged as by hand,
+// on its branch or closing its bead, as "#n"; false while none has. Its
+// held-back score is not in its row, so its bet carries none.
+func handMerged(ctx context.Context, dir string, v tVariant) (string, bool) {
+	// a bead whose branchName is the variant's branch
+	words, _ := strings.CutPrefix(v.branch, v.bead+"-")
+	p, _ := beadPRIn(ctx, dir, bead{ID: v.bead, Title: words}, time.Time{}) // one unread is read again next run
+	if p == nil || p.State != prMerged {
+		return "", false
+	}
+	return fmt.Sprintf("#%d", p.Number), true
 }
 
 // placeBet is the bet a winner carries once its PR merged: the live reading

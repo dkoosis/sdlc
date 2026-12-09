@@ -29,14 +29,7 @@ func betWorld(t *testing.T, now string) (w *world, app, epic, bets string, healt
 	w.script("gh", betGh(merged))
 	epic = w.must(app, "bd", "create", "Tournament: offer precision moves up", "-t", "epic", "--labels", "tournament", "--silent")
 	w.write("state/sdlc/health/tournaments.tsv", app+"\t"+epic+"\toffer precision\tabc123\tclosed\tv-1\tv-1-branch\twon #1052 "+days(2)+" 0.74\tv-2\tv-2-branch\tlost\n")
-	w.write("projects/dk/app/readings", "offer precision\t0.66\tup\t"+days(0)+"\tgit\tcat evidence\tsh bench.sh\nvault hit@5\t0.8\tup\t"+days(0)+"\tgit\t\t\n")
-	var ledger strings.Builder
-	for i, d := range []int{30, 23, 16, 9} {
-		offer := []string{"0.69", "0.66"}[i%2]
-		ledger.WriteString(days(d) + "\t" + app + "\toffer precision\t" + offer + "\tup\t" + days(d) + "\tgit\tcat evidence\tsh bench.sh\n")
-		ledger.WriteString(days(d) + "\t" + app + "\tvault hit@5\t0.8\tup\t" + days(d) + "\tgit\t\t\n")
-	}
-	w.write("state/sdlc/health/readings.tsv", ledger.String())
+	betReadings(w, app)
 	bets = w.dir + "/state/sdlc/health/bets.tsv"
 	check := time.Now().AddDate(0, 0, 5).Format(time.DateOnly)
 
@@ -70,6 +63,19 @@ func betWorld(t *testing.T, now string) (w *world, app, epic, bets string, healt
 	w.write("state/sdlc/health/bets.tsv", strings.Replace(string(row), "\t"+check+"\t", "\t"+days(0)+"\t", 1))
 	w.write("projects/dk/app/readings", now)
 	return w, app, epic, bets, health
+}
+
+// betReadings has offer precision read 0.66 in the repo app against a weekly
+// swing of 0.03, and vault hit@5 0.8 with a swing of 0.
+func betReadings(w *world, app string) {
+	w.write("projects/dk/app/readings", "offer precision\t0.66\tup\t"+days(0)+"\tgit\tcat evidence\tsh bench.sh\nvault hit@5\t0.8\tup\t"+days(0)+"\tgit\t\t\n")
+	var ledger strings.Builder
+	for i, d := range []int{30, 23, 16, 9} {
+		offer := []string{"0.69", "0.66"}[i%2]
+		ledger.WriteString(days(d) + "\t" + app + "\toffer precision\t" + offer + "\tup\t" + days(d) + "\tgit\tcat evidence\tsh bench.sh\n")
+		ledger.WriteString(days(d) + "\t" + app + "\tvault hit@5\t0.8\tup\t" + days(d) + "\tgit\t\t\n")
+	}
+	w.write("state/sdlc/health/readings.tsv", ledger.String())
 }
 
 // revertBeads is the beads titled as #1052's revert, open or closed, by status.
@@ -332,5 +338,39 @@ func TestBetBlocksItsMeasure(t *testing.T) {
 	}
 	if got := betBlocks("/other", "offer precision"); got != "" {
 		t.Errorf("a bet in another repo blocks: %q", got)
+	}
+}
+
+// TestScenarioHealthBetsHandMergedWinner: a winner sdlc ship refused carries
+// no bet while its PR is open, and once its PR merges by hand it gets a bet
+// row as a shipped winner does, with no held-back score, which its row does
+// not keep (R65, sdlc-3jha). The fake gh answers beadPR's two lists in the
+// shape TestBeadPRContract holds to GitHub, and pr view as betGh does.
+func TestScenarioHealthBetsHandMergedWinner(t *testing.T) {
+	w, app, _, health := tournamentWorld(t)
+	merged := time.Now().AddDate(0, 0, -2)
+	list := func(state, mergedAt string) {
+		w.write("gh/list", `[{"number":1052,"state":"`+state+`","mergedAt":`+mergedAt+`,"title":"a winner","headRefName":"v-1-branch","body":"","url":"https://github.com/o/app/pull/1052"}]`)
+	}
+	w.script("gh", `case "$1 $2" in "pr list") case "$*" in *v-1*) cat "$WORLD/gh/list";; *) echo '[]';; esac; exit 0;; esac
+`+betGh(merged))
+	epic := w.must(app, "bd", "create", "Tournament: offer precision moves up", "-t", "epic", "--labels", "tournament", "--silent")
+	w.write("state/sdlc/health/tournaments.tsv", app+"\t"+epic+"\toffer precision\tabc123\tclosed\tv-1\tv-1-branch\tunshipped: sdlc: not shipped: the title has 108 characters\tv-2\tv-2-branch\tlost\n")
+	betReadings(w, app)
+	bets := w.dir + "/state/sdlc/health/bets.tsv"
+
+	list(prOpen, "null")
+	if out := health(); strings.Contains(out, "bet on #1052") || exists(bets) {
+		t.Errorf("a bet was placed while the refused winner's PR is open:\n%s", out)
+	}
+	list(prMerged, `"`+merged.UTC().Format(time.RFC3339)+`"`)
+	out := health()
+	check := time.Now().AddDate(0, 0, 5).Format(time.DateOnly)
+	if want := "dk/app: North Star: bet on #1052 placed: offer precision, live 0.66, expected over 0.69, read on " + check + ".\n"; !strings.Contains(out, want) {
+		t.Errorf("no line %q:\n%s", want, out)
+	}
+	row, _ := os.ReadFile(bets)
+	if want := app + "\t" + epic + "\t#1052\t" + days(2) + "\toffer precision\tup\tgit\t0.66\tover 0.69\t" + check + "\th1052\t\topen\tvault hit@5=0.8\n"; string(row) != want {
+		t.Errorf("the bet's row:\n%q\nwant\n%q", row, want)
 	}
 }
