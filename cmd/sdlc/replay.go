@@ -92,7 +92,7 @@ func (s Sweep) replayGate(ctx context.Context, out io.Writer, head string, p pr)
 		}
 		switch lastReading(p, id) {
 		case "met":
-			said = append(said, "replay of "+id+" met")
+			said = append(said, replayMet(p, id))
 			continue
 		case "missed":
 			return said, ran, "the replay of " + id + " missed its criteria at its head; push a fix and the sweep replays it"
@@ -116,9 +116,28 @@ func (s Sweep) replayGate(ctx context.Context, out io.Writer, head string, p pr)
 		if !met {
 			return said, ran, "the replay of " + id + " missed its criteria: " + tail(reading, 1)
 		}
-		said = append(said, "replay of "+id+" met")
+		said = append(said, replayMet(p, id))
 	}
 	return said, ran, ""
+}
+
+// replayMet is the sweep's line for a replay of bead id that met its
+// criteria at p's head. Its exit says only that the command passed, so when
+// p's body leaves a clause other than its Replay line unticked, the line
+// says the command exited 0 and names that clause, not "met": mnemd #1310's
+// replay exited 0 while the run its clauses asked for had never happened,
+// and "met" was relayed to dk as the bead's acceptance (sdlc-u2xl).
+func replayMet(p pr, id string) string {
+	var open []string
+	for l := range strings.Lines(p.Body) {
+		if c, ok := strings.CutPrefix(strings.TrimSpace(l), "- [ ] "); ok && !replayLine.MatchString(l) {
+			open = append(open, strings.TrimSpace(c))
+		}
+	}
+	if len(open) == 0 {
+		return "replay of " + id + " met"
+	}
+	return fmt.Sprintf("replay of %s exited 0, but #%d leaves %d of its clauses unticked, first: %s", id, p.Number, len(open), clip(open[0], 80))
 }
 
 // unreplayed is the first bead p closes that names a replay with no met
