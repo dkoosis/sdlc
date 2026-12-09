@@ -344,6 +344,10 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 		w.must(app, "git", "push", "-q", "origin", "main")
 	}
 	land()
+	// an epic made with the Go goal in a repo without go.mod, as cc-plugins'
+	// was, gets the goal naming the checks that file there
+	goGoal := "## Goal\n\nEach week sdlc health runs lintbrush's reviews on the packages that changed on main, and each real finding lands here as a bead the sweep can build.\n\nNorth Star measure: dk's attention"
+	w.must(lib, "bd", "update", libBeads[0].ID, "--description", goGoal)
 	// a kept worktree that gained a file is the same question, not a new one
 	w.write("projects/dk/lib/.claude/worktrees/wip/z.go", "package main\n")
 	// a second run files nothing again, the long title included, and arete,
@@ -353,6 +357,11 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 	}
 	if got := dkAsked(); got != askedWant || !strings.Contains(clutter, "dk/lib: kept 1 with work not on GitHub\n") {
 		t.Errorf("the second run asked again:\n%s\n%s", got, clutter)
+	}
+	var libEpic []bead
+	must(t, json.Unmarshal([]byte(w.must(lib, "bd", "show", libBeads[0].ID, "--json")), &libEpic))
+	if len(libEpic) != 1 || libEpic[0].Description != libBeads[0].Description {
+		t.Errorf("the second run left lib's health epic with the Go goal: %+v", libEpic)
 	}
 	// the cap stops the run before a review it cannot pay for
 	land()

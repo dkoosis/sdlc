@@ -941,6 +941,7 @@ func healthEpicIn(ctx context.Context, dir string) (epic string, open, ever map[
 		return "", nil, nil, err
 	}
 	open, ever = map[string]bool{}, map[string]bool{}
+	goRepo := exists(filepath.Join(dir, "go.mod"))
 	for i := range all {
 		b := &all[i]
 		ever[sameTitle(b.Title)] = true
@@ -950,17 +951,26 @@ func healthEpicIn(ctx context.Context, dir string) (epic string, open, ever map[
 		open[sameTitle(b.Title)] = true
 		if b.Type == typeEpic && b.Title == healthEpic {
 			epic = b.ID
+			if b.Description == healthEpicGoal(!goRepo) {
+				// go.mod came or went since the epic was made; a goal dk wrote stays
+				_, err = commandIn(ctx, dir, "bd", "update", epic, "--description", healthEpicGoal(goRepo))
+			}
 		}
 	}
 	if epic == "" {
-		goal := healthGoalGo
-		if !exists(filepath.Join(dir, "go.mod")) {
-			goal = healthGoalNotGo
-		}
-		epic, err = commandIn(ctx, dir, "bd", "create", healthEpic, "-t", "epic", "-p", "2", "--silent", "--description",
-			"## Goal\n\n"+goal+"\n\nNorth Star measure: dk's attention")
+		epic, err = commandIn(ctx, dir, "bd", "create", healthEpic, "-t", "epic", "-p", "2", "--silent", "--description", healthEpicGoal(goRepo))
 	}
 	return epic, open, ever, err
+}
+
+// healthEpicGoal is the description of a health epic: the Go goal in a repo
+// with go.mod, else the goal naming the checks that do file there.
+func healthEpicGoal(goRepo bool) string {
+	goal := healthGoalNotGo
+	if goRepo {
+		goal = healthGoalGo
+	}
+	return "## Goal\n\n" + goal + "\n\nNorth Star measure: dk's attention"
 }
 
 // sameTitle is a title as dedup compares it: case and spacing ignored.
