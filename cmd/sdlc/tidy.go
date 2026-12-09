@@ -37,7 +37,9 @@ type tidier struct {
 	openPRs       func(branch string) ([]string, error) // the numbers of branch's open PRs (nil: not asked)
 	here          string                                // the worktree tidy runs in
 	fetch         bool
-	dry           bool // say what would go, and change nothing
+	dry           bool                                  // say what would go, and change nothing
+	landed        map[string]string                     // each removed worktree and branch: whether its work landed on main (nil: not asked)
+	intoMain      func(branch string) ([]string, error) // the heads of branch's PRs merged into main, not into another base
 }
 
 func (t *tidier) git(args ...string) (string, error) {
@@ -164,6 +166,7 @@ func (t *tidier) worktrees() error {
 			continue
 		}
 		if t.dry {
+			t.land("worktree "+wt, branch, w.head)
 			t.removed = append(t.removed, "worktree "+wt)
 			continue
 		}
@@ -178,6 +181,9 @@ func (t *tidier) worktrees() error {
 		} else if _, err = t.git("worktree", "remove", "--force", "--force", wt); err != nil {
 			return err
 		}
+		// read after the removal, so no wait on GitHub falls between the
+		// status check and a forced remove; the branch and head still stand
+		t.land("worktree "+wt, branch, w.head)
 		t.removed = append(t.removed, "worktree "+wt)
 	}
 	return nil
@@ -373,6 +379,54 @@ func (t *tidier) branches() error {
 	return nil
 }
 
+// land notes, when t.landed asks, whether rev, the tip of branch ("" for
+// none), has landed on main before tidy removes what (sdlc-kog3).
+func (t *tidier) land(what, branch, rev string) {
+	if t.landed != nil {
+		t.landed[what] = t.landing(branch, rev)
+	}
+}
+
+// landing says whether rev, the tip of branch, has landed on main and how,
+// or else where its commits stay. A squash merge leaves a branch's commits
+// out of origin/main, as git cherry shows, so its merged PR holding the tip
+// is what says it landed; a PR merged into another base, as a stacked PR
+// into its parent, does not.
+func (t *tidier) landing(branch, rev string) string {
+	n, err := t.git("rev-list", "--count", rev, "--not", "origin/main", "--")
+	commits := n + " commits"
+	if n == "1" {
+		commits = "1 commit"
+	}
+	switch {
+	case err != nil:
+		return "not known to be on main: " + oneLine(err.Error())
+	case n == "0":
+		return "landed on main"
+	}
+	if branch != "" && t.intoMain != nil {
+		heads, err := t.intoMain(branch)
+		if err != nil {
+			return "not known to be on main: " + oneLine(err.Error())
+		}
+		if t.shipped(branch, heads) {
+			return "landed on main: a merged PR holds its tip"
+		}
+	}
+	if main, err := t.git("rev-parse", "origin/main^{tree}"); err == nil && t.inMain(rev, main) {
+		return "landed on main: origin/main has its changes"
+	}
+	if branch != "" {
+		if heads, err := t.prs(branch, "closed"); err == nil && t.shipped(branch, heads) {
+			return "not on main: a PR not merged into main keeps its " + commits + " on GitHub"
+		}
+	}
+	if r, err := t.git("rev-list", "--count", rev, "--not", "--remotes", "--"); err == nil && r == "0" {
+		return "not on main: its " + commits + " stay on GitHub"
+	}
+	return "not on main: its " + commits + " are on no remote branch"
+}
+
 // shipped reports whether branch's tip is in one of the merged PR heads,
 // which a squash merge leaves on no remote. A head made on GitHub, such as
 // an update-branch merge, was never fetched; tidy fetches it.
@@ -398,6 +452,7 @@ func (t *tidier) inMain(branch, main string) bool {
 // and someone is there. It keeps the checked-out branch when another
 // worktree has main, as git will not check main out twice.
 func (t *tidier) delete(name string) error {
+	t.land("branch "+name, name, "refs/heads/"+name)
 	if t.dry {
 		if name != t.current || !t.dirty && !t.unattended {
 			t.removed = append(t.removed, "branch "+name)
@@ -462,7 +517,9 @@ func (t *tidier) moveMain() error {
 // worktree-agent-*) touched in the last day: no record names a subagent's
 // path, so loto cannot see it. With loto missing, or a check that errors, it
 // keeps the worktree and says why. It keeps every worktree whose branch has
-// an open PR, or whose open PRs gh cannot list, and names the PR.
+// an open PR, or whose open PRs gh cannot list, and names the PR. Each
+// worktree and branch it removes, it names with whether its work landed on
+// main (tidier.landing), so no one checks by hand that nothing was lost.
 func cleanUp(ctx context.Context, fetch bool) (removed, unsaved []string, err error) {
 	common, err := commonDir(ctx)
 	if err != nil {
@@ -493,6 +550,10 @@ func cleanUp(ctx context.Context, fetch bool) (removed, unsaved []string, err er
 		heads, err := command(ctx, "gh", "pr", "list", "--head", b, "--state", state, "--json", "headRefOid", "--jq", ".[].headRefOid")
 		return strings.Fields(heads), err
 	}
+	t.intoMain = func(b string) ([]string, error) {
+		heads, err := command(ctx, "gh", "pr", "list", "--head", b, "--base", branchMain, "--state", "merged", "--json", "headRefOid", "--jq", ".[].headRefOid")
+		return strings.Fields(heads), err
+	}
 	t.openPRs = func(b string) ([]string, error) {
 		nums, err := command(ctx, "gh", "pr", "list", "--head", b, "--state", "open", "--json", "number", "--jq", ".[].number")
 		return strings.Fields(nums), err
@@ -519,8 +580,14 @@ func cleanUp(ctx context.Context, fetch bool) (removed, unsaved []string, err er
 		return false
 	}
 	t.closed = func(b string) bool { return branchBeadClosed(ctx, filepath.Dir(common), b) }
+	t.landed = map[string]string{}
 	tidied, unsaved, err := t.tidy()
-	removed = append(removed, tidied...)
+	for _, r := range tidied {
+		if l := t.landed[r]; l != "" {
+			r += ": " + l
+		}
+		removed = append(removed, r)
+	}
 	unsaved = append(unsaved, held...)
 	if peer != "" {
 		removed = append(removed, peer)
