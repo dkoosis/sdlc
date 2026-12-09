@@ -1,10 +1,10 @@
 # The plan
 
-**R5.** Each piece of a plan MUST be either settled (an agent can build it without guessing) or open (it has a named question). Readiness is per piece, not all or nothing: settled pieces MUST move forward while open ones wait.
+**R5.** Each piece of a plan MUST be either settled (an agent can build it without guessing) or open (it has a named question). Readiness is per piece, not all or nothing: settled pieces MUST move forward while open ones wait. A bead labelled `hold`, or any bead under an epic labelled `hold`, waits whole: the sweep MUST build none of it and `sdlc status` MUST list none of it to build, until the label is removed, so one question that holds many beads is asked once and not under each (sdlc-89da).
 
 So that: "deployment frequency": settled pieces get built while an open one waits, so one question stalls nothing else.
 
-Check: `TestScenarioSweepStatus` builds the settled bead while a `needs-dk` one waits; `bd ready` lists it.
+Check: `TestScenarioSweepStatus` builds the settled bead while a `needs-dk` one waits, and leaves a bead labelled `hold` and a bead under an epic so labelled; `bd ready` lists it.
 
 **R6.** An agent MUST first settle an open question itself, from the North Star, the epic's goal and dk's recorded decisions, and record the answer and its reason on the bead. Only a question those cannot settle goes to dk, as a child bead labeled `needs-dk` that says why they could not, so it is fixed as far upstream as possible.
 

@@ -43,6 +43,10 @@ happening" runs Status alone.
    needs-dk bead under the bead it holds, with the options and your
    recommendation:
    `bd create "<question>" --parent <bead> --labels needs-dk --description "<options; I recommend …>"`.
+   When one question holds several beads, such as work on org settings or
+   another's repo, ask it once, under their epic, and hold the epic, or each
+   bead, out of the sweep: `bd label add <epic> hold`. Remove the label once
+   dk answers.
    Before a needs-dk bead or a message recommends stopping, cutting or
    removing something, or closing it as not worth it, test the cut. Give a
    fresh agent only the claim and where its evidence lives (the bead, the
@@ -61,6 +65,9 @@ happening" runs Status alone.
    his words on it, `bd comments add <bead> "dk approved: <his words>"`,
    close it, `bd close <bead>`, and write the build task with `/sdlc:task`
    under the same epic, the approved plan as its acceptance.
+   To build a bead on a model other than the sweep's, label it
+   `model:haiku`, `model:sonnet`, `model:opus` or `model:fable`
+   (`bd label add <bead> model:sonnet`); one sweep then mixes them.
    Then start `sdlc sweep <epic>` in the background and watch it with a
    Monitor, as `${CLAUDE_PLUGIN_ROOT}/skills/sweep/SKILL.md` runs it. In a
    session, relay each milestone and each status line the watch prints to
