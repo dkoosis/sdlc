@@ -614,7 +614,9 @@ cat "$WORLD/digest-reply"`)
 		}},
 		{"GitHub hangs", func(n int) func() {
 			w.script("gh", fmt.Sprintf(`[ "$1 $2 $3" = "pr view %d" ] && sleep 30`, n)+"\n"+fakes["gh"])
-			return func() { w.script("gh", fakes["gh"]) }
+			env := w.env
+			w.env = append(slices.Clone(env), "SDLC_SOURCE_WAIT=3s") // the digest's wait for one PR, 9s, runs out
+			return func() { w.script("gh", fakes["gh"]); w.env = env }
 		}},
 		{"the write refused", func(int) func() {
 			w.write("refine-refuses", "")
