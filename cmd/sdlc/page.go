@@ -314,11 +314,15 @@ func pageHook(ctx context.Context, vault string, out io.Writer) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, hookWait)
 	defer cancel()
+	due := dueContext(ctx, dir, vault)
 	if isVault(vault, dir) || isVault(os.Getenv("HOME"), dir) {
-		return startHook(ctx, vault, dir, out)
+		return startHook(ctx, vault, dir, due, out)
 	}
 	p, ok := readPage(ctx, dir)
 	if !ok {
+		if d := dueSection(<-due); d != "" {
+			return writeHook(out, "", d)
+		}
 		return nil
 	}
 	found := make(chan string, 1)
@@ -329,7 +333,7 @@ func pageHook(ctx context.Context, vault string, out io.Writer) error {
 	case <-ctx.Done(): // a long scan costs the recap, not the banner: the Standing line stands in
 	}
 	day := meeting(p, vault, time.Now())
-	return writeHook(out, "\n"+pageBanner(p, recap, vault, day, bannerStyle(), termWidth(ctx)), pageBanner(p, recap, vault, day, plain, 80)+pageNotes(p, vault))
+	return writeHook(out, "\n"+pageBanner(p, recap, vault, day, bannerStyle(), termWidth(ctx)), pageBanner(p, recap, vault, day, plain, 80)+pageNotes(p, vault)+dueSection(<-due))
 }
 
 // pageNotes is what the session's context gets from the page beside the
@@ -388,10 +392,10 @@ func pageBanner(p subject, recap, vault, day string, st style, width int) string
 // startHook is the SessionStart hook at the vault root or in the home dir,
 // where no one subject's page holds: at the vault root the daily brief's ★
 // and, for the context, its instruction (R12); in either, for the context,
-// each subject's Next line (nextLines); nothing in the home dir when no
-// page has one.
-func startHook(ctx context.Context, vault, dir string, out io.Writer) error {
-	lines := nextLines(ctx, vault)
+// each subject's Next line (nextLines), then what is due (dueContext);
+// nothing in the home dir when neither has a line.
+func startHook(ctx context.Context, vault, dir string, due <-chan []owed, out io.Writer) error {
+	lines := nextLines(ctx, vault) + dueSection(<-due)
 	if !isVault(vault, dir) {
 		if lines == "" {
 			return nil

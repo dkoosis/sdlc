@@ -60,11 +60,7 @@ func dueStatus(ctx context.Context, out io.Writer, count bool) error {
 // dueIn is what open work is owed in every repo under root/*/* that has
 // beads, oldest first, and a line for each repo not read.
 func dueIn(ctx context.Context, root string, now time.Time) ([]owed, []string) {
-	repos, _ := Health{Root: root}.repos()
-	repos = slices.DeleteFunc(repos, func(dir string) bool {
-		fi, err := os.Stat(filepath.Join(dir, ".beads"))
-		return err != nil || !fi.IsDir()
-	})
+	repos := beadRepos(root)
 	found, notes := make([][]owed, len(repos)), make([]string, len(repos))
 	var wg sync.WaitGroup
 	for i, dir := range repos {
@@ -74,6 +70,119 @@ func dueIn(ctx context.Context, root string, now time.Time) ([]owed, []string) {
 	all := slices.Concat(found...)
 	slices.SortStableFunc(all, func(a, b owed) int { return a.at.Compare(b.at) })
 	return all, slices.DeleteFunc(notes, func(s string) bool { return s == "" })
+}
+
+// dueHookWait is how long a session start waits for what is due.
+const dueHookWait = 5 * time.Second
+
+// maxDue is how many due lines a session's context lists.
+const maxDue = 8
+
+// dueContext is, for a session started in dir, what sdlc status --due
+// finds in dk's own repos and in the session's client's, never another
+// client's, oldest first (R83). Each repo is read on its own: one that
+// fails, or has not answered by dueHookWait, adds nothing, and the rest
+// still count, so a session starts on time with what could be read.
+func dueContext(ctx context.Context, dir, vault string) <-chan []owed {
+	ch := make(chan []owed, 1)
+	go func() {
+		root := filepath.Join(os.Getenv("HOME"), "Projects")
+		client := sessionClient(dir, vault, root)
+		repos := slices.DeleteFunc(beadRepos(root), func(repo string) bool { return !shown(repo, client) })
+		ch <- dueRead(ctx, dueHookWait, repos, func(ctx context.Context, repo string) []owed {
+			found, note := owedIn(ctx, repo, time.Now())
+			if note != "" {
+				return nil // a repo read in part is not read
+			}
+			return found
+		})
+	}()
+	return ch
+}
+
+// dueRead is what read finds in each of repos by wait, oldest first; a
+// repo still being read at wait adds nothing.
+func dueRead(ctx context.Context, wait time.Duration, repos []string, read func(context.Context, string) []owed) []owed {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	done := make(chan []owed, len(repos))
+	for _, repo := range repos {
+		go func() { done <- read(ctx, repo) }()
+	}
+	var all []owed
+wait:
+	for range repos {
+		select {
+		case found := <-done:
+			all = append(all, found...)
+		case <-ctx.Done():
+			break wait
+		}
+	}
+	slices.SortStableFunc(all, func(a, b owed) int { return a.at.Compare(b.at) })
+	return all
+}
+
+// shown says whether a session of client may see repo's due work: repo is
+// dk's own or client's, by the folder it sits in, ~/Projects/<client>/,
+// and, when repo is itself a link, by the folder of the repo it links to.
+func shown(repo, client string) bool {
+	paths := []string{repo}
+	if fi, err := os.Lstat(repo); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		target, err := filepath.EvalSymlinks(repo)
+		if err != nil {
+			return false
+		}
+		paths = append(paths, target)
+	}
+	for _, p := range paths {
+		if c := filepath.Base(filepath.Dir(p)); c != "dk" && c != client {
+			return false
+		}
+	}
+	return true
+}
+
+// sessionClient is the client whose folder dir is in: <client> of
+// ~/Projects/<client>/ or of the vault's projects/<client>/, else "".
+// ~/Projects/dk/ is dk's own.
+func sessionClient(dir, vault, root string) string {
+	for _, base := range []string{filepath.Join(vault, "projects"), root} {
+		if rel, err := filepath.Rel(base, dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+			return strings.Split(filepath.ToSlash(rel), "/")[0]
+		}
+	}
+	return ""
+}
+
+// dueSection is the lines of all but those of beads in gone, under one
+// heading, at most maxDue, then how many more; "" when none is left.
+func dueSection(all []owed, gone ...string) string {
+	all = slices.DeleteFunc(slices.Clone(all), func(o owed) bool {
+		return slices.ContainsFunc(gone, func(id string) bool { return strings.HasPrefix(o.line, id+" · ") })
+	})
+	if len(all) == 0 {
+		return ""
+	}
+	shown := all[:min(len(all), maxDue)]
+	var b strings.Builder
+	fmt.Fprintf(&b, "\nOpen work due (%d of %d; sdlc status --due):\n", len(shown), len(all))
+	for _, o := range shown {
+		b.WriteString(o.line + "\n")
+	}
+	if n := len(all) - len(shown); n > 0 {
+		fmt.Fprintf(&b, "%d more: sdlc status --due\n", n)
+	}
+	return b.String()
+}
+
+// beadRepos is each repo under root/*/* that has beads.
+func beadRepos(root string) []string {
+	repos, _ := Health{Root: root}.repos()
+	return slices.DeleteFunc(repos, func(dir string) bool {
+		fi, err := os.Stat(filepath.Join(dir, ".beads"))
+		return err != nil || !fi.IsDir()
+	})
 }
 
 // pastDue is how many of all are past due.

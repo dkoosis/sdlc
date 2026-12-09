@@ -105,6 +105,11 @@ func hook(out io.Writer, wait time.Duration, report func() (shown, agent string,
 // vault root and the page's notes (pageNotes), that goes into the session's
 // context.
 func reports(ctx context.Context, cli CLI, root string) (shown, agent string, err error) {
+	due := make(<-chan []owed)
+	if cli.Hook {
+		dir, _ := os.Getwd() // a client's folder in a vault bd tracks is the client's, not the vault's
+		due = dueContext(ctx, cmp.Or(dir, root), cli.Vault)
+	}
 	var star link
 	var page string
 	if isVault(cli.Vault, root) {
@@ -150,6 +155,14 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	agent = banner(v, plain, 80) + skillNote(v.next) + page
 	agent += <-notes
 	if cli.Hook {
+		var closed []string // a bead this report closed is not stalled
+		for _, n := range v.notes {
+			if rest, ok := strings.CutPrefix(n, "closed "); ok {
+				id, _, _ := strings.Cut(rest, ":")
+				closed = append(closed, strings.TrimSpace(id))
+			}
+		}
+		agent += dueSection(<-due, closed...)
 		if v.recap == noRecap {
 			v.recap = standing(ctx, root, cli.Vault, bannerStyle())
 		}
