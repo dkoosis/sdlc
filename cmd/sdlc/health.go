@@ -549,10 +549,10 @@ func endHolds(ctx context.Context, dir string, all []bead, epic string, dryRun b
 }
 
 // buildable says whether Bruce can build b: it is open, not labelled
-// needs-dk, and waits on no open needs-dk question under it, which he asked
+// needs-dk, not held, and waits on no open needs-dk question under it, which he asked
 // and mailed already, so starting him again would mail it again (sdlc-620r).
 func buildable(all []bead, b bead) bool {
-	return b.Status != statusClosed && !needsDK(b) && !slices.ContainsFunc(all, func(q bead) bool {
+	return b.Status != statusClosed && !needsDK(b) && holdOf(indexBeads(all), b) == "" && !slices.ContainsFunc(all, func(q bead) bool {
 		return q.Parent == b.ID && q.Status != statusClosed && needsDK(q)
 	})
 }
