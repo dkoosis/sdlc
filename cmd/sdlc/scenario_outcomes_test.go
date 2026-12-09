@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/alecthomas/kong"
 )
 
 // --outcomes reads the PRs merged in its two 30-day windows by merge date: a
@@ -68,6 +70,24 @@ func TestScenarioOutcomes(t *testing.T) {
 		}
 		if c := w.calls(); strings.Contains(c, "pr merge") || strings.Contains(c, "pr view 1") {
 			t.Errorf("merge 1 %s ran merge:\n%s", flag, c)
+		}
+	}
+	// and so does every switch the shared flags gain: one only the report
+	// reads, taken after a command and ignored, runs it (#800's --attention
+	// merged PR 1; sdlc-v2y3.66). --hook alone is read with a command: the
+	// hooks run sdlc --hook wip.
+	k, err := kong.New(&CLI{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range k.Model.Flags {
+		if f.IsBool() && f.Name != "help" && f.Name != "version" && f.Name != "hook" {
+			if _, err := w.sdlc("", "merge", "1", "--"+f.Name); err != nil {
+				t.Errorf("merge 1 --%s: %v", f.Name, err)
+			}
+			if c := w.calls(); strings.Contains(c, "pr merge") || strings.Contains(c, "pr view 1") {
+				t.Errorf("merge 1 --%s ran merge, ignoring the flag:\n%s", f.Name, c)
+			}
 		}
 	}
 }
