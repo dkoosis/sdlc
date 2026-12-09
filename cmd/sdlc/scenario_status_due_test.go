@@ -17,7 +17,8 @@ import (
 // each stalled bead; a repo whose bd does not answer in time (30 s, which
 // the test sets to 3 s) prints as not read and the rest still print, and a
 // repo whose bd is slow but answers in 30 s is read (sdlc-jg91.8). --count prints the past-due bets and
-// stalled beads as one number. It reads bd's fields, never a bead's words
+// stalled beads as one number. A stalled bead whose PR merged, in this
+// repo or another, is listed as owed a close, not as stalled (sdlc-e2rp). It reads bd's fields, never a bead's words
 // (R24, sdlc-jg91.1).
 func TestStatusDue(t *testing.T) {
 	w := newWorld(t)
@@ -90,12 +91,24 @@ exec `+realBd+` "$@"`)
 	shipsElsewhere := started("a bead shipped from another repo")
 	branch(shipsElsewhere, 4*24*time.Hour)
 	w.write("gh/elsewhere", `[{"data":{"search":{"nodes":[{"number":3,"title":"feat: x","headRefName":"x","body":"Closes: `+shipsElsewhere+`"}]}}}]`)
+	// a bead whose work merged, in this repo by its branch or in another by its Closes line, is owed a close;
+	// a merged PR that only mentions a bead leaves it stalled (sdlc-e2rp)
+	mergedHere := started("a bead whose PR merged")
+	branch(mergedHere, 4*24*time.Hour)
+	mergedThere := started("a bead whose PR merged in another repo")
+	branch(mergedThere, 4*24*time.Hour)
+	w.write("gh/merged-named", `[{"data":{"search":{"nodes":[`+
+		`{"number":12,"title":"feat: y","headRefName":"`+mergedHere+`-work","body":"","url":"https://github.com/o/app/pull/12","mergedAt":"`+now.AddDate(0, 0, -6).Format(time.RFC3339)+`"},`+
+		`{"number":4,"title":"feat: z","headRefName":"z","body":"Closes: `+mergedThere+`","url":"https://github.com/o/cc/pull/4","mergedAt":"`+now.AddDate(0, 0, -7).Format(time.RFC3339)+`"},`+
+		`{"number":5,"title":"docs: w","headRefName":"w","body":"`+left+` stays open","url":"https://github.com/o/app/pull/5","mergedAt":"`+now.AddDate(0, 0, -8).Format(time.RFC3339)+`"}]}}}]`)
 	w.write("gh/pr-list-open", `[{"number":7,"title":"feat: a bead in review","headRefName":"`+branch(withPR, 4*24*time.Hour)+`"}]`)
 
 	quick := w.env
 	w.env = append(slices.Clone(quick), "SDLC_DUE_WAIT=3s")
 	got, err := w.sdlc("", "status", "--due")
 	want := []string{
+		mergedThere + " · work merged in cc#4 on " + md(-7) + ", bead still open: close it or say what is left · a bead whose PR merged in another repo",
+		mergedHere + " · work merged in app#12 on " + md(-6) + ", bead still open: close it or say what is left · a bead whose PR merged",
 		lapsed + " · stalled since " + md(-4) + " · branch " + lapsedBranch + ", no PR · a bead whose defer date has passed",
 		stalled + " · stalled since " + md(-4) + " · branch " + stalledBranch + ", no PR · note title is trimmed",
 		left + " · stalled since " + md(-3) + " · branch " + leftBranch + ", no PR · a bead a session left",
@@ -107,7 +120,7 @@ exec `+realBd+` "$@"`)
 	if err != nil || got != strings.Join(want, "\n") {
 		t.Errorf("sdlc status --due: %v\ngot\n%s\nwant\n%s", err, got, strings.Join(want, "\n"))
 	}
-	if got, err := w.sdlc("", "status", "--due", "--count"); err != nil || got != "5\nslow · not read: bd did not answer in 3 s" {
+	if got, err := w.sdlc("", "status", "--due", "--count"); err != nil || got != "7\nslow · not read: bd did not answer in 3 s" {
 		t.Errorf("sdlc status --due --count: %v\n%s", err, got)
 	}
 	w.env = quick
