@@ -14,8 +14,9 @@ import (
 
 // sdlc status --due lists, oldest first and across every repo under
 // ~/Projects/*/*, each bet whose date has passed or comes within 2 days and
-// each stalled bead; a repo whose bd does not answer in 3 s prints as not
-// read and the rest still print. --count prints the past-due bets and
+// each stalled bead; a repo whose bd does not answer in time (30 s, which
+// the test sets to 3 s) prints as not read and the rest still print, and a
+// repo whose bd is slow but answers in 30 s is read (sdlc-jg91.8). --count prints the past-due bets and
 // stalled beads as one number. It reads bd's fields, never a bead's words
 // (R24, sdlc-jg91.1).
 func TestStatusDue(t *testing.T) {
@@ -91,8 +92,10 @@ exec `+realBd+` "$@"`)
 	w.write("gh/elsewhere", `[{"data":{"search":{"nodes":[{"number":3,"title":"feat: x","headRefName":"x","body":"Closes: `+shipsElsewhere+`"}]}}}]`)
 	w.write("gh/pr-list-open", `[{"number":7,"title":"feat: a bead in review","headRefName":"`+branch(withPR, 4*24*time.Hour)+`"}]`)
 
+	quick := w.env
+	w.env = append(slices.Clone(quick), "SDLC_DUE_WAIT=3s")
 	got, err := w.sdlc("", "status", "--due")
-	want := strings.Join([]string{
+	want := []string{
 		lapsed + " · stalled since " + md(-4) + " · branch " + lapsedBranch + ", no PR · a bead whose defer date has passed",
 		stalled + " · stalled since " + md(-4) + " · branch " + stalledBranch + ", no PR · note title is trimmed",
 		left + " · stalled since " + md(-3) + " · branch " + leftBranch + ", no PR · a bead a session left",
@@ -100,12 +103,20 @@ exec `+realBd+` "$@"`)
 		betDue + " · bet due " + md(-1) + " · run `python3 count.py --count` · baseline 1 use a week (12-01), expected more in the reminded arm",
 		betUndated + " · bet incomplete: no date",
 		"slow · not read: bd did not answer in 3 s",
-	}, "\n")
-	if err != nil || got != want {
-		t.Errorf("sdlc status --due: %v\ngot\n%s\nwant\n%s", err, got, want)
+	}
+	if err != nil || got != strings.Join(want, "\n") {
+		t.Errorf("sdlc status --due: %v\ngot\n%s\nwant\n%s", err, got, strings.Join(want, "\n"))
 	}
 	if got, err := w.sdlc("", "status", "--due", "--count"); err != nil || got != "5\nslow · not read: bd did not answer in 3 s" {
 		t.Errorf("sdlc status --due --count: %v\n%s", err, got)
+	}
+	w.env = quick
+	// a repo whose bd waits its turn behind other sessions, as mnemd's does, answers in 4 s
+	w.must(w.dir, "rm", "-rf", w.dir+"/Projects/dk/slow")
+	w.script("bd", `case "$*" in *"/app "*) sleep 4;; esac
+exec `+realBd+` "$@"`)
+	if got, err := w.sdlc("", "status", "--due"); err != nil || got != strings.Join(want[:len(want)-1], "\n") {
+		t.Errorf("sdlc status --due, app's bd 4 s slow: %v\n%s", err, got)
 	}
 	src, err := os.ReadFile("due.go")
 	must(t, err)
