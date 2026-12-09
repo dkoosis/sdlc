@@ -272,7 +272,11 @@ func (h Health) bumpAndOpen(ctx context.Context, tree string, b bump) (pr, faile
 // hasTarget reports whether the Makefile in dir has a target named name.
 func hasTarget(dir, name string) bool {
 	mk, err := os.ReadFile(filepath.Join(dir, "Makefile"))
-	return err == nil && regexp.MustCompile(`(?m)^`+regexp.QuoteMeta(name)+`:`).Match(mk)
+	if err != nil {
+		return false
+	}
+	re, err := regexp.Compile(`(?m)^` + regexp.QuoteMeta(name) + `:`)
+	return err == nil && re.Match(mk)
 }
 
 // checkTries and checkWait: how long landBump waits for a new PR's checks to register.
