@@ -26,6 +26,9 @@ func TestHookListsDue(t *testing.T) {
 	hook := func(dir string) (shown, agent string, printed bool) {
 		t.Helper()
 		cmd := exec.Command(sdlcBin, "--hook")
+		if strings.HasPrefix(dir, w.work+"/") {
+			cmd.Args = append(cmd.Args, "--vault", w.work) // a vault bd tracks
+		}
 		cmd.Dir, cmd.Env = dir, slices.Clone(w.env)
 		out, err := cmd.Output()
 		if err != nil {
@@ -43,7 +46,9 @@ func TestHookListsDue(t *testing.T) {
 		must(t, json.Unmarshal(out, &h))
 		return h.SystemMessage, h.HookSpecificOutput.AdditionalContext, true
 	}
-	folders := map[string]string{"a repo": w.work, "a folder bd does not track": lifund, "the vault root": vault, "the home dir": w.dir}
+	tracked := w.work + "/projects/lifund"
+	must(t, os.MkdirAll(tracked, 0o755))
+	folders := map[string]string{"a repo": w.work, "a folder bd does not track": lifund, "the vault root": vault, "the home dir": w.dir, "a client's folder in a vault bd tracks": tracked}
 	before := map[string]string{}
 	for name, dir := range folders {
 		shown, agent, printed := hook(dir)
@@ -68,20 +73,22 @@ func TestHookListsDue(t *testing.T) {
 		return dir
 	}
 	own, ours, theirs := bet(repo("dk"), -3), bet(repo("lifund"), -2), bet(repo("acme"), -1)
+	// a client's repo linked into dk's folder is still the client's
+	w.must(w.dir, "ln", "-s", w.dir+"/Projects/acme/app", w.dir+"/Projects/dk/linked")
 	for name, dir := range folders {
 		shown, agent, _ := hook(dir)
 		if shown != before[name] {
 			t.Errorf("%s: dk's banner changed\nbefore %q\nafter  %q", name, before[name], shown)
 		}
-		want, heading := []string{own}, "\nOpen work due (1 of 1; sdlc status --due):\n  "+own+" · bet due "
-		if dir == lifund {
-			want, heading = []string{own, ours}, "\nOpen work due (2 of 2; sdlc status --due):\n  "+own+" · bet due "
+		want, heading := []string{own}, "\nOpen work due (1 of 1; sdlc status --due):\n"+own+" · bet due "
+		if dir == lifund || dir == tracked {
+			want, heading = []string{own, ours}, "\nOpen work due (2 of 2; sdlc status --due):\n"+own+" · bet due "
 		}
 		if !strings.Contains(agent, heading) || strings.Contains(agent, theirs) {
 			t.Errorf("%s: want %v under %q and not %s:\n%s", name, want, heading, theirs, agent)
 		}
 		for _, id := range want {
-			if !strings.Contains(agent, "  "+id+" · bet due ") {
+			if !strings.Contains(agent, "\n"+id+" · bet due ") {
 				t.Errorf("%s: no line for %s:\n%s", name, id, agent)
 			}
 		}
@@ -92,7 +99,7 @@ func TestHookListsDue(t *testing.T) {
 	}
 	_, agent, _ := hook(w.dir)
 	_, section, _ := strings.Cut(agent, "Open work due")
-	if lines := strings.Split(strings.TrimSpace(section), "\n"); !strings.HasPrefix(section, " (8 of 12; sdlc status --due):\n") || len(lines) != 10 || lines[9] != "  4 more: sdlc status --due" {
+	if lines := strings.Split(strings.TrimSpace(section), "\n"); !strings.HasPrefix(section, " (8 of 12; sdlc status --due):\n") || len(lines) != 10 || lines[9] != "4 more: sdlc status --due" {
 		t.Errorf("with 12 due: want 8 lines, then 4 more:\n%s", agent)
 	}
 
@@ -102,18 +109,21 @@ func TestHookListsDue(t *testing.T) {
 	}
 }
 
-// A due read that runs past its wait adds nothing, at the wait: an
+// Each repo's due read stands alone: one still running at the wait adds
+// nothing, and the rest are listed at the wait, not after the slow one. An
 // injected fault, since a real bd answers or is cut off at 3 s.
 func TestDueReadStopsAtWait(t *testing.T) {
 	start := time.Now()
-	got := dueRead(t.Context(), 20*time.Millisecond, func(context.Context) []owed {
-		time.Sleep(time.Second)
-		return []owed{{line: "late"}}
+	got := dueRead(t.Context(), 200*time.Millisecond, []string{"slow", "fast"}, func(_ context.Context, repo string) []owed {
+		if repo == "slow" {
+			time.Sleep(2 * time.Second)
+		}
+		return []owed{{line: repo}}
 	})
-	if got != nil || time.Since(start) > 500*time.Millisecond {
-		t.Errorf("dueRead = %v after %s, want nothing at the wait", got, time.Since(start))
+	if len(got) != 1 || got[0].line != "fast" || time.Since(start) > time.Second {
+		t.Errorf("dueRead = %v after %s, want fast alone at the wait", got, time.Since(start))
 	}
-	if section := dueSection(got); section != "" {
+	if section := dueSection(nil); section != "" {
 		t.Errorf("nothing due: section %q, want none", section)
 	}
 }

@@ -320,7 +320,7 @@ func pageHook(ctx context.Context, vault string, out io.Writer) error {
 	}
 	p, ok := readPage(ctx, dir)
 	if !ok {
-		if d := <-due; d != "" {
+		if d := dueSection(<-due); d != "" {
 			return writeHook(out, "", d)
 		}
 		return nil
@@ -333,7 +333,7 @@ func pageHook(ctx context.Context, vault string, out io.Writer) error {
 	case <-ctx.Done(): // a long scan costs the recap, not the banner: the Standing line stands in
 	}
 	day := meeting(p, vault, time.Now())
-	return writeHook(out, "\n"+pageBanner(p, recap, vault, day, bannerStyle(), termWidth(ctx)), pageBanner(p, recap, vault, day, plain, 80)+pageNotes(p, vault)+<-due)
+	return writeHook(out, "\n"+pageBanner(p, recap, vault, day, bannerStyle(), termWidth(ctx)), pageBanner(p, recap, vault, day, plain, 80)+pageNotes(p, vault)+dueSection(<-due))
 }
 
 // pageNotes is what the session's context gets from the page beside the
@@ -394,8 +394,8 @@ func pageBanner(p subject, recap, vault, day string, st style, width int) string
 // and, for the context, its instruction (R12); in either, for the context,
 // each subject's Next line (nextLines), then what is due (dueContext);
 // nothing in the home dir when neither has a line.
-func startHook(ctx context.Context, vault, dir string, due <-chan string, out io.Writer) error {
-	lines := nextLines(ctx, vault) + <-due
+func startHook(ctx context.Context, vault, dir string, due <-chan []owed, out io.Writer) error {
+	lines := nextLines(ctx, vault) + dueSection(<-due)
 	if !isVault(vault, dir) {
 		if lines == "" {
 			return nil
