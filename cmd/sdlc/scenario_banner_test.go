@@ -795,6 +795,7 @@ func TestScenarioStartListsNext(t *testing.T) {
 	w.write("pages"+vault+"/projects/broken.fail", "")
 	page("projects/slow", "eee000eee000", "2026-11-30", "a page mnemd takes too long to read")
 	w.write("pages"+vault+"/projects/slow.hang", "")
+	w.env = append(w.env, "SDLC_SOURCE_WAIT=3s") // the hung page's 6s runs past the wait
 	w.write("pages"+vault+"/projects.json", `{"id":"fff000fff000","path":"`+vault+`/projects/_index.md","next":{"date":"2026-11-30","text":"the face page's Next"}}`)
 	w.write("vault/projects/_index.md", "---\nid: fff000fff000\n---\n")
 	w.write("pages"+vault+"/areas.json", `{"id":"fff111fff111","path":"`+vault+`/areas/_index.md","next":{"date":"2026-11-30","text":"the face page's Next"}}`)
@@ -814,6 +815,7 @@ func TestScenarioStartListsNext(t *testing.T) {
 		t.Errorf("headless at the vault root: want nothing, got %s", raw)
 	}
 	must(t, os.Remove(w.dir+"/pages"+vault+"/projects/slow.hang")) // its wait is shown; the rest need not pay it
+	w.env = w.env[:len(w.env)-1]
 	// 20 subjects with a Next: the 14 newest, ties by folder name
 	for i := range 16 {
 		page(fmt.Sprintf("areas/s%02d", i), fmt.Sprintf("%012d", i), fmt.Sprintf("2026-10-%02d", 10+i/2), "step.")
