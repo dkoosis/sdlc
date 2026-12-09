@@ -1532,7 +1532,9 @@ func TestScenarioSweepZeroWaitsForCI(t *testing.T) {
 // Time's up waits for the CI of every open PR in its scope, but all those
 // waits keep to one --replay from time's up, not one --replay a PR: two PRs
 // it did not ship, whose CI never ends, hold the sweep about one --replay
-// past -t, not two: the first PR's wait uses it all (sdlc-xckw).
+// past -t, not two: the first PR's wait uses it all (sdlc-xckw). Time's up
+// is timed from the later of -t and the end of a builder begun before -t,
+// which runs to its end: a loaded runner can begin it near -t (sdlc-jabo).
 func TestScenarioSweepTimesUpWaitsOneReplay(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -1541,13 +1543,16 @@ func TestScenarioSweepTimesUpWaitsOneReplay(t *testing.T) {
 	for _, n := range []int{8, 9} {
 		w.write(fmt.Sprintf("gh/pr-view-%d", n), strings.Replace(pull(n, ""), `{"status":"COMPLETED","conclusion":"SUCCESS"}`, `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, 1))
 	}
-	w.script("claude", noPlugins+"sleep 2\n")
+	w.script("claude", noPlugins+"sleep 2; touch \"$WORLD/built\"\n")
 	w.script("gh", `case "$*" in "pr checks "*" --json name,bucket") echo '[{"name":"check","bucket":"pending"}]'; exit 0;; esac
 `+fakes["gh"])
-	start := time.Now()
+	up := time.Now().Add(2 * time.Second)
 	got, err := w.sdlc("", "sweep", "-t", "2s", "--replay", "6s")
-	took := time.Since(start)
-	if err != nil || !strings.Contains(got, "#8 feat: x: waiting for its CI, limit 6s") || took > 12*time.Second {
-		t.Fatalf("want both PRs' CI waited on within one 6s --replay of time's up; took %s, got %v\n%s", took, err, got)
+	if built, err := os.Stat(filepath.Join(w.dir, "built")); err == nil && built.ModTime().After(up) {
+		up = built.ModTime()
+	}
+	// one --replay is 6s from time's up, two are 12s
+	if took := time.Since(up); err != nil || !strings.Contains(got, "#8 feat: x: waiting for its CI, limit 6s") || took > 9*time.Second {
+		t.Fatalf("want both PRs' CI waited on within one 6s --replay of time's up; took %s from it, got %v\n%s", took, err, got)
 	}
 }
