@@ -45,23 +45,17 @@ func TestNarrateWholeLine(t *testing.T) {
 	}
 }
 
-// The builder is told the bead, to take it through make check to a PR, and
-// where its tests belong (SPEC R38, R39).
+// The builder is told the commands that take the bead to a PR, and of a
+// replay only when the bead has one, which is the sweep's to run after the
+// build (sdlc-e5w7). The tests check commands, not the prompt's wording, so a
+// reword of its prose leaves them green (sdlc-v2y3.53).
 func TestBuildPrompt(t *testing.T) {
 	prompt := buildPrompt(bead{ID: "e.7"}, "", "")
-	for _, want := range []string{"sdlc start e.7", "worktree whose path it prints", "run only the tests you write or touch", "sdlc ship runs make check, the one full run", "sdlc ship --commit <file> --closes e.7", "Do not merge"} {
+	for _, want := range []string{"sdlc start e.7", "go test -run", "sdlc ship --commit <file> --closes e.7", `bd comments add e.7 "`} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
 	}
-	_, rest, _ := strings.Cut(prompt, "\n2. ")
-	step2, _, _ := strings.Cut(rest, "\n")
-	for _, want := range []string{"highest boundary that proves the behaviour", "the binary's run(), else the exported API", "only for a parser, an injected fault or a race", "Add a case to a boundary test before adding a test", "contract test against the real thing"} {
-		if !strings.Contains(step2, want) {
-			t.Errorf("step 2 lacks %q: %q", want, step2)
-		}
-	}
-	// a bead's replay is the sweep's to run after the build (sdlc-e5w7)
 	if strings.Contains(prompt, "replay") {
 		t.Errorf("a bead with no replay is told of one: %q", prompt)
 	}
@@ -71,23 +65,19 @@ func TestBuildPrompt(t *testing.T) {
 	}
 }
 
-// The checker is told the epic, to judge each criterion and the North Star
-// measure with proof from what CI recorded, running no suite, and the ways
-// to end; in step 4 it closes the epic only once its record shows its work
-// has run since the merge, naming who or what reads it, and else keeps it
-// open with a dated comment (sdlc-qbyb); no builder's log.
+// The checker is told the commands that read, close or keep open the epic
+// and file its gaps; step 4 asks whether the epic's work has run before it
+// closes the epic (sdlc-qbyb); no builder's log.
 func TestCheckPrompt(t *testing.T) {
 	p := checkPrompt(bead{ID: "e", Title: "goal"})
-	for _, want := range []string{"bd show e", "each acceptance criterion", "North Star measure", "proof", "run no test suite", "bd close e", "--parent e", "--labels needs-dk", "Edit no code"} {
+	for _, want := range []string{"bd show e", "bd list --parent e", "bd close e", "--parent e", "--labels needs-dk"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
 	}
 	_, step4, _ := strings.Cut(p, "\n4. ")
-	for _, want := range []string{"run for real at least once since its merge", "record", "who or what reads its output", `bd comments add e "kept open until <YYYY-MM-DD>: `, `"Nothing reads it" or "it landed nothing" is a reason to ask why, never by itself to close or cut`} {
-		if !strings.Contains(step4, want) {
-			t.Errorf("step 4 lacks %q:\n%s", want, step4)
-		}
+	if want := `bd comments add e "` + keptPrefix; !strings.Contains(step4, want) {
+		t.Errorf("step 4 lacks %q:\n%s", want, step4)
 	}
 	if ran, closes := strings.Index(step4, "If it has run"), strings.Index(step4, "bd close e"); ran < 0 || closes < ran {
 		t.Errorf("step 4 closes the epic before it asks whether its work has run:\n%s", step4)
