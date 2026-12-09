@@ -88,3 +88,27 @@ esac`,
 		})
 	}
 }
+
+// TestStatusDue fakes the search for merged PRs that name a stalled bead;
+// this holds the fake to GitHub: the search finds sdlc-qzd0's #503, which
+// prFor takes by its branch, and mnemd's #868, which closes repo-standard's
+// cfm-pxx.8 from another repo, and #882, which only mentions sdlc-qzd0, is
+// not taken (sdlc-e2rp). It runs as TestBeadPRContract does.
+func TestMergedForContract(t *testing.T) {
+	gh := os.Getenv("SDLC_GH")
+	if gh == "" || os.Getenv("GH_TOKEN") == "" {
+		t.Skip("SDLC_GH names no gh, or GH_TOKEN is unset")
+	}
+	bin := t.TempDir()
+	must(t, os.Symlink(gh, filepath.Join(bin, "gh")))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	prs, err := mergedFor(t.Context(), ".", []owed{{b: bead{ID: "sdlc-qzd0"}}, {b: bead{ID: "cfm-pxx.8"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"sdlc-qzd0": "sdlc#503", "cfm-pxx.8": "mnemd#868"} {
+		if p := prFor(prs, id); p == nil || p.name() != want || p.MergedAt.IsZero() {
+			t.Errorf("%s: got %+v; want %s, merged", id, p, want)
+		}
+	}
+}

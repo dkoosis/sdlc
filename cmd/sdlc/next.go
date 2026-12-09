@@ -115,6 +115,8 @@ func (s state) dueStep() (step, bool) {
 		return step{}, false
 	case slices.Contains(o.b.Labels, "bet"):
 		return step{stage: "learn", do: "read its bet and do what the verdict says", why: o.b.ID + "'s bet was due " + o.at.Local().Format("01-02")}, true
+	case o.merged != nil:
+		return step{stage: stageBuild, do: "close it, or say what is left", why: o.b.ID + "'s work merged in " + o.merged.name() + " on " + o.at.Local().Format("01-02") + ", bead still open"}, true
 	}
 	return step{stage: stageBuild, do: "resume it, or defer it with a date and a one-line reason", why: o.b.ID + " stalled since " + o.at.Local().Format("01-02") + ", no PR"}, true
 }
