@@ -15,7 +15,16 @@ import (
 )
 
 // dueWait is how long one repo's bd may take before the repo is not read.
-const dueWait = 3 * time.Second
+// It is long because bd reads one repo's embedded Dolt one call at a time,
+// so a repo other sessions are using, as mnemd often is, can take 30 s to
+// answer; a session start's own cap (dueHookWait) still holds. SDLC_DUE_WAIT,
+// a test's, sets it.
+var dueWait = func() time.Duration {
+	if d, err := time.ParseDuration(os.Getenv("SDLC_DUE_WAIT")); err == nil {
+		return d
+	}
+	return 30 * time.Second
+}()
 
 // betSoon is how near a bet's date must be for its reading to be due.
 const betSoon = 48 * time.Hour
@@ -202,7 +211,9 @@ func pastDue(all []owed) int {
 func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 	name := filepath.Base(dir)
 	bdCtx, cancel := context.WithTimeout(ctx, dueWait)
-	bs, err := repoBeads(bdCtx, dir, true)
+	// open beads only: owedOf skips closed ones, and a repo's closed history
+	// (mnemd's is 3.6 MB) takes seconds more to list
+	bs, err := repoBeads(bdCtx, dir, false)
 	cancel()
 	if err != nil {
 		if errors.Is(bdCtx.Err(), context.DeadlineExceeded) {
