@@ -369,25 +369,43 @@ func TestScenarioSweepNoSlotTriage(t *testing.T) {
 	}
 }
 
+// heldSlots is how many of the machine's builder slots are held now.
+func heldSlots(t *testing.T, w *world) int {
+	t.Helper()
+	dir := filepath.Join(w.dir, "state", "sdlc", "builders")
+	must(t, os.MkdirAll(dir, 0o755)) // a sweep that took no slot made none
+	n := 0
+	for k := 1; k <= machineBuilders; k++ {
+		f, err := os.OpenFile(filepath.Join(dir, "slot-"+strconv.Itoa(k)+".lock"), os.O_CREATE|os.O_RDWR, 0o644)
+		must(t, err)
+		if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+			n++
+		}
+		_ = f.Close()
+	}
+	return n
+}
+
 // A builder that fails to run frees its slot and its bead: killed, its sweep
-// killed, its worktree not made, or its claim refused.
+// killed, its worktree not made, or its claim refused. Where the sweep lives
+// on, it builds Wait next, one builder at a time, and Wait's builder waits
+// while the test counts the slots held: only its own, as the kernel frees
+// a lock left open only once the sweep exits (sdlc-v2y3.59).
 func TestScenarioSweepBuilderFailsSafe(t *testing.T) {
 	for name, c := range map[string]struct {
-		set    func(w *world, id string) (undo func())
-		sweep  func(w *world) // runs the sweep that fails
-		retake bool           // a later sweep builds the bead
+		set    func(w *world, id string) (fail string, undo func()) // fail is the shell of the failing bead's builder
+		sweep  func(w *world)                                       // runs a sweep that dies with the failure
+		retake bool                                                 // a later sweep builds the bead
 	}{
 		"builder killed": {
-			set: func(w *world, _ string) func() {
-				w.script("claude", noPlugins+"kill -9 $$")
-				return func() {}
+			set: func(w *world, _ string) (string, func()) {
+				return "kill -9 $$", func() {}
 			},
 			retake: true,
 		},
 		"sweep killed": {
-			set: func(w *world, _ string) func() {
-				w.script("claude", noPlugins+`echo $$ > "$WORLD/claude.pid"; exec sleep 60`)
-				return func() {
+			set: func(w *world, _ string) (string, func()) {
+				return `echo $$ > "$WORLD/claude.pid"; exec sleep 60`, func() {
 					pid, _ := os.ReadFile(w.dir + "/claude.pid")
 					n, _ := strconv.Atoi(strings.TrimSpace(string(pid)))
 					if n <= 1 { // kill(0) would signal the test's own process group
@@ -412,30 +430,73 @@ func TestScenarioSweepBuilderFailsSafe(t *testing.T) {
 			retake: true,
 		},
 		"worktree not made": {
-			set: func(w *world, _ string) func() {
-				w.script("claude", noPlugins+"cat > /dev/null")
-				url := w.git("remote", "get-url", "origin")
-				w.git("remote", "set-url", "origin", w.dir+"/gone.git")
-				return func() { w.git("remote", "set-url", "origin", url) }
+			set: func(w *world, id string) (string, func()) {
+				// a file where its worktree goes fails this bead's alone
+				path := filepath.Join(w.work, ".claude", "worktrees", branchName(bead{ID: id, Title: "Fail"}))
+				must(w.t, os.MkdirAll(filepath.Dir(path), 0o755))
+				must(w.t, os.WriteFile(path, nil, 0o644))
+				return "", func() { must(w.t, os.Remove(path)) }
 			},
 			retake: true,
 		},
 		"claim refused": {
-			set: func(w *world, id string) func() {
-				w.script("claude", noPlugins+"cat > /dev/null")
-				w.must(w.work, "env", "BEADS_ACTOR=sweep-1", "bd", "update", id, "--claim")
-				return func() {}
+			set: func(w *world, id string) (string, func()) {
+				// sweep-1 claims it after the sweep picked it, before its own
+				// claim, which bd refuses
+				bd, err := exec.LookPath("bd")
+				must(w.t, err)
+				w.script("bd", `if [ "$*" = "update `+id+` --claim" ]; then BEADS_ACTOR=sweep-1 `+bd+` "$@" > /dev/null; echo "bd: `+id+` is claimed by sweep-1" >&2; exit 1; fi
+exec `+bd+` "$@"`)
+				return "", func() {}
 			},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			id := w.epics(nil, 1)[0]
-			undo := c.set(w, id)
+			id := w.epics([]string{"Fail"}, 1)[0]
+			fail, undo := c.set(w, id)
 			if c.sweep != nil {
+				w.script("claude", noPlugins+fail)
 				c.sweep(w)
-			} else if got, err := w.sdlc("", "sweep"); err != nil {
-				t.Logf("the sweep: %v\n%s", err, got)
+			} else {
+				// Wait and its epic come after Fail, as the sweep picks an
+				// epic before a bead
+				wait := w.epics([]string{"Wait"}, 1)[0]
+				epic, _, _ := strings.Cut(wait, ".")
+				w.bd("update", wait, epic, "--priority", "3")
+				w.script("claude", noPlugins+`p=$(cat)
+case "$p" in
+*Wait*) touch "$WORLD/waiting"
+  i=0; while [ ! -e "$WORLD/counted" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done;;
+*) `+fail+`;;
+esac
+`)
+				cmd := exec.Command(sdlcBin, "sweep", "--builders", "1")
+				cmd.Dir, cmd.Env = w.work, w.env
+				var out strings.Builder
+				cmd.Stdout, cmd.Stderr = &out, &out
+				must(t, cmd.Start())
+				done := make(chan error, 1)
+				go func() { done <- cmd.Wait() }()
+				counted := false
+				for !counted {
+					select {
+					case err := <-done:
+						t.Fatalf("the sweep ended before Wait's builder ran: %v\n%s", err, out.String())
+					case <-time.After(100 * time.Millisecond):
+					}
+					if _, err := os.Stat(w.dir + "/waiting"); err == nil {
+						if n := heldSlots(t, w); n != 1 {
+							t.Errorf("%d builder slots held while Wait builds, want only its own", n)
+						}
+						w.write("counted", "")
+						counted = true
+					}
+				}
+				if err := <-done; err != nil {
+					t.Logf("the sweep: %v\n%s", err, out.String())
+				}
+				w.bd("close", wait) // not the next sweep's to build
 			}
 			undo()
 			slotsFree(t, w)
