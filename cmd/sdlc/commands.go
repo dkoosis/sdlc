@@ -3,9 +3,11 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
+	"syscall"
 
 	"github.com/alecthomas/kong"
 )
@@ -109,7 +111,11 @@ func parse(cli *CLI, args []string, out, errOut io.Writer) (cmd, error) {
 type bare struct{ cli *CLI }
 
 func (b bare) do(ctx context.Context, e env) int {
-	return fail(e, runReport(ctx, *b.cli, e.out))
+	err := runReport(ctx, *b.cli, e.out)
+	if b.cli.Hook && errors.Is(err, syscall.EAGAIN) {
+		return 0 // the process table is full: a hook that failed would say so in every session started then (sdlc-phtt)
+	}
+	return fail(e, err)
 }
 
 // run is the binary: it parses args and runs the command chosen, or the

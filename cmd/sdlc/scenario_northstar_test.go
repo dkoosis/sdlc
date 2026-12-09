@@ -17,7 +17,7 @@ import (
 // why (sdlc-h97f.2, sdlc-iu1g).
 func TestNorthstarReadings(t *testing.T) {
 	readings := func(w *world) [][]string {
-		cmd := exec.Command(sdlcBin, "--outcomes", "--readings") // untrimmed: the last field is empty
+		cmd := reaped(t, exec.Command(sdlcBin, "--outcomes", "--readings")) // untrimmed: the last field is empty
 		cmd.Dir, cmd.Env = w.work, w.env
 		raw, err := cmd.Output()
 		out := string(raw)
@@ -60,7 +60,7 @@ func TestNorthstarReadings(t *testing.T) {
 	t.Run("GitHub down still fails the reading", func(t *testing.T) {
 		w := newWorld(t)
 		w.script("gh", "echo 'HTTP 502: Bad Gateway' >&2; exit 1")
-		cmd := exec.Command(sdlcBin, "--outcomes", "--readings")
+		cmd := reaped(t, exec.Command(sdlcBin, "--outcomes", "--readings"))
 		cmd.Dir, cmd.Env = w.work, w.env
 		out, err := cmd.CombinedOutput()
 		if err == nil || !strings.Contains(string(out), "HTTP 502") {
@@ -79,7 +79,7 @@ func TestNorthstarReadings(t *testing.T) {
 				`{"type":"assistant","timestamp":"`+at(10)+`","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1,"output_tokens":0},"content":[{"type":"text","text":"I recommend the first."}]}}`+"\n"+
 				`{"type":"user","timestamp":"`+at(35)+`","message":{"role":"user","content":"yes"}}`+"\n")
 		w.script("gh", "echo 'gh: GraphQL timed out' >&2; exit 1") // any read of GitHub fails the run
-		cmd := exec.Command(sdlcBin, "--outcomes", "--readings", "--attention")
+		cmd := reaped(t, exec.Command(sdlcBin, "--outcomes", "--readings", "--attention"))
 		cmd.Dir, cmd.Env = w.work, w.env
 		out, err := cmd.Output()
 		if err != nil {

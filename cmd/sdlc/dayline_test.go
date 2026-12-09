@@ -50,7 +50,7 @@ func TestHealthDayLine(t *testing.T) {
 	}, "\n")+"\n")
 	dayLine := func(date string) (string, string, int) {
 		t.Helper()
-		cmd := exec.Command(sdlcBin, "health", "--day-line", date)
+		cmd := reaped(t, exec.Command(sdlcBin, "health", "--day-line", date))
 		var out, errOut bytes.Buffer
 		cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = w.work, w.env, &out, &errOut
 		_ = cmd.Run()
