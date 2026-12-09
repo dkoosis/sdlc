@@ -2,6 +2,7 @@ package sdlc
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -284,8 +285,29 @@ func TestScenariosRunOnPRsAndDaily(t *testing.T) {
 		t.Errorf("make scenarios is not every test without -race and -short:\n%s", recipe)
 	}
 	// Only the schedule (once the skip-unchanged gate says full) and a manual run reach the audit.
-	if got := step("make audit # daily and on demand; a PR gets make check and the scenarios"); got != "if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && steps.gate.outputs.full == 'true')" {
+	_, audit, ok := strings.Cut(wf, "- name: make audit # daily and on demand; a PR gets make check and the scenarios\n")
+	if !ok {
+		t.Fatal("check.yml has no make audit step")
+	}
+	audit, _, _ = strings.Cut(audit, "\n      - ")
+	if got, _, _ := strings.Cut(audit, "\n"); strings.TrimSpace(got) != "if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && steps.gate.outputs.full == 'true')" {
 		t.Errorf("check.yml runs make audit on more than the schedule and by hand:\n%s", got)
+	}
+	// The audit runs the gh contract tests against the real GitHub, verbose, so
+	// its log shows each PASS, and fails naming the secret when the token is
+	// missing, not passes with them skipped (sdlc-jg91.11).
+	_, script, _ := strings.Cut(audit, "run: |\n")
+	script = strings.ReplaceAll(script, "\n          ", "\n")
+	script = strings.TrimPrefix(script, "          ")
+	for _, want := range []string{"GH_TOKEN: ${{ secrets.GH_CONTRACT_TOKEN }}", "export SDLC_GH", "go test -count=1 -v -run '^(TestBeadPRContract|TestMergedForContract)$' ./cmd/sdlc\n", "make audit"} {
+		if !strings.Contains(audit, want) {
+			t.Errorf("check.yml's make audit step lacks %q:\n%s", want, audit)
+		}
+	}
+	cmd := exec.Command("bash", "-c", script)
+	cmd.Env = append(os.Environ(), "GH_TOKEN=")
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "set the repo secret GH_CONTRACT_TOKEN") {
+		t.Errorf("with GH_TOKEN empty, the make audit step got %v:\n%s\nwant a failure that names the secret GH_CONTRACT_TOKEN", err, out)
 	}
 	if !strings.Contains(wf, "group: check-${{ github.event_name }}-${{ github.ref }}\n  cancel-in-progress: true") {
 		t.Error("check.yml does not cancel a run a newer one of the same event and ref replaces")
