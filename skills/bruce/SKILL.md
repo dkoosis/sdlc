@@ -43,6 +43,10 @@ happening" runs Status alone.
    needs-dk bead under the bead it holds, with the options and your
    recommendation:
    `bd create "<question>" --parent <bead> --labels needs-dk --description "<options; I recommend …>"`.
+   When one question holds several beads, such as work on org settings or
+   another's repo, ask it once, under their epic, and hold the epic, or each
+   bead, out of the sweep: `bd label add <epic> hold`. Remove the label once
+   dk answers.
    Before a needs-dk bead or a message recommends stopping, cutting or
    removing something, or closing it as not worth it, test the cut. Give a
    fresh agent only the claim and where its evidence lives (the bead, the

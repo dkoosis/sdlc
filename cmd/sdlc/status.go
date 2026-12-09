@@ -30,6 +30,7 @@ type Status struct {
 // facts is what Status reads once, for every bead's state.
 type facts struct {
 	ready, dkChild map[string]bool
+	byID           map[string]bead
 	blocked        map[string][]string
 	open, merged   []pr
 	branch         map[string]string // each bead's local branch, <id>-…
@@ -56,7 +57,7 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 	if e := indexBeads(bs.all)[s.ID]; e.Type != typeEpic {
 		return fmt.Errorf("%s is a %s, not an epic: bd show %s says where it stands", s.ID, e.Type, s.ID)
 	}
-	f := facts{ready: map[string]bool{}, blocked: map[string][]string{}, branch: map[string]string{}}
+	f := facts{ready: map[string]bool{}, blocked: map[string][]string{}, branch: map[string]string{}, byID: indexBeads(bs.all)}
 	var blocked []struct {
 		ID string   `json:"id"`
 		By []string `json:"blocked_by"`
@@ -110,7 +111,7 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 }
 
 // state is where b stands, the first that holds: landed, in review, waiting
-// on dk, building, stopped, ready, blocked, deferred to a date; else unknown, with what is
+// on dk, building, held, stopped, ready, blocked, deferred to a date; else unknown, with what is
 // missing. A claim held by a sweep that has ended is free.
 func (f facts) state(ctx context.Context, b bead) string {
 	if b.Status == statusClosed {
@@ -131,6 +132,9 @@ func (f facts) state(ctx context.Context, b bead) string {
 	}
 	if (state{}).heldElsewhere(b) { // a live claim, as the banner reads it
 		return "building"
+	}
+	if by := holdOf(f.byID, b); by != "" {
+		return holdWhy(b, by)
 	}
 	if last, _ := stopNotes(ctx, b.ID); last != "" {
 		why, _, _ := strings.Cut(last, ":")
@@ -210,7 +214,7 @@ func openAndDK(ctx context.Context, all []bead) ([]pr, map[string]bool, error) {
 // repoStatus says where the repo stands, changing nothing: first the
 // running sweep's bead, its step and how long it has run, in one line;
 // then each bead still to build, ready and not waiting on dk (its own
-// label or an open needs-dk bead under it), with no PR open; then each
+// label or an open needs-dk bead under it), not held, with no PR open; then each
 // epic held for dk's review of its words; then each open PR; then each
 // proposal for Bruce.
 func repoStatus(ctx context.Context, bs beads, out io.Writer, verbose bool) error {
@@ -225,7 +229,7 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer, verbose bool) erro
 		if !ok {
 			b = bs.ready[i]
 		}
-		if b.Type == typeEpic || needsDK(b) || dkChild[b.ID] || prFor(open, b.ID) != nil {
+		if b.Type == typeEpic || needsDK(b) || dkChild[b.ID] || holdOf(byID, b) != "" || prFor(open, b.ID) != nil {
 			continue
 		}
 		lines = append(lines, "to build: "+b.ID+" "+b.Title)
@@ -515,7 +519,7 @@ func bareTitle(t string) string { return ccType.ReplaceAllString(t, "") }
 // The run time ends in s, as a Go duration does, so a bare " (128)" stays.
 var builderTook = regexp.MustCompile(` \(\d[\dhmsµ.]*s(, \$\d+\.\d\d)?(, review \$\d+\.\d\d)?\)(;|$)`)
 
-// heldWhy is a held or failed row's reason whole, but for its builder's
+// holdWhy is a held or failed row's reason whole, but for its builder's
 // run time and cost, and with the home directory written ~.
 func heldWhy(why string) string {
 	why = builderTook.ReplaceAllString(why, "$3")

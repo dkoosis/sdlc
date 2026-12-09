@@ -308,3 +308,29 @@ func redMain(job string) string {
 func needsDK(b bead) bool {
 	return slices.Contains(b.Labels, "needs-dk")
 }
+
+// hold is the label that keeps a bead, or an epic and every bead under it,
+// out of the sweep and off what status lists to build until it is removed,
+// so one hold stands in for a needs-dk question under each bead (sdlc-89da).
+const hold = "hold"
+
+// holdOf is the id of b, or of the nearest bead above it in byID, that is
+// labelled hold; "" when none is.
+func holdOf(byID map[string]bead, b bead) string {
+	seen := map[string]bool{}
+	for ok := true; ok && !seen[b.ID]; b, ok = byID[b.Parent] {
+		seen[b.ID] = true
+		if slices.Contains(b.Labels, hold) {
+			return b.ID
+		}
+	}
+	return ""
+}
+
+// holdWhy is why the sweep leaves b, which by holds: its own label or its epic's.
+func holdWhy(b bead, by string) string {
+	if by == b.ID {
+		return "held: labelled " + hold
+	}
+	return "held: " + by + " is labelled " + hold
+}

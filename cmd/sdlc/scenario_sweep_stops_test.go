@@ -344,12 +344,18 @@ func TestScenarioSweepStopsOnceOutdated(t *testing.T) {
 // done, one entry for each PR and bead it printed a line for, and keeps
 // how it ended and what its builders spent (sdlc-v0s.1). The stub builders
 // read the file as they run, and open no PR. A bead that needs dk
-// is passed over, and a ready sibling built.
+// is passed over, and a ready sibling built. A bead labelled hold, and each
+// bead under an epic labelled hold, are left as held and not listed to
+// build, with no needs-dk question under each (sdlc-89da).
 func TestScenarioSweepStatus(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
 	w.bd("create", "Alone", "--silent")
 	w.bd("create", "Ask dk", "--labels", "needs-dk", "--silent")
+	held := strings.TrimSpace(w.bd("create", "Org settings", "--labels", "hold", "--silent"))
+	other := strings.TrimSpace(w.bd("create", "Their repos", "-t", "epic", "--silent"))
+	under := strings.TrimSpace(w.bd("create", "Change their CI", "--parent", other, "--silent"))
+	w.bd("label", "add", other, "hold") // after its bead, which bd gave no label
 	w.branch()
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
@@ -379,6 +385,14 @@ echo '{"type":"result","duration_ms":1000,"total_cost_usd":'$c'}'`)
 	}
 	if len(built) != 2 {
 		t.Fatalf("want two beads built:\n%s", got)
+	}
+	for _, l := range []string{held + " Org settings: skipped, held: labelled hold", under + " Change their CI: skipped, held: " + other + " is labelled hold"} {
+		if !slices.Contains(lines, l) {
+			t.Errorf("want %q in\n%s", l, got)
+		}
+	}
+	if st, err := w.sdlc("", "status"); err != nil || strings.Contains(st, held) || strings.Contains(st, under) {
+		t.Errorf("status lists a held bead to build: %v\n%s", err, st)
 	}
 	for i, id := range built {
 		p := read(fmt.Sprintf("doing-%d", i+1))
