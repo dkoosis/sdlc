@@ -88,11 +88,13 @@ func writeBets(bets []bet) error {
 	return writeLines(betsFile(), lines)
 }
 
-// betBlocks is why no tournament may start on measure in repo, "" when one
-// may: a bet on the measure still unsettled, its test bench marked broken
-// by a bet not held, or a bets file it cannot read (R63, R65). A bet on
+// betBlocks is why no tournament may start on measure in repo, at dir, ""
+// when one may: a bet on the measure still unsettled, its test bench marked
+// broken by a bet not held, or a bets file it cannot read (R63, R65). A
+// winner sdlc ship refused whose PR is open, or merged with no bet yet,
+// counts as an unsettled bet, as does one whose PR cannot be read. A bet on
 // another measure of the repo stops nothing here.
-func betBlocks(repo, measure string) string {
+func betBlocks(ctx context.Context, dir, repo, measure string) string {
 	bets, err := readBets()
 	if err != nil {
 		return "the bets cannot be read: " + err.Error()
@@ -106,6 +108,17 @@ func betBlocks(repo, measure string) string {
 		for _, v := range r.variants {
 			if pr, _, ok := wonState(v.state); ok {
 				return fmt.Sprintf("the bet on %s is unsettled: its PR has not merged", pr)
+			}
+			if !strings.HasPrefix(v.state, vUnshipped) {
+				continue
+			}
+			switch p, unread := handPR(ctx, dir, v); {
+			case p != nil && p.State == prOpen:
+				return fmt.Sprintf("the bet on #%d is unsettled: its PR has not merged", p.Number)
+			case p != nil:
+				return fmt.Sprintf("the bet on #%d is unsettled: it is not yet placed", p.Number)
+			case unread != "":
+				return fmt.Sprintf("the bet on %s's winner %s may be unsettled: %s", r.epic, v.bead, unread)
 			}
 		}
 	}
@@ -158,8 +171,12 @@ func (h Health) bets(ctx context.Context, dir string, now, earlier []ledgerReadi
 		}
 		for _, v := range r.variants {
 			pr, score, ok := wonState(v.state)
-			if !ok && strings.HasPrefix(v.state, "unshipped: ") {
-				pr, ok = handMerged(ctx, dir, v)
+			if !ok && strings.HasPrefix(v.state, vUnshipped) {
+				// a refused winner's PR merged by hand; its row keeps no held-back score
+				p, _ := handPR(ctx, dir, v) // one unread is read again next run
+				if ok = p != nil && p.State == prMerged; ok {
+					pr = fmt.Sprintf("#%d", p.Number)
+				}
 			}
 			if ok {
 				line, b := h.placeBet(ctx, dir, r, pr, score, now, earlier)
@@ -190,17 +207,15 @@ func (h Health) bets(ctx context.Context, dir string, now, earlier []ledgerReadi
 	return lines
 }
 
-// handMerged is the PR a winner sdlc ship refused has merged as by hand,
-// on its branch or closing its bead, as "#n"; false while none has. Its
-// held-back score is not in its row, so its bet carries none.
-func handMerged(ctx context.Context, dir string, v tVariant) (string, bool) {
-	// a bead whose branchName is the variant's branch
-	words, _ := strings.CutPrefix(v.branch, v.bead+"-")
-	p, _ := beadPRIn(ctx, dir, bead{ID: v.bead, Title: words}, time.Time{}) // one unread is read again next run
-	if p == nil || p.State != prMerged {
-		return "", false
-	}
-	return fmt.Sprintf("#%d", p.Number), true
+// vUnshipped begins the row state of a winner sdlc ship refused.
+const vUnshipped = "unshipped: "
+
+// handPR is the PR of the winner v that sdlc ship refused, opened by hand on
+// its branch or closing its bead: one merged before an open one, nil for
+// none; unread says why GitHub could not be read.
+func handPR(ctx context.Context, dir string, v tVariant) (*pr, string) {
+	words, _ := strings.CutPrefix(v.branch, v.bead+"-") // a bead whose branchName is v's branch
+	return beadPRIn(ctx, dir, bead{ID: v.bead, Title: words}, time.Time{})
 }
 
 // placeBet is the bet a winner carries once its PR merged: the live reading

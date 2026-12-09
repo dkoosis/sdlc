@@ -332,17 +332,18 @@ func TestBetBlocksItsMeasure(t *testing.T) {
 		"capture latency": "the bet on #3 is unsettled: its PR has not merged",
 		"vault hit@5":     "",
 	} {
-		if got := betBlocks("/r", measure); got != want {
+		if got := betBlocks(t.Context(), dir, "/r", measure); got != want {
 			t.Errorf("betBlocks(%q) = %q, want %q", measure, got, want)
 		}
 	}
-	if got := betBlocks("/other", "offer precision"); got != "" {
+	if got := betBlocks(t.Context(), dir, "/other", "offer precision"); got != "" {
 		t.Errorf("a bet in another repo blocks: %q", got)
 	}
 }
 
-// TestScenarioHealthBetsHandMergedWinner: a winner sdlc ship refused carries
-// no bet while its PR is open, and once its PR merges by hand it gets a bet
+// TestScenarioHealthBetsHandMergedWinner: a winner sdlc ship refused whose
+// PR is open has no bet placed yet but stops a tournament on its measure, as
+// a shipped winner's does (R63), and once its PR merges by hand it gets a bet
 // row as a shipped winner does, with no held-back score, which its row does
 // not keep (R65, sdlc-3jha). The fake gh answers beadPR's two lists in the
 // shape TestBeadPRContract holds to GitHub, and pr view as betGh does.
@@ -360,8 +361,10 @@ func TestScenarioHealthBetsHandMergedWinner(t *testing.T) {
 	bets := w.dir + "/state/sdlc/health/bets.tsv"
 
 	list(prOpen, "null")
-	if out := health(); strings.Contains(out, "bet on #1052") || exists(bets) {
+	if out := health(); strings.Contains(out, "bet on #1052 placed") || exists(bets) {
 		t.Errorf("a bet was placed while the refused winner's PR is open:\n%s", out)
+	} else if !strings.Contains(out, "dk/app: North Star: no tournament on offer precision: the bet on #1052 is unsettled: its PR has not merged.\n") {
+		t.Errorf("a tournament was not refused with the refused winner's PR open:\n%s", out)
 	}
 	list(prMerged, `"`+merged.UTC().Format(time.RFC3339)+`"`)
 	out := health()
