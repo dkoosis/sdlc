@@ -37,9 +37,9 @@ type tidier struct {
 	openPRs       func(branch string) ([]string, error) // the numbers of branch's open PRs (nil: not asked)
 	here          string                                // the worktree tidy runs in
 	fetch         bool
-	dry           bool                // say what would go, and change nothing
-	landed        map[string]string   // each removed worktree and branch: whether its work landed on main (nil: not asked)
-	merged        map[string][]string // each branch's merged PR heads, as branches read them
+	dry           bool                                  // say what would go, and change nothing
+	landed        map[string]string                     // each removed worktree and branch: whether its work landed on main (nil: not asked)
+	intoMain      func(branch string) ([]string, error) // the heads of branch's PRs merged into main, not into another base
 }
 
 func (t *tidier) git(args ...string) (string, error) {
@@ -336,11 +336,6 @@ func (t *tidier) branches() error {
 		}
 	}
 	wg.Wait()
-	t.merged = map[string][]string{}
-	for i, ref := range lines {
-		name, _, _ := strings.Cut(strings.TrimSpace(ref), " ")
-		t.merged[name] = heads[i]
-	}
 	main, _ := t.git("rev-parse", "origin/main^{tree}")
 	trees, _ := t.git("worktree", "list", "--porcelain")
 	for i, ref := range lines {
@@ -392,21 +387,22 @@ func (t *tidier) land(what, branch, rev string) {
 // landing says whether rev, the tip of branch, has landed on main and how,
 // or else where its commits stay. A squash merge leaves a branch's commits
 // out of origin/main, as git cherry shows, so its merged PR holding the tip
-// is what says it landed.
+// is what says it landed; a PR merged into another base, as a stacked PR
+// into its parent, does not.
 func (t *tidier) landing(branch, rev string) string {
 	n, err := t.git("rev-list", "--count", rev, "--not", "origin/main", "--")
+	commits := n + " commits"
+	if n == "1" {
+		commits = "1 commit"
+	}
 	switch {
 	case err != nil:
 		return "not known to be on main: " + oneLine(err.Error())
 	case n == "0":
 		return "landed on main"
 	}
-	if branch != "" {
-		heads, ok := t.merged[branch]
-		if !ok {
-			heads, _ = t.prs(branch, "merged")
-		}
-		if t.shipped(branch, heads) {
+	if branch != "" && t.intoMain != nil {
+		if heads, err := t.intoMain(branch); err == nil && t.shipped(branch, heads) {
 			return "landed on main: a merged PR holds its tip"
 		}
 	}
@@ -415,13 +411,13 @@ func (t *tidier) landing(branch, rev string) string {
 	}
 	if branch != "" {
 		if heads, err := t.prs(branch, "closed"); err == nil && t.shipped(branch, heads) {
-			return "not on main: its closed PR keeps its " + n + " commits on GitHub"
+			return "not on main: a PR not merged into main keeps its " + commits + " on GitHub"
 		}
 	}
 	if r, err := t.git("rev-list", "--count", rev, "--not", "--remotes", "--"); err == nil && r == "0" {
-		return "not on main: its " + n + " commits stay on GitHub"
+		return "not on main: its " + commits + " stay on GitHub"
 	}
-	return "not on main: its " + n + " commits stay on a local branch"
+	return "not on main: its " + commits + " stay on a local branch"
 }
 
 // shipped reports whether branch's tip is in one of the merged PR heads,
@@ -545,6 +541,10 @@ func cleanUp(ctx context.Context, fetch bool) (removed, unsaved []string, err er
 	t := &tidier{ctx: ctx, dir: filepath.Dir(common), unattended: peer != "", guessed: true, fetch: fetch}
 	t.prs = func(b, state string) ([]string, error) {
 		heads, err := command(ctx, "gh", "pr", "list", "--head", b, "--state", state, "--json", "headRefOid", "--jq", ".[].headRefOid")
+		return strings.Fields(heads), err
+	}
+	t.intoMain = func(b string) ([]string, error) {
+		heads, err := command(ctx, "gh", "pr", "list", "--head", b, "--base", branchMain, "--state", "merged", "--json", "headRefOid", "--jq", ".[].headRefOid")
 		return strings.Fields(heads), err
 	}
 	t.openPRs = func(b string) ([]string, error) {

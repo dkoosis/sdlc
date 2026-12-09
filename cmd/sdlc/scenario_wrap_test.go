@@ -132,11 +132,21 @@ func TestScenarioWrapCodex(t *testing.T) {
 // tidies, a worktree on no branch too, names each lock loto doctor reclaimed,
 // and writes no handoff. Each worktree and branch it removes says whether its
 // work landed on main: a squash-merged branch, whose commits git cherry finds
-// missing, has, through its merged PR; a pushed worktree with no PR has not
-// (sdlc-kog3). Its help offers no --unattended: no caller is left.
+// missing, has, through its merged PR; a branch whose PR merged into another
+// base, as a stacked PR into its parent, has not; nor has a pushed worktree
+// with no PR (sdlc-kog3). Its help offers no --unattended: no caller is left.
 func TestScenarioWrapTidyOnlyPeer(t *testing.T) {
 	w := newWorld(t)
 	w.leaveBranches()
+	w.git("switch", "-q", "-c", "stacked", "main")
+	w.write("work/s", "s")
+	w.git("add", "s")
+	w.git("commit", "-q", "-m", "stacked")
+	w.write("gh/heads-stacked", w.git("rev-parse", "stacked"))
+	w.write("gh/offmain-stacked", "")
+	w.git("push", "-q", "-u", "origin", "stacked")
+	w.git("push", "-q", "origin", "--delete", "stacked")
+	w.git("switch", "-q", "main")
 	w.shippedWorktree("peer", "peer")
 	w.write("peer/f", "x")
 	w.must(w.dir+"/peer", "git", "add", "f")
@@ -152,7 +162,8 @@ exit 0`)
 	done := w.finishedWorktree("done")
 	landed := "landed on main: a merged PR holds its tip\n"
 	if got, err := w.sdlc("", "wrap", "--tidy-only"); err != nil || !strings.Contains(got, peer) || !strings.Contains(got, "removed: branch merged: "+landed) ||
-		!strings.Contains(got, "removed: worktree "+done+": "+landed) {
+		!strings.Contains(got, "removed: worktree "+done+": "+landed) ||
+		!strings.Contains(got, "removed: branch stacked: not on main: a PR not merged into main keeps its 1 commit on GitHub\n") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if exists(done) || w.git("show", "refs/wip/done:wip.txt") != "done" {
