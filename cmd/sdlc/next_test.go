@@ -24,6 +24,7 @@ func TestNext(t *testing.T) {
 		iced    = bead{ID: "e.7", Title: "F", Status: "deferred"}
 		held    = bead{ID: "e", Description: goal.Description, Labels: []string{"hold"}}
 		under   = bead{ID: "e.2", Parent: "e", Title: "B", Status: "open"}
+		later   = bead{ID: "e.6", Parent: "e", Title: "E", Status: "deferred", DeferUntil: "2026-10-20T00:00:00Z"}
 		green   = []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}}
 		gatePR  = pr{Number: 7, Title: "feat: x", Checks: green, Files: []file{{Path: ".github/workflows/check.yml"}}}
 		failing = pr{Number: 8, Title: "feat: x", Checks: []check{{Status: "COMPLETED", Conclusion: "FAILURE"}}}
@@ -59,6 +60,7 @@ func TestNext(t *testing.T) {
 		{"finish claimed first", goal, 2, []bead{claimed, ready}, []bead{ready}, "continue e.1", "build", nil, nil},
 		{"start ready", goal, 2, []bead{ask, ready}, []bead{ask, ready}, "start e.2", "build", nil, nil},
 		{"an epic labelled hold: wait for dk, start none of its beads", held, 1, []bead{under}, []bead{under}, "e.2 is held: e is labelled hold, no other bead can start  →  wait for dk to remove the hold label from e", "plan", nil, nil},
+		{"an epic labelled hold, its bead deferred: the deferral's step comes first", held, 2, []bead{later}, nil, "e.6 until 2026-10-20", "learn", nil, nil},
 		{"ask dk", goal, 2, []bead{blocked, ask}, []bead{ask}, "ask dk e.4", "plan", nil, nil},
 		{"blocked", goal, 1, []bead{blocked}, nil, "blocked", "build", nil, nil},
 		{"blocked and deferred", goal, 2, []bead{blocked, sooner}, nil, "blocked", "build", nil, nil},

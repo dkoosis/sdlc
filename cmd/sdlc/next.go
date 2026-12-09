@@ -224,11 +224,6 @@ func (s state) next() step {
 			return step{stage: stagePlan, do: "ask dk " + b.ID + ": " + b.Title, why: b.ID + " needs dk, no other bead can start", skill: "mnemd:decision"}
 		}
 	}
-	for i := range s.open {
-		if by := s.holdOf(s.open[i]); by != "" {
-			return step{stage: stagePlan, do: "wait for dk to remove the " + hold + " label from " + by, why: s.open[i].ID + " is " + holdWhy(s.open[i], by) + ", no other bead can start"}
-		}
-	}
 	if b, ok := s.wakesFirst(); ok {
 		why := "every open bead is deferred"
 		if b.DeferUntil != "" {
@@ -246,6 +241,11 @@ func (s state) next() step {
 		b := s.open[i]
 		if p := prFor(s.elsewhere, b.ID); p != nil {
 			return step{stage: stageShip, do: "wait for " + p.ref() + ": " + p.Title, why: p.ref() + " ships " + b.ID + " from another repo"}
+		}
+	}
+	for i := range s.open {
+		if by := s.holdOf(s.open[i]); by != "" {
+			return step{stage: stagePlan, do: "wait for dk to remove the " + hold + " label from " + by, why: s.open[i].ID + " is " + holdWhy(s.open[i], by) + ", no other bead can start"}
 		}
 	}
 	if len(s.open) > 0 {
