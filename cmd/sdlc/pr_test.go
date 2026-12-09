@@ -38,8 +38,8 @@ func TestMergedReadNamesItsWait(t *testing.T) {
 // branch alone, and by its Closes line when the branch is not the bead's
 // (sdlc-a4pe). No test reaches this machine's gh or HOME (TestMain), so it
 // runs only when SDLC_GH names the real gh and GH_TOKEN lets it read the
-// repo, as in SDLC_GH=$(command -v gh) GH_TOKEN=$(gh auth token); CI has
-// neither.
+// repo, as in SDLC_GH=$(command -v gh) GH_TOKEN=$(gh auth token); CI's daily
+// audit sets both, its token from the repo secret GH_CONTRACT_TOKEN.
 func TestBeadPRContract(t *testing.T) {
 	gh := os.Getenv("SDLC_GH")
 	if gh == "" || os.Getenv("GH_TOKEN") == "" {

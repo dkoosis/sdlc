@@ -2,6 +2,7 @@ package sdlc
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -283,9 +284,77 @@ func TestScenariosRunOnPRsAndDaily(t *testing.T) {
 	if !strings.Contains(recipe, "go test ") || strings.Contains(recipe, "-race") || strings.Contains(recipe, "-short") {
 		t.Errorf("make scenarios is not every test without -race and -short:\n%s", recipe)
 	}
-	// Only the schedule (once the skip-unchanged gate says full) and a manual run reach the audit.
-	if got := step("make audit # daily and on demand; a PR gets make check and the scenarios"); got != "if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && steps.gate.outputs.full == 'true')" {
+	// Only the schedule and a manual run reach the audit step; the contract
+	// tests run there each day, and the skip-unchanged gate picks make vuln
+	// alone over make audit.
+	_, audit, ok := strings.Cut(wf, "- name: make audit # daily and on demand; a PR gets make check and the scenarios\n")
+	if !ok {
+		t.Fatal("check.yml has no make audit step")
+	}
+	audit, _, _ = strings.Cut(audit, "\n      - ")
+	if got, _, _ := strings.Cut(audit, "\n"); strings.TrimSpace(got) != "if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'" {
 		t.Errorf("check.yml runs make audit on more than the schedule and by hand:\n%s", got)
+	}
+	// The audit runs the gh contract tests against the real GitHub, verbose, so
+	// its log shows each PASS, and fails naming the secret when the token is
+	// missing, not passes with them skipped (sdlc-jg91.11).
+	_, script, _ := strings.Cut(audit, "run: |\n")
+	script = strings.ReplaceAll(script, "\n          ", "\n")
+	script = strings.TrimPrefix(script, "          ")
+	if !strings.Contains(audit, "GH_TOKEN: ${{ secrets.GH_CONTRACT_TOKEN }}") {
+		t.Errorf("check.yml's make audit step takes GH_TOKEN from no secret GH_CONTRACT_TOKEN:\n%s", audit)
+	}
+	// The script runs with go, gh and make faked: go logs each call, then
+	// passes both tests, fails or skips them as GO_DOES says. A missing token,
+	// or a contract test that fails or skips, still runs make audit, and fails
+	// the step after it.
+	bin := t.TempDir()
+	for name, body := range map[string]string{
+		"go": `echo "go SDLC_GH=${SDLC_GH:-} $*"
+case "$GO_DOES" in
+fail) exit 1;;
+skip) echo "--- SKIP: TestBeadPRContract (0.00s)"; echo "--- SKIP: TestMergedForContract (0.00s)";;
+*) echo "--- PASS: TestBeadPRContract (1.00s)"; echo "--- PASS: TestMergedForContract (1.00s)";;
+esac`,
+		"gh":   `exit 0`,
+		"make": `echo "make $* SDLC_GH=${SDLC_GH:-}"`,
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !strings.Contains(audit, "FULL: ${{ github.event_name == 'workflow_dispatch' || steps.gate.outputs.full == 'true' }}") {
+		t.Errorf("check.yml's make audit step does not take FULL from the gate:\n%s", audit)
+	}
+	for _, tc := range []struct {
+		name, token, goDoes, full string
+		want, not                 []string
+		ok                        bool
+	}{
+		{"no token", "", "", "true", []string{"set the repo secret GH_CONTRACT_TOKEN", "make audit SDLC_GH=\n"}, nil, false},
+		{"a contract test fails", "t", "fail", "true", []string{"make audit SDLC_GH=\n"}, nil, false},
+		{"both skip", "t", "skip", "true", []string{"TestBeadPRContract did not pass", "TestMergedForContract did not pass", "make audit SDLC_GH=\n"}, nil, false},
+		{"both pass", "t", "", "true", []string{"--- PASS: TestMergedForContract", "go SDLC_GH=" + filepath.Join(bin, "gh") + " test -count=1 -v -run ^(TestBeadPRContract|TestMergedForContract)$ ./cmd/sdlc\n", "make audit SDLC_GH=\n"}, []string{"make vuln"}, true},
+		// main unchanged: the contract tests still run, then make vuln alone.
+		{"unchanged main", "t", "", "false", []string{"go SDLC_GH=" + filepath.Join(bin, "gh") + " test ", "make vuln SDLC_GH=\n"}, []string{"make audit"}, true},
+		{"unchanged main, a contract test fails", "t", "fail", "false", []string{"make vuln SDLC_GH=\n"}, []string{"make audit"}, false},
+	} {
+		cmd := exec.Command("bash", "-c", script)
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GH_TOKEN="+tc.token, "SDLC_GH=", "GO_DOES="+tc.goDoes, "FULL="+tc.full)
+		out, err := cmd.CombinedOutput()
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: the make audit step got %v, want ok %v:\n%s", tc.name, err, tc.ok, out)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(string(out), want) {
+				t.Errorf("%s: the make audit step's output lacks %q:\n%s", tc.name, want, out)
+			}
+		}
+		for _, not := range tc.not {
+			if strings.Contains(string(out), not) {
+				t.Errorf("%s: the make audit step ran %q:\n%s", tc.name, not, out)
+			}
+		}
 	}
 	if !strings.Contains(wf, "group: check-${{ github.event_name }}-${{ github.ref }}\n  cancel-in-progress: true") {
 		t.Error("check.yml does not cancel a run a newer one of the same event and ref replaces")
