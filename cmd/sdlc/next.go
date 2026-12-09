@@ -121,14 +121,14 @@ func (s state) dueStep() (step, bool) {
 
 // dueBead is the repo's oldest bet past its date, else its oldest stalled
 // bead, of those pass does not pass over; never one that waits on dk (a
-// needs-dk bead, one blocked by an open one or with an open one under it),
+// needs-dk bead, one held (holdOf), one blocked by an open one or with an open one under it),
 // is in an open PR, or another actor's live claim holds, or, for a bet, any
 // claim of another actor's but an ended sweep's. The banner and
 // the sweep both take it first (dueStep, pickBead).
 func (s state) dueBead(pass func(bead) bool) (owed, bool) {
 	byID, now := indexBeads(s.all), time.Now()
 	waitsOnDK := func(b bead) bool {
-		return needsDK(b) || slices.ContainsFunc(b.Deps, func(d dep) bool {
+		return needsDK(b) || s.holdOf(b) != "" || slices.ContainsFunc(b.Deps, func(d dep) bool {
 			on, ok := byID[d.On]
 			return d.Type == "blocks" && ok && on.Status != statusClosed && needsDK(on)
 		}) || slices.ContainsFunc(s.all, func(c bead) bool {
@@ -224,6 +224,11 @@ func (s state) next() step {
 			return step{stage: stagePlan, do: "ask dk " + b.ID + ": " + b.Title, why: b.ID + " needs dk, no other bead can start", skill: "mnemd:decision"}
 		}
 	}
+	for i := range s.open {
+		if by := s.holdOf(s.open[i]); by != "" {
+			return step{stage: stagePlan, do: "wait for dk to remove the " + hold + " label from " + by, why: s.open[i].ID + " is " + holdWhy(s.open[i], by) + ", no other bead can start"}
+		}
+	}
 	if b, ok := s.wakesFirst(); ok {
 		why := "every open bead is deferred"
 		if b.DeferUntil != "" {
@@ -250,12 +255,13 @@ func (s state) next() step {
 }
 
 // toBuild is the bead to build next: one already started, then one bd says
-// is ready; never one that waits on dk or his words, one with an open PR, which is
+// is ready; never one that waits on dk or his words, one labelled hold or
+// under an epic so labelled, one with an open PR, which is
 // shipped, one another actor holds, or one in skip. The banner and the
 // sweep both build from it.
 func (s state) toBuild(skip map[string]bool) (bead, bool) {
 	can := func(b bead) bool {
-		return !needsDK(b) && !skip[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b)
+		return !needsDK(b) && !skip[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b) && s.holdOf(b) == ""
 	}
 	for i := range s.open {
 		b := s.open[i]
@@ -325,6 +331,13 @@ func holdOf(byID map[string]bead, b bead) string {
 		}
 	}
 	return ""
+}
+
+// holdOf is the bead s holds b by (holdOf), read from every bead of the
+// repo, the epic and its open beads.
+func (s state) holdOf(b bead) string {
+	byID := indexBeads(slices.Concat(s.all, []bead{s.epic}, s.open))
+	return holdOf(byID, b)
 }
 
 // holdWhy is why the sweep leaves b, which by holds: its own label or its epic's.
