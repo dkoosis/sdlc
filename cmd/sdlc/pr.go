@@ -490,13 +490,15 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 		v.ids = slices.DeleteFunc(closes(p.Body), func(id string) bool {
 			return !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id })
 		})
+		// a PR in another repo is read in full, and noted, by that repo's
+		// report; decided before the goroutine below may change v.ids
+		view := len(v.ids) > 0 && !p.Elsewhere
 		if len(v.ids) > 0 && !p.MergedAt.IsZero() {
 			wg.Go(func() { // a bead reopened since is an earlier round's
 				v.ids = slices.DeleteFunc(v.ids, func(id string) bool { return reopened(ctx, id, p.MergedAt) })
 			})
 		}
-		// a PR in another repo is read in full, and noted, by that repo's report
-		if len(v.ids) > 0 && !p.Elsewhere {
+		if view {
 			wg.Go(func() { // each a round trip, so they run side by side
 				gh, cancel := context.WithTimeout(ctx, sourceWait)
 				defer cancel()
