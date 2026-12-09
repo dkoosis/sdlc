@@ -74,8 +74,8 @@ func TestScenarioOutcomes(t *testing.T) {
 	}
 	// and so does every switch the shared flags gain: one only the report
 	// reads, taken after a command and ignored, runs it (#800's --attention
-	// merged PR 1; sdlc-v2y3.66). --hook alone is read with a command: the
-	// hooks run sdlc --hook wip.
+	// merged PR 1; sdlc-v2y3.66). --hook alone must run the command it
+	// follows: hooks.json runs sdlc --hook wip, --hook delegate and --hook lease.
 	k, err := kong.New(&CLI{})
 	if err != nil {
 		t.Fatal(err)
