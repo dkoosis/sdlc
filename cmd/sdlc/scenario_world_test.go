@@ -46,6 +46,10 @@ func TestMain(m *testing.M) {
 	}
 	rotation = nil // read as the binary starts, from this machine's state; a test sets its own
 	dir, err := os.MkdirTemp("", "sdlc-scenarios")
+	if err != nil {
+		panic(err)
+	}
+	stopDog := runDog(dir)
 	sdlcBin, bdTemplate, epicBeads, gitConfig = filepath.Join(dir, ".bin", "sdlc"), filepath.Join(dir, "template"), filepath.Join(dir, "epic", ".beads"), filepath.Join(dir, "gitconfig")
 	skills, _ := filepath.Abs("../../skills")
 	if err == nil {
@@ -81,8 +85,91 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "FAIL: a test set core.bare = true in this checkout's git config; put back to false, flips: %d (sdlc-cfc2)\n", flips)
 		code = 1
 	}
+	stopDog()
+	if left := endRun(dir); left != "" {
+		fmt.Fprintf(os.Stderr, "FAIL: these processes of the run still ran after its tests, and were killed (sdlc-phtt):\n%s\n", left)
+		code = 1
+	}
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+// runPids lists each process whose arguments or environment hold the run's
+// folder $D: sdlc runs from $D/.bin/sdlc, and each program the tests start
+// inherits a PATH that starts with $D, though ps hides the environment of
+// Apple's own binaries (worldPids). The test process itself is spared ($P):
+// its PATH was set after it started.
+const runPids = `{ ps -axEww -o pid= -o command= 2>/dev/null || ps axeww -o pid= -o command=; } | awk '$1 != ENVIRON["P"] && (index($0, ENVIRON["D"] "/") || index($0, ENVIRON["D"] ":")) {print $1}'`
+
+// killRun kills each process runPids lists, with its process group, but
+// never the test's own group $G.
+const killRun = `case "$D" in /?*/?*) ;; *) exit 0 ;; esac # no folder, or / alone, would match nearly every process
+for p in $(` + runPids + `); do
+  g=$(ps -o pgid= -p "$p" | tr -d ' ')
+  [ -n "$g" ] && [ "$g" -gt 1 ] && [ "$g" != "$G" ] && kill -KILL -"$g" 2>/dev/null
+  kill -KILL "$p" 2>/dev/null
+done
+exit 0`
+
+// runEnv is the environment runPids and killRun read for the run in dir.
+func runEnv(dir string) []string {
+	return []string{"D=" + dir, "P=" + strconv.Itoa(os.Getpid()), "G=" + strconv.Itoa(syscall.Getpgrp()), "PATH=/usr/bin:/bin"}
+}
+
+// endRun waits up to 3s for the run's processes to end, then kills those
+// left and lists them, one a line, or is "" when none were left.
+func endRun(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	list := func() string {
+		cmd := exec.Command("/bin/sh", "-c", `for p in $(`+runPids+`); do ps -o pid= -o command= -p "$p"; done`)
+		cmd.Env = runEnv(dir)
+		out, _ := cmd.Output()
+		return strings.TrimSpace(string(out))
+	}
+	left := list()
+	for deadline := time.Now().Add(3 * time.Second); left != "" && time.Now().Before(deadline); left = list() {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if left != "" {
+		kill := exec.Command("/bin/sh", "-c", killRun)
+		kill.Env = runEnv(dir)
+		_ = kill.Run()
+	}
+	return left
+}
+
+// runDog ends a run that dies before TestMain's end, killed or out of time,
+// as then neither t.Cleanup nor endRun runs: a second after the test
+// process dies, it kills the run's processes and removes dir (sdlc-phtt).
+// Its environment names dir only as D, so runPids spares it. stop ends it.
+func runDog(dir string) (stop func()) {
+	dog := exec.Command("/bin/sh", "-c", `while kill -0 "$P" 2>/dev/null; do sleep 1; done
+`+strings.TrimSuffix(killRun, "exit 0")+`rm -rf "$D"`)
+	dog.Env, dog.SysProcAttr = runEnv(dir), &syscall.SysProcAttr{Setpgid: true}
+	if dog.Start() != nil {
+		return func() {}
+	}
+	return func() { _ = syscall.Kill(-dog.Process.Pid, syscall.SIGKILL); _ = dog.Wait() }
+}
+
+// reaped has cmd start in a process group of its own, which t's cleanup
+// kills while cmd has not been waited for, so a sweep a failed test left
+// running ends with it (sdlc-phtt). Once waited for, its pid may be another
+// program's, so what it left goes to endWorld and endRun, which find a
+// process by its world or run; a run killed or out of time has runDog.
+func reaped(tb testing.TB, cmd *exec.Cmd) *exec.Cmd {
+	tb.Helper()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	tb.Cleanup(func() {
+		// Signal reports a process Go has waited for as done without signalling its pid,
+		// and a child not yet waited for keeps its pid, even dead, so no reused pid passes
+		if cmd.Process != nil && cmd.Process.Signal(syscall.Signal(0)) == nil { //nolint:gocritic // not a pid alone: see above
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+	})
+	return cmd
 }
 
 // guardBare watches core.bare in the git config of the checkout running the

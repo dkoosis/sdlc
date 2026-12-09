@@ -158,7 +158,7 @@ func TestScenarioSweepNarrates(t *testing.T) {
 		"i=0; until [ -e \"$WORLD/seen\" ]; do [ $i -ge 100 ] && exit 1; sleep 0.1; i=$((i+1)); done\n"+
 		say("Stopped: the bead needs a decision from dk.")+
 		`printf '%s\n' '{"type":"result","duration_ms":61000,"total_cost_usd":1.5}'`)
-	cmd := exec.Command(sdlcBin, "sweep")
+	cmd := reaped(t, exec.Command(sdlcBin, "sweep"))
 	cmd.Dir, cmd.Env = w.work, w.env
 	out, err := cmd.StdoutPipe()
 	must(t, err)
@@ -216,7 +216,7 @@ func TestScenarioSweepLock(t *testing.T) {
   while [ ! -e "$WORLD/release" ]; do sleep 0.05; done
 fi
 `+fakes["gh"])
-	first := exec.Command(sdlcBin, "sweep", "-t", "0")
+	first := reaped(t, exec.Command(sdlcBin, "sweep", "-t", "0"))
 	first.Dir, first.Env = w.work, w.env
 	must(t, first.Start())
 	t.Cleanup(func() {
@@ -243,7 +243,7 @@ fi
 	must(t, os.Truncate(paths[0], 0))
 	for _, dir := range []string{w.work, w.dir + "/second"} {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		cmd := exec.CommandContext(ctx, sdlcBin, "sweep", "-t", "0")
+		cmd := reaped(t, exec.CommandContext(ctx, sdlcBin, "sweep", "-t", "0"))
 		cmd.Dir, cmd.Env = dir, w.env
 		got, err := cmd.CombinedOutput()
 		cancel()
@@ -272,7 +272,7 @@ func TestScenarioSweepKeepsMacAwake(t *testing.T) {
   while [ ! -e "$WORLD/release" ]; do sleep 0.05; done
 fi
 `+fakes["gh"])
-	sweep := exec.Command(sdlcBin, "sweep", "-t", "0")
+	sweep := reaped(t, exec.Command(sdlcBin, "sweep", "-t", "0"))
 	sweep.Dir, sweep.Env = w.work, w.env
 	must(t, sweep.Start())
 	defer time.AfterFunc(time.Minute, func() { _ = sweep.Process.Kill() }).Stop()

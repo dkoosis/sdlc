@@ -25,7 +25,7 @@ func TestHookListsDue(t *testing.T) {
 	w.write("pages"+lifund+".json", `{"id":"aaa111aaa111","path":"`+lifund+`/_index.md","star":{"text":"lifund ships"}}`)
 	hook := func(dir string) (shown, agent string, printed bool) {
 		t.Helper()
-		cmd := exec.Command(sdlcBin, "--hook")
+		cmd := reaped(t, exec.Command(sdlcBin, "--hook"))
 		if strings.HasPrefix(dir, w.work+"/") {
 			cmd.Args = append(cmd.Args, "--vault", w.work) // a vault bd tracks
 		}

@@ -280,7 +280,7 @@ func TestScenarioSweepNoSlot(t *testing.T) {
 // where a short limit would end first and say only "time's up".
 func sweepUntilWaiting(t *testing.T, w *world, args ...string) {
 	t.Helper()
-	cmd := exec.Command(sdlcBin, append(args, "-t", "1h")...)
+	cmd := reaped(t, exec.Command(sdlcBin, append(args, "-t", "1h")...))
 	cmd.Dir, cmd.Env = w.work, w.env
 	out, err := cmd.StdoutPipe()
 	must(t, err)
@@ -415,7 +415,7 @@ func TestScenarioSweepBuilderFailsSafe(t *testing.T) {
 				}
 			},
 			sweep: func(w *world) {
-				cmd := exec.Command(sdlcBin, "sweep")
+				cmd := reaped(w.t, exec.Command(sdlcBin, "sweep"))
 				cmd.Dir, cmd.Env = w.work, w.env
 				must(w.t, cmd.Start())
 				for range 300 {
@@ -471,7 +471,7 @@ case "$p" in
 *) `+fail+`;;
 esac
 `)
-				cmd := exec.Command(sdlcBin, "sweep", "--builders", "1")
+				cmd := reaped(t, exec.Command(sdlcBin, "sweep", "--builders", "1"))
 				cmd.Dir, cmd.Env = w.work, w.env
 				var out strings.Builder
 				cmd.Stdout, cmd.Stderr = &out, &out

@@ -22,7 +22,7 @@ func wipHook(t *testing.T, cwd string) {
 	}
 	b, err := json.Marshal(map[string]any{"session_id": "s", "hook_event_name": "Stop", "cwd": cwd, "stop_hook_active": false})
 	must(t, err)
-	cmd := exec.Command(sdlcBin, "--hook", "wip")
+	cmd := reaped(t, exec.Command(sdlcBin, "--hook", "wip"))
 	cmd.Stdin = bytes.NewReader(b)
 	cmd.Env = append(os.Environ(), "SDLC_HEADLESS=", "GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@b", "GIT_COMMITTER_NAME=a", "GIT_COMMITTER_EMAIL=a@b")
 	out, err := cmd.Output()

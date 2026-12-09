@@ -60,7 +60,7 @@ func writeCases(w *world, held bool, n int, diff string, at map[string][]int) {
 
 // reworkRun runs sdlc rework-bench in the work repo with env, and is what it printed and its exit code.
 func reworkRun(w *world, env ...string) (string, int) {
-	cmd := exec.Command(sdlcBin, "rework-bench")
+	cmd := reaped(w.t, exec.Command(sdlcBin, "rework-bench"))
 	cmd.Dir, cmd.Env = w.work, append(slices.Clone(w.env), env...)
 	out, _ := cmd.CombinedOutput()
 	return string(out), cmd.ProcessState.ExitCode()
