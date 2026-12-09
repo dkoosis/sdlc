@@ -130,11 +130,28 @@ func TestScenarioWrapCodex(t *testing.T) {
 // goes while the peer holds the repo, its untracked file saved to
 // refs/wip/<branch>. With no peer, it
 // tidies, a worktree on no branch too, names each lock loto doctor reclaimed,
-// and writes no handoff. Its help offers no --unattended: no caller is left.
+// and writes no handoff. Each worktree and branch it removes says whether its
+// work landed on main: a squash-merged branch, whose commits git cherry finds
+// missing, has, through its merged PR; a branch whose PR merged into another
+// base, as a stacked PR into its parent, has not; nor has a pushed worktree
+// with no PR. When gh cannot say, it says that (sdlc-kog3). Its help offers no --unattended: no caller is left.
 func TestScenarioWrapTidyOnlyPeer(t *testing.T) {
 	w := newWorld(t)
 	w.leaveBranches()
+	w.git("switch", "-q", "-c", "stacked", "main")
+	w.write("work/s", "s")
+	w.git("add", "s")
+	w.git("commit", "-q", "-m", "stacked")
+	w.write("gh/heads-stacked", w.git("rev-parse", "stacked"))
+	w.write("gh/offmain-stacked", "")
+	w.git("push", "-q", "-u", "origin", "stacked")
+	w.git("push", "-q", "origin", "--delete", "stacked")
+	w.git("switch", "-q", "main")
 	w.shippedWorktree("peer", "peer")
+	w.write("peer/f", "x")
+	w.must(w.dir+"/peer", "git", "add", "f")
+	w.must(w.dir+"/peer", "git", "commit", "-q", "-m", "f")
+	w.must(w.dir+"/peer", "git", "push", "-q", "origin", "peer")
 	w.git("worktree", "add", "-q", "--detach", w.dir+"/detached", "main")
 	if got, err := w.sdlc("", "wrap", "--help"); err != nil || !strings.Contains(got, "--tidy-only") || strings.Contains(got, "unattended") {
 		t.Fatalf("wrap --help, want --tidy-only and no --unattended: %v\n%s", err, got)
@@ -143,7 +160,16 @@ func TestScenarioWrapTidyOnlyPeer(t *testing.T) {
 exit 0`)
 	peer := "removed: no unfinished worktree: loto shows another session holding the repo: target=a.go owner=12df"
 	done := w.finishedWorktree("done")
-	if got, err := w.sdlc("", "wrap", "--tidy-only"); err != nil || !strings.Contains(got, peer) || !strings.Contains(got, "removed: branch merged") {
+	unread := w.finishedWorktree("unread")
+	w.must(unread, "git", "commit", "-q", "--allow-empty", "-m", "more")
+	w.must(unread, "git", "push", "-q", "origin", "unread")
+	w.write("gh/heads-unread", w.git("rev-parse", "unread"))
+	w.write("gh/intomain-fails-unread", "")
+	landed := "landed on main: a merged PR holds its tip\n"
+	if got, err := w.sdlc("", "wrap", "--tidy-only"); err != nil || !strings.Contains(got, peer) || !strings.Contains(got, "removed: branch merged: "+landed) ||
+		!strings.Contains(got, "removed: worktree "+done+": "+landed) ||
+		!strings.Contains(got, "removed: branch stacked: not on main: a PR not merged into main keeps its 1 commit on GitHub\n") ||
+		!strings.Contains(got, "removed: worktree "+unread+": not known to be on main: ") || !strings.Contains(got, "HTTP 502\n") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if exists(done) || w.git("show", "refs/wip/done:wip.txt") != "done" {
@@ -155,15 +181,17 @@ exit 0`)
 	w.assertTidied(t)
 	w.script("loto", `[ "$1 $2" = "check --worktree" ] && [ "$3" = "$WORLD/peer" ] && exit 1
 `+fakes["loto"])
-	if got, err := w.sdlc("", "wrap", "--tidy-only"); err != nil || strings.Contains(got, "worktree "+w.dir+"/peer\n") {
+	if got, err := w.sdlc("", "wrap", "--tidy-only"); err != nil || strings.Contains(got, "removed: worktree "+w.dir+"/peer") {
 		t.Fatalf("loto check refuses peer: got %v\n%s", err, got)
+	} else if !strings.Contains(got, "removed: worktree "+w.dir+"/detached: landed on main\n") {
+		t.Errorf("a worktree on no branch at main does not say it landed: got\n%s", got)
 	}
 	if _, err := os.Stat(w.dir + "/peer"); err != nil {
 		t.Errorf("wrap removed a worktree loto check refused: %v", err)
 	}
 	w.script("loto", fakes["loto"])
 	got, err := w.sdlc("", "wrap", "--tidy-only")
-	if err != nil || !strings.Contains(got, "removed: worktree "+w.dir+"/peer") || strings.Contains(got, "handoff") {
+	if err != nil || !strings.Contains(got, "removed: worktree "+w.dir+"/peer: not on main: its 2 commits stay on GitHub\n") || strings.Contains(got, "handoff") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if _, err := os.Stat(w.dir + "/detached"); err == nil {
