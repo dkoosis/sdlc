@@ -19,13 +19,13 @@
 ## Half-done work, others' edits
 
 - An error-path cleanup destroying earlier work (unpushed worktrees removed), or handling one of two copies; a retry, resume or staleness gate misreading half-done writes or awaiting one item's reopen.
-- A once-tried slow source, optional step, denied tool, pending mark or slot others hold ending the run (a fix left for dk); an early exit resetting others' state or skipping side effects; a generated file overwritten unchecked against last write; an "edited since" check on body alone; a cleanup dropping what another rule needs; a schema rebuild erasing tables; undoing a recorded decision; renaming dk's title.
+- A once-tried slow source, optional step, denied tool, pending mark or slot others hold ending the run (a fix left for dk; one 502 ending CI's wait); an early exit resetting others' state or skipping side effects; a generated file overwritten unchecked against last write; an "edited since" check on body alone; a cleanup dropping what another rule needs; a schema rebuild erasing tables; undoing a recorded decision; renaming dk's title.
 - An undo restoring the file, not links its delete changed.
 
 ## A fix that reaches too little
 
 - A fix at one site where the flaw reaches peers, upstream, or its class (wait or filter one mode lacks); a block copied, not shared (two blame reads); dropping output a reader awaits.
-- A switch or blank setting acting, not holding: a blank key sent; a gate missing GitHub-enforced state; a per-pass cap, not total; a capped read or run taken as complete.
+- A switch or blank setting acting, not holding: a blank key sent; a gate missing GitHub-enforced state; a per-pass cap, not total; a capped read or run deemed complete.
 - A check only warning, refusing its own case, advice, spec or host's forward `[[name]]`; a skip flag where nothing proves a person answered.
 - A fallback, second path or exempt input skipping check or review (unowned fault filed by default); searching one of two lists, hosts or fields; trapping SIGTERM, not SIGHUP.
 - A rule run on names, tags or words the folder, structure, language or sense fixes; identity by position or reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
@@ -47,6 +47,6 @@
 
 ## Words reaching a person
 
-- A stop sending users to a person, a fix beyond them, no cause (one hold of three); a diagnosis, not the fix (`waits for dk`, no command); "watch" when action is due; every cause treated alike.
+- A stop sending users to a person, a fix beyond them, no cause; a diagnosis, not the fix (`waits for dk`, no command); "watch" when action is due; every cause treated alike.
 - A warning or failed job on no data yet; a complaint each pass; one warnings list for log and person; a failure only logged; a claim or help line made false ("no more builders", one starts) or true of one path; a term replaced partly or unapproved.
 - A prompt listing bans, not target and example; a fixed-width clip; one layer's error shown as another's; one flow's words in another; raw internals or codes (`2026-W48`) shown; a status passing for checks never run or beyond its source; a headline from two inputs.
