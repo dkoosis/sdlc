@@ -164,6 +164,21 @@ func readBead(ctx context.Context, id string) (bead, error) {
 	return bs[0], nil
 }
 
+// showBeads is readBead for each of ids, in order: a PR here can close a
+// bead held beside this repo, as an escape bead the nightly files in
+// cc-plugins is answered in sdlc (sdlc-4ydm).
+func showBeads(ctx context.Context, ids []string) ([]bead, error) {
+	bs := make([]bead, 0, len(ids))
+	for _, id := range ids {
+		b, err := readBead(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		bs = append(bs, b)
+	}
+	return bs, nil
+}
+
 // replay runs cmd in a sweep worktree at p's branch, for s.Replay at most,
 // and returns the commit it ran on, its reading, and whether it met the
 // criteria. A replay past its limit is stopped, with what it started, and
