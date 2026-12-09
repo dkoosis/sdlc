@@ -43,6 +43,8 @@ type owed struct {
 	b    bead
 	// worked says at is a commit on the bead's branch, not its update
 	worked bool
+	// merged is the PR that closed the bead's work, which is owed a close
+	merged *pr
 }
 
 // dueStatus prints what open work is owed in every repo health walks,
@@ -255,20 +257,29 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 			left = append(left, o)
 		}
 	}
-	// a bead whose work merged is owed a close, not a resumption (sdlc-e2rp)
-	merged, err := mergedFor(ctx, dir, left)
-	if err != nil {
+	if err := markMerged(ctx, dir, left); err != nil {
 		return found, name + " · stalled beads not read: GitHub did not answer"
 	}
-	for i := range left {
-		o := &left[i]
+	return append(found, left...), ""
+}
+
+// markMerged marks each stalled bead of quiet whose work merged as owed a
+// close, not a resumption (sdlc-e2rp): status --due, the banner's step and
+// the sweep's pick all read it.
+func markMerged(ctx context.Context, dir string, quiet []owed) error {
+	merged, err := mergedFor(ctx, dir, quiet)
+	if err != nil {
+		return err
+	}
+	for i := range quiet {
+		o := &quiet[i]
 		// work on its branch after the merge is not done, so it stays stalled
 		if p := lastMerged(merged, o.b.ID); p != nil && (!o.worked || !o.at.After(p.MergedAt)) {
-			o.at = p.MergedAt
+			o.at, o.merged = p.MergedAt, p
 			o.line = o.b.ID + " · work merged in " + p.name() + " on " + p.MergedAt.Local().Format("01-02") + ", bead still open: close it or say what is left · " + o.b.Title
 		}
 	}
-	return append(found, left...), ""
+	return nil
 }
 
 // lastMerged is the PR of merged that closes bead id and merged last, as
@@ -341,17 +352,17 @@ func owedOf(ctx context.Context, dir string, bs []bead, now time.Time) (found, q
 		if last.IsZero() || now.Sub(last) < stalledAfter {
 			continue
 		}
-		quiet = append(quiet, owed{last, b.ID + " · stalled since " + last.Local().Format("01-02") + " · " + where + ", no PR · " + b.Title, true, *b, worked})
+		quiet = append(quiet, owed{last, b.ID + " · stalled since " + last.Local().Format("01-02") + " · " + where + ", no PR · " + b.Title, true, *b, worked, nil})
 	}
 	return found, quiet
 }
 
 // dueOf is the bets due and, when prsRead, the stalled beads of the repo
 // at the working dir with beads all, oldest first: a stalled bead is one
-// with no PR, so its PRs must have been read.
+// with no PR, so its PRs, merged ones too, must have been read.
 func dueOf(ctx context.Context, all []bead, prsRead bool) []owed {
 	found, quiet := owedOf(ctx, ".", all, time.Now())
-	if prsRead {
+	if prsRead && (len(quiet) == 0 || markMerged(ctx, ".", quiet) == nil) {
 		found = append(found, quiet...)
 	}
 	slices.SortStableFunc(found, func(a, b owed) int { return a.at.Compare(b.at) })
