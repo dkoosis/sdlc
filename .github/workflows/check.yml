@@ -85,7 +85,8 @@ jobs:
         if: steps.detect.outputs.run_check != 'false' && github.event_name == 'pull_request'
       # Skip the full audit when main has not moved since its last green
       # scheduled run (push runs never ran the audit, so only the schedule
-      # counts); vuln still runs, since new advisories can hit unchanged code.
+      # counts); vuln and the gh contract tests still run, since new advisories
+      # and GitHub itself can change what unchanged code does.
       - name: gate
         id: gate
         if: github.event_name == 'schedule'
@@ -103,7 +104,31 @@ jobs:
           fi
           echo "audit path: $why"
           echo "full=$full" >> "$GITHUB_OUTPUT"
-      - run: make audit # daily and on demand; a PR gets make check and the scenarios
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && steps.gate.outputs.full == 'true')
-      - run: make vuln # unchanged main: vuln only
-        if: github.event_name == 'schedule' && steps.gate.outputs.full != 'true'
+      # The audit holds the fake gh to the real GitHub: with SDLC_GH and GH_TOKEN set,
+      # the contract tests in cmd/sdlc/pr_test.go run, not skip, and each must log PASS.
+      # Their search reads dk's other repos, which github.token cannot, so the token
+      # is a repo secret; without it the audit fails and names it (sdlc-jg91.11).
+      # They run every scheduled day, even when main is unchanged, since GitHub can
+      # change when this repo has not. make audit (make vuln alone when the gate
+      # says main is unchanged) runs whatever they return, without SDLC_GH so they
+      # do not run twice more, and the step fails at the end.
+      - name: make audit # daily and on demand; a PR gets make check and the scenarios
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ secrets.GH_CONTRACT_TOKEN }}
+          FULL: ${{ github.event_name == 'workflow_dispatch' || steps.gate.outputs.full == 'true' }}
+        run: |
+          set -euo pipefail
+          contract=0
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::the gh contract tests cannot run: set the repo secret GH_CONTRACT_TOKEN to a token that reads dk's repos' pull requests"
+            contract=1
+          else
+            out="$(SDLC_GH="$(command -v gh)" go test -count=1 -v -run '^(TestBeadPRContract|TestMergedForContract)$' ./cmd/sdlc 2>&1)" || contract=1
+            echo "$out"
+            for t in TestBeadPRContract TestMergedForContract; do # a skip or a renamed test passes go test
+              grep -q -- "--- PASS: $t " <<<"$out" || { echo "::error::$t did not pass"; contract=1; }
+            done
+          fi
+          if [ "$FULL" = true ]; then make audit; else make vuln; fi # unchanged main: vuln only
+          exit "$contract"
