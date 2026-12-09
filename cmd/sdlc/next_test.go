@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,6 +102,77 @@ func TestScenarioNextIgnoresQuestion(t *testing.T) {
 	want := "▶ build · nothing in progress, " + bead + " is ready  →  start " + bead
 	if !strings.Contains(before, want) || !strings.Contains(after, want) {
 		t.Errorf("want %q with and without the question; got\n%s\nthen\n%s", want, before, after)
+	}
+}
+
+// In a repo, the step names the oldest bet past its date, then the oldest
+// stalled bead, before any ready bead, whether or not either is in an epic;
+// never a bead blocked on a question for dk (R84, sdlc-jg91.5).
+func TestScenarioStepNamesDue(t *testing.T) {
+	w := newWorld(t)
+	_, ready := w.epic()
+	now := time.Now()
+	md := func(d int) string { return now.AddDate(0, 0, d).Format("01-02") }
+	step := func() string {
+		t.Helper()
+		out, err := w.sdlc("")
+		must(t, err)
+		for l := range strings.Lines(out) {
+			if strings.HasPrefix(l, "▶") {
+				return strings.TrimSpace(l)
+			}
+		}
+		t.Fatalf("no step in\n%s", out)
+		return ""
+	}
+	// a bead a session started outside any epic, its branch last touched 4 days ago
+	stalled := w.bd("create", "delegate line", "--silent")
+	w.bd("update", stalled, "--status", "in_progress", "--assignee", "dk")
+	w.git("switch", "-q", "-c", stalled+"-work")
+	env := w.env
+	w.env = append(slices.Clone(env), "GIT_COMMITTER_DATE="+now.AddDate(0, 0, -4).Format(time.RFC3339))
+	w.git("commit", "-q", "--allow-empty", "-m", "work")
+	w.env = env
+	w.git("switch", "-q", "main")
+	if got, want := step(), "▶ build · "+stalled+" stalled since "+md(-4)+", no PR  →  resume it, or defer it with a date and a one-line reason"; got != want {
+		t.Errorf("a stalled bead outside any epic and a ready epic bead:\ngot  %s\nwant %s", got, want)
+	}
+	// blocked on a question for dk, it is not the step: the ready bead is
+	question := w.bd("create", "which line ships?", "-l", "needs-dk", "--silent")
+	w.bd("dep", "add", stalled, question)
+	if got := step(); !strings.HasPrefix(got, "▶ build · nothing in progress, "+ready+" is ready") {
+		t.Errorf("a stalled bead blocked on a needs-dk bead is the step: %s", got)
+	}
+	w.bd("close", question)
+	// nor with a question for dk filed under it
+	child := w.bd("create", "is the line still wanted?", "-l", "needs-dk", "--parent", stalled, "--silent")
+	if got := step(); !strings.HasPrefix(got, "▶ build · nothing in progress, "+ready+" is ready") {
+		t.Errorf("a stalled bead with an open needs-dk child is the step: %s", got)
+	}
+	w.bd("close", child)
+	// a bet past its date comes before the stalled bead, but not while another session's live claim holds it
+	bet := w.bd("create", "saves rise with the reminder", "-l", "bet", "--defer", now.AddDate(0, 0, -1).Format(time.DateOnly), "--silent",
+		"--metadata", `{"replay":"echo 1","baseline":"0 (12-01)","expected":"1"}`)
+	betStep := "▶ learn · " + bet + "'s bet was due " + md(-1) + "  →  read its bet and do what the verdict says"
+	w.must(w.work, "env", "BEADS_ACTOR=other-session", "bd", "update", bet, "--claim")
+	if got := step(); strings.HasPrefix(got, "▶ learn · "+bet) {
+		t.Errorf("a bet another session holds is the step: %s", got)
+	}
+	w.bd("update", bet, "--status", "open", "--assignee", "", "--force")
+	if got := step(); got != betStep {
+		t.Errorf("a past-due bet and a stalled bead:\ngot  %s\nwant %s", got, betStep)
+	}
+	// the sweep takes the same beads first, one builder at a time; an older
+	// bet a session holds with no live lease, as one waiting on dk does, it passes over
+	held := w.bd("create", "an older bet", "-l", "bet", "--defer", now.AddDate(0, 0, -2).Format(time.DateOnly), "--silent",
+		"--metadata", `{"replay":"echo 1","baseline":"0 (12-01)","expected":"1"}`)
+	w.bd("update", held, "--status", "in_progress", "--assignee", "other-session")
+	w.script("claude", noPlugins+`sed -n 's/^Build bead \([^ ]*\).*/\1/p' >> "$WORLD/built"`)
+	if got, err := w.sdlc("", "sweep", "--builders", "1"); err != nil {
+		t.Fatalf("the sweep failed: %v\n%s", err, got)
+	}
+	if b, _ := os.ReadFile(w.dir + "/built"); !strings.HasPrefix(string(b), bet+"\n"+stalled+"\n") || strings.Contains(string(b), held) {
+		t.Errorf("the sweep built %q, want %s then %s first, and not %s", b, bet, stalled, held)
 	}
 }
 

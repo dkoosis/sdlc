@@ -146,7 +146,10 @@ func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bo
 		cands = slices.DeleteFunc(slices.Clone(bs.all), func(b bead) bool { return !in[b.ID] })
 	}
 	tried, kept := keptEpics(ctx, bs.all, cands, prs, tried, time.Now().Format(time.DateOnly))
-	st.building = building
+	st.building, st.all = building, bs.all
+	// a due bet or stalled bead goes first, as the banner's step names it
+	// (R84); a stalled bead is one with no PR, so only once every PR was read
+	st.due = slices.DeleteFunc(dueOf(ctx, bs.all, note == ""), func(o owed) bool { return id != "" && !in[o.b.ID] })
 	b, ok, skipped = pickBead(st, bs.ready, prs, tried, bs.all)
 	if !ok {
 		skipped = append(skipped, kept...)
@@ -425,6 +428,12 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 		if why, _ := sibling(*b); why != "" || prFor(prs, b.ID) != nil || st.heldElsewhere(*b) || slices.Contains(b.Labels, stoppedTwice) {
 			skip[b.ID] = true
 		}
+	}
+	if o, ok := st.dueBead(func(b bead) bool {
+		why, _ := sibling(b)
+		return tried[b.ID] || why != "" || prFor(prs, b.ID) != nil || slices.Contains(b.Labels, stoppedTwice)
+	}); ok {
+		return o.b, true, nil
 	}
 	if b, ok := st.toBuild(skip); ok {
 		return b, true, nil

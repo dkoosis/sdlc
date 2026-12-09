@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 	"unicode"
 )
 
@@ -71,7 +72,7 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 			return errors.New("not started: " + dir + " has uncommitted changes")
 		}
 	}
-	if err := claim(ctx, b); err != nil {
+	if err := claim(ctx, b, false); err != nil {
 		return fmt.Errorf("not started: %w", err)
 	}
 	switch {
@@ -122,11 +123,13 @@ func sameDir(a, b string) bool {
 }
 
 // claim claims b as this actor. A claim a sweep that has ended still holds
-// is let go first; bd refuses, writing nothing, a bead another has claimed.
+// is let go first, and with freeLapsed, which the sweep gives for the
+// stalled bead it takes up, any claim that no longer holds (lapsedHold);
+// bd refuses, writing nothing, a bead another has claimed.
 // Letting go and claiming run under a lock, on the bead as bd has it then,
 // so two sweeps that read the same ended claim cannot both take it: the
 // second finds the first's live claim (sdlc-i5kk.1).
-func claim(ctx context.Context, b bead) error {
+func claim(ctx context.Context, b bead, freeLapsed bool) error {
 	f, err := lock("claim", syscall.LOCK_EX)
 	if err != nil {
 		return err
@@ -136,7 +139,7 @@ func claim(ctx context.Context, b bead) error {
 	if err != nil {
 		return err
 	}
-	if deadHold(now) {
+	if deadHold(now) || freeLapsed && lapsedHold(now, time.Now()) {
 		if _, err := command(ctx, "bd", "update", b.ID, "--status", "open", "--assignee", "", "--force"); err != nil {
 			return err
 		}
@@ -151,6 +154,12 @@ func claim(ctx context.Context, b bead) error {
 // either until the hold is let go.
 func deadHold(b bead) bool {
 	return (b.Status == statusInProgress || b.Status == "open") && sweepGone(b.Assignee)
+}
+
+// lapsedHold says whether b is in progress under a claim that no longer
+// holds (claimLive): a session's whose lease ran out, as a stalled bead's has.
+func lapsedHold(b bead, now time.Time) bool {
+	return b.Status == statusInProgress && b.Assignee != "" && !claimLive(b, now)
 }
 
 // lock takes flock how on name's lock file in the state directory and

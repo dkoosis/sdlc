@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // state is what the engine knows about the current epic: how many
@@ -23,6 +24,8 @@ type state struct {
 	draft       *bead           // the open bead asking dk to weigh in on a drafted North Star (draftBead), or nil
 	star        lastReadings    // the last health run's readings of the repo, read only with no epic open (repoStar)
 	building    map[string]bool // the beads this sweep's builders are on, each holding its epic (pickBead)
+	due         []owed          // the repo's bets due and stalled beads, in an epic or not, oldest first (dueStep)
+	all         []bead          // every bead of the repo, for what a due bead waits on (dueStep)
 }
 
 // counts is the epic's beads by where they stand: merged (closed), in
@@ -69,7 +72,8 @@ type step struct {
 // nextStep is the report's step (R8): the first that applies, in this
 // order. Fixing main, while its CI is red; the checkout's own (workNext);
 // the first open PR's that the agent can act on (prNext), passing over one
-// that waits on dk or on CI (waits); a bead to build; the first PR's wait;
+// that waits on dk or on CI (waits); the North Star draft's (draftStep); a
+// bet past its date or a stalled bead (dueStep); a bead to build; the first PR's wait;
 // the epic's (next); with no epic, naming one.
 func nextStep(s state, found bool, w work) step {
 	if s.red != "" {
@@ -86,6 +90,9 @@ func nextStep(s state, found bool, w work) step {
 	if n, ok := draftStep(s); ok {
 		return n
 	}
+	if n, ok := s.dueStep(); ok {
+		return n
+	}
 	if _, ok := s.toBuild(nil); found && ok {
 		return s.next()
 	}
@@ -96,6 +103,57 @@ func nextStep(s state, found bool, w work) step {
 		return starStep(s.star)
 	}
 	return s.next()
+}
+
+// dueStep is the step for the repo's oldest bet past its date, else its
+// oldest stalled bead, in an epic or not (R84; dueBead).
+func (s state) dueStep() (step, bool) {
+	o, ok := s.dueBead(func(bead) bool { return false })
+	switch {
+	case !ok:
+		return step{}, false
+	case slices.Contains(o.b.Labels, "bet"):
+		return step{stage: "learn", do: "read its bet and do what the verdict says", why: o.b.ID + "'s bet was due " + o.at.Local().Format("01-02")}, true
+	}
+	return step{stage: stageBuild, do: "resume it, or defer it with a date and a one-line reason", why: o.b.ID + " stalled since " + o.at.Local().Format("01-02") + ", no PR"}, true
+}
+
+// dueBead is the repo's oldest bet past its date, else its oldest stalled
+// bead, of those pass does not pass over; never one that waits on dk (a
+// needs-dk bead, one blocked by an open one or with an open one under it),
+// is in an open PR, or another actor's live claim holds, or, for a bet, any
+// claim of another actor's but an ended sweep's. The banner and
+// the sweep both take it first (dueStep, pickBead).
+func (s state) dueBead(pass func(bead) bool) (owed, bool) {
+	byID, now := indexBeads(s.all), time.Now()
+	waitsOnDK := func(b bead) bool {
+		return needsDK(b) || slices.ContainsFunc(b.Deps, func(d dep) bool {
+			on, ok := byID[d.On]
+			return d.Type == "blocks" && ok && on.Status != statusClosed && needsDK(on)
+		}) || slices.ContainsFunc(s.all, func(c bead) bool {
+			return c.Parent == b.ID && c.Status != statusClosed && needsDK(c)
+		})
+	}
+	var stalled *owed
+	for i := range s.due {
+		o := &s.due[i]
+		switch {
+		case !o.past || waitsOnDK(o.b) || s.inPR(o.b.ID) || pass(o.b) || o.b.Assignee != s.me && claimLive(o.b, now):
+		case slices.Contains(o.b.Labels, "bet"):
+			// a stalled bead's claim has lapsed 48 hours, so it is taken up; a
+			// bet's may have lapsed minutes ago, while its session waits on dk
+			if s.heldElsewhere(o.b) {
+				continue
+			}
+			return *o, true
+		case stalled == nil:
+			stalled = o
+		}
+	}
+	if stalled == nil {
+		return owed{}, false
+	}
+	return *stalled, true
 }
 
 // draftTitle is the title of the bead that asks dk to weigh in on a drafted
