@@ -10,8 +10,9 @@
 
 ## Snapshots, order, processes
 
-- A read before a loop, prompt, claim or tool rewrite, trusted after (a stem free at filing; a folder missing until the command's `mkdir`); `immutable=1` on a WAL database; an update guarded on id alone; an unguarded keyed write or check-then-insert; a check discarding its read.
-- A state shown, not written back; one value with two writers or homes (two hosts pushing one remote); one string printed, another recorded.
+- A read before a loop, prompt, claim or tool rewrite, trusted after (a folder missing until the command's `mkdir`); `immutable=1` on a WAL database; an update guarded on id alone; an unguarded keyed write or check-then-insert; a check discarding its read.
+- A value read while a goroutine writes it (beads checked as one drops reopened ones).
+- A state shown, not written back; one value with two writers or homes; one string printed, another recorded.
 - A step reported or run before its dependency; an instant CLI wait; a package var spawning or writing at init.
 - A fixed limit on growing work; a child timed only in total; a client timeout under lock wait; a gate varying with load; timers blind to sleep.
 - A child left in caller's group, unwaited, outliving its hold; a lock outliving holder or target; a shared helper changed for one caller, breaking others and old data (delete rewriting linkers a fold hash-checks).
@@ -27,7 +28,7 @@
 - A fix at one site where the flaw reaches peers, upstream, or its class (wait or filter one mode lacks); a block copied, not shared (two blame reads); dropping output a reader awaits.
 - A switch or blank setting acting, not holding: a blank key sent; a gate missing GitHub-enforced state; a per-pass cap, not total; a capped read or run deemed complete.
 - A check only warning, refusing its own case, advice, spec or host's forward `[[name]]`; a skip flag where nothing proves a person answered.
-- A fallback, second path or exempt input skipping check or review (unowned fault filed by default); searching one of two lists, hosts or fields; trapping SIGTERM, not SIGHUP.
+- A fallback, second path or exempt input skipping check or review; searching one of two lists, hosts or fields; trapping SIGTERM, not SIGHUP.
 - A rule run on names, tags or words the folder, structure, language or sense fixes; identity by position or reused key; a key coarser than its owner; an empty id meaning all; a lookup tied to one harness or copy.
 - A figure or phase gated by an unrelated switch; a replay filtering unlike the code; blame on lines a release rewrites or split moved (`--ignore-rev` losing moves).
 - A path never asking its repo; hard-coding a tool's or host's spelling (`~/projects`); a readiness check ignoring the far side.
@@ -41,8 +42,7 @@
 - The wrong escaper; a raw value in a quoted scalar; user text to a flag parser without `--`.
 - An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS or a job's PATH lacks: `timeout`, GNU `sed -i`; `$tmp` trusted after failed `mktemp`.
 - A hand-written scanner where a parser exists, or one layout assumed (qualifiers only before `;`; x missed in `timeout 60 x`); a format's syntax read as one scalar; a list rebuilt from plain items.
-- Uncapped output to capped readers.
-- A shared map copied whole.
+- Uncapped output to capped readers; a shared map copied whole.
 - A secret written before its mode; a resolved-path check missing symlinks; a schema admitting shapes no client sends; a count or reading with no floor (a build given what -t left); an escape not escaping itself; a delimiter users type; a built file the format never seeks or lists, nor sync carries; a stale install; a build mark naming source by path; state migrated field by field.
 
 ## Words reaching a person
