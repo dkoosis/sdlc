@@ -941,7 +941,10 @@ func healthEpicIn(ctx context.Context, dir string) (epic string, open, ever map[
 		return "", nil, nil, err
 	}
 	open, ever = map[string]bool{}, map[string]bool{}
-	goRepo := exists(filepath.Join(dir, "go.mod"))
+	// main's go.mod, not the checkout's: the weekly review reads main
+	ref := mainRef(ctx, dir)
+	_, noModule := commandIn(ctx, dir, "git", "cat-file", "-e", ref+":go.mod")
+	goRepo := ref != "" && noModule == nil
 	for i := range all {
 		b := &all[i]
 		ever[sameTitle(b.Title)] = true
@@ -952,8 +955,9 @@ func healthEpicIn(ctx context.Context, dir string) (epic string, open, ever map[
 		if b.Type == typeEpic && b.Title == healthEpic {
 			epic = b.ID
 			if b.Description == healthEpicGoal(!goRepo) {
-				// go.mod came or went since the epic was made; a goal dk wrote stays
-				_, err = commandIn(ctx, dir, "bd", "update", epic, "--description", healthEpicGoal(goRepo))
+				// go.mod came or went since the epic was made; a goal dk wrote stays.
+				// A failed rewrite stops no filing: the next run tries again.
+				_, _ = commandIn(ctx, dir, "bd", "update", epic, "--description", healthEpicGoal(goRepo))
 			}
 		}
 	}

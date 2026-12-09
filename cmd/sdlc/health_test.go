@@ -651,3 +651,43 @@ func TestHealthKeepsABuilderForBruce(t *testing.T) {
 		t.Errorf("Bruce's sweep gets $%v for builders, less than one builder's $%v", got, s.Dollars)
 	}
 }
+
+// TestHealthEpicGoalFollowsMain: the health epic's standard goal follows
+// main's go.mod, which the weekly review reads, not the checkout's; and a
+// failed rewrite of the goal still hands back the epic, so the run files.
+func TestHealthEpicGoalFollowsMain(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs the bd template: make audit runs it")
+	}
+	dir := t.TempDir() + "/r"
+	run := func(name string, args ...string) string {
+		t.Helper()
+		out, err := commandIn(t.Context(), dir, name, args...)
+		if err != nil {
+			t.Fatalf("%s %v: %v\n%s", name, args, err, out)
+		}
+		return out
+	}
+	if out, err := command(t.Context(), "cp", "-R", bdTemplate, dir); err != nil {
+		t.Fatal(err, out)
+	}
+	must(t, os.WriteFile(dir+"/go.mod", []byte("module r\n"), 0o644))
+	run("git", "add", "go.mod")
+	run("git", "commit", "-q", "-m", "go")
+	must(t, os.Remove(dir+"/go.mod")) // the checkout has none; main has one
+	id := run("bd", "create", healthEpic, "-t", "epic", "--silent", "--description", healthEpicGoal(false))
+	goal := func() string {
+		var b []bead
+		must(t, json.Unmarshal([]byte(run("bd", "show", id, "--json")), &b))
+		return b[0].Description
+	}
+	if epic, _, _, err := healthEpicIn(t.Context(), dir); err != nil || epic != id || goal() != healthEpicGoal(true) {
+		t.Errorf("main has go.mod, but the epic %q (%v) has the goal:\n%s", epic, err, goal())
+	}
+	run("bd", "update", id, "--description", healthEpicGoal(false))
+	bin := t.TempDir()
+	fakeBins(t, bin, map[string]string{"bd": `[ "$1" = update ] && { echo "bd: database is locked" >&2; exit 1; }; PATH=${PATH#"` + bin + `:"} exec bd "$@"`})
+	if epic, _, _, err := healthEpicIn(t.Context(), dir); err != nil || epic != id {
+		t.Errorf("a failed goal rewrite stopped the filing: %q %v", epic, err)
+	}
+}
