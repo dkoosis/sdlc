@@ -36,7 +36,6 @@ type Health struct {
 	Loops           bool          `help:"Run only the loop check, which stops each loop an agent left waiting on a finished job, in a closed session or repeating a newer loop (launchd runs it every 15 min), and nothing else."`
 	ReadingsTimeout time.Duration `name:"readings-timeout" default:"3m" hidden:"" help:"How long make northstar-readings may run in a repo: sdlc's own took 78s on 2026-11-18."`
 	DayLine         string        `name:"day-line" placeholder:"DATE" help:"Run nothing: on a Monday, print one line for each repo the last run read, for dk's day page: how many asks of dk's the ask check filed, each North Star measure better, worse, same, new or not read since 7 days before, the worst, and the tournament or bet on it. Nothing on another day; with no run in the 8 days before DATE, a line on stderr and exit 1."`
-	Today           string        `hidden:"" placeholder:"DATE" help:"The date the monthly question to dk takes as today, so a test can run in another month."`
 	DryRun          bool          `help:"Say which repos are active, what would run in each and where Bruce would start, and what clutter would be cleared and kept, and read each repo's North Star but keep no reading, and run no review, remove nothing and file nothing. It still fetches origin, so main is current."`
 
 	BenchLimit time.Duration `name:"bench-limit" default:"30m" hidden:"" help:"How long one run of a test bench may take when health scores a tournament (R64)."`
