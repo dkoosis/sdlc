@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestScenarioHealthAsksOnSharpMove: health asks dk about a repo's North
@@ -42,7 +43,7 @@ func TestScenarioHealthAsksOnSharpMove(t *testing.T) {
 			must(t, json.Unmarshal([]byte(w.must(app, "bd", "list", "--all", "--json", "--limit", "0", "--label", "needs-dk")), &all))
 			var asked []bead
 			for _, b := range all {
-				if strings.Contains(b.Title, "North Star") {
+				if strings.HasPrefix(b.Title, "Take health's recommendation") {
 					asked = append(asked, b)
 				}
 			}
@@ -61,9 +62,16 @@ func TestScenarioHealthAsksOnSharpMove(t *testing.T) {
 		w, app, health, asks := setup(t,
 			starLine("size: engine lines", "5600", "flat", "")+starLine("vault hit rate", "0.80", "up", ""))
 		w.write("state/sdlc/health/readings.tsv", ledgerFor(app, row(8, "size: engine lines", "5491", "flat"), row(8, "vault hit rate", "0.84", "up")))
+		// a doubt dk answered in a monthly question, before this rule, is not asked again
+		epic := w.must(app, "bd", "create", "Tournament: offer precision moves up", "-t", "epic", "--labels", "tournament", "--silent")
+		first := w.must(app, "bd", "create", "Tournament "+epic+" names its variants", "--parent", epic, "--labels", "tournament,measure-in-doubt", "--silent")
+		w.must(app, "bd", "close", first, "--reason", "it rewards a nug shown, not a nug used")
+		time.Sleep(time.Second) // bd dates a bead to the second
+		monthly := w.must(app, "bd", "create", "Do app's North Star readings match what you feel, and what do they miss?", "--silent")
+		w.must(app, "bd", "close", monthly, "--reason", "they match")
 		out := health()
 		if n := len(asks()); n != 0 {
-			t.Errorf("readings within 30%% of a week before: want no question, got %d:\n%s", n, out)
+			t.Errorf("readings within 30%% of a week before, and a doubt dk answered: want no question, got %d:\n%s", n, out)
 		}
 		if want := "dk/app: North Star: no reading moved 30% or more against its direction in a week; dk not asked.\n"; strings.Count(out, want) != 1 {
 			t.Errorf("want the line %q once:\n%s", want, out)

@@ -26,6 +26,12 @@ func sharpTitle(dir string) string {
 	return "Take health's recommendation on " + filepath.Base(dir) + "'s North Star measures?"
 }
 
+// monthlyTitle is the title of the monthly question health filed before
+// it asked only on a sharp move: a doubt asked in one is not asked again.
+func monthlyTitle(dir string) string {
+	return "Do " + filepath.Base(dir) + "'s North Star readings match what you feel, and what do they miss?"
+}
+
 // askSharp files one needs-dk bead under the repo at dir's health epic when
 // a reading in now moved sharpShare or more against its direction since a
 // week before, or a tournament's first bead closed labelled measure-in-doubt
@@ -42,15 +48,15 @@ func (h Health) askSharp(ctx context.Context, dir string, start time.Time, now, 
 	if err != nil {
 		return "North Star: dk not asked: " + err.Error() + "."
 	}
-	title := sharpTitle(dir)
+	title, monthly := sharpTitle(dir), monthlyTitle(dir)
 	open := ""
 	var last time.Time
 	for i := range all {
 		b := &all[i]
-		if b.Title != title {
+		if b.Title != title && b.Title != monthly {
 			continue
 		}
-		if b.Status != statusClosed {
+		if b.Title == title && b.Status != statusClosed {
 			open = b.ID
 		}
 		if created, _ := time.Parse(time.RFC3339Nano, b.CreatedAt); created.After(last) {
@@ -82,7 +88,7 @@ func (h Health) askSharp(ctx context.Context, dir string, start time.Time, now, 
 	for _, m := range moves {
 		r := now[m.i]
 		before, _ := readingBefore(earlier, r.name, day, compareDays)
-		parts = append(parts, fmt.Sprintf("%s: %s on %s to %s on %s, %s against its direction.\nRecommendation: %s",
+		parts = append(parts, fmt.Sprintf("%s: %s on %s to %s on %s, %s.\nRecommendation: %s",
 			r.name, before.value, before.read, r.value, r.read, shareSaid(m.share), recommend(r.name, earlier, day)))
 	}
 	for _, d := range doubts {
@@ -161,12 +167,13 @@ func recommend(name string, earlier []ledgerReading, day time.Time) string {
 	return fmt.Sprintf("%s stands: it moved %.0f%% or more in only %d of its %d earlier weeks, so this move reads as a real change for a tournament to work on. Confidence: medium; checked: %s.", name, sharpShare*100, big, n, checked)
 }
 
-// shareSaid is a move's share of its reading a week before, as a percent.
+// shareSaid is how far a move went against its direction, as a share of
+// its reading a week before.
 func shareSaid(share float64) string {
 	if math.IsInf(share, 1) {
-		return "from 0"
+		return "against its direction from 0"
 	}
-	return fmt.Sprintf("%.0f%%", share*100)
+	return fmt.Sprintf("%.0f%% against its direction", share*100)
 }
 
 // tournamentMeasure is the measure a tournament epic's title names,
