@@ -247,7 +247,7 @@ func (s state) next() step {
 	}
 	for i := range s.open {
 		if by := s.holdOf(s.open[i]); by != "" {
-			return step{stage: stagePlan, do: "wait for dk to remove the " + hold + " label from " + by, why: s.open[i].ID + " is " + holdWhy(s.open[i], by) + ", no other bead can start"}
+			return step{stage: stagePlan, do: "once dk closes the needs-dk question under " + by + ", remove its " + hold + " label: bd label remove " + by + " " + hold, why: s.open[i].ID + " is " + holdWhy(s.open[i], by) + ", no other bead can start"}
 		}
 	}
 	if len(s.open) > 0 {

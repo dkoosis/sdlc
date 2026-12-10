@@ -59,7 +59,7 @@ func TestNext(t *testing.T) {
 		{"no beads", goal, 0, nil, nil, "break the epic into beads", "plan", nil, nil},
 		{"finish claimed first", goal, 2, []bead{claimed, ready}, []bead{ready}, "continue e.1", "build", nil, nil},
 		{"start ready", goal, 2, []bead{ask, ready}, []bead{ask, ready}, "start e.2", "build", nil, nil},
-		{"an epic labelled hold: wait for dk, start none of its beads", held, 1, []bead{under}, []bead{under}, "e.2 is held: e is labelled hold, no other bead can start  →  wait for dk to remove the hold label from e", "plan", nil, nil},
+		{"an epic labelled hold: lift it once dk answers, start none of its beads", held, 1, []bead{under}, []bead{under}, "e.2 is held: e is labelled hold, no other bead can start  →  once dk closes the needs-dk question under e, remove its hold label: bd label remove e hold", "plan", nil, nil},
 		{"an epic labelled hold, its bead deferred: the deferral's step comes first", held, 2, []bead{later}, nil, "e.6 until 2026-10-20", "learn", nil, nil},
 		{"ask dk", goal, 2, []bead{blocked, ask}, []bead{ask}, "ask dk e.4", "plan", nil, nil},
 		{"blocked", goal, 1, []bead{blocked}, nil, "blocked", "build", nil, nil},

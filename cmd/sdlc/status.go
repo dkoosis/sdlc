@@ -215,6 +215,7 @@ func openAndDK(ctx context.Context, all []bead) ([]pr, map[string]bool, error) {
 // running sweep's bead, its step and how long it has run, in one line;
 // then each bead still to build, ready and not waiting on dk (its own
 // label or an open needs-dk bead under it), not held, with no PR open; then each
+// bead or epic labelled hold, with the question that holds it; then each
 // epic held for dk's review of its words; then each open PR; then each
 // proposal for Bruce.
 func repoStatus(ctx context.Context, bs beads, out io.Writer, verbose bool) error {
@@ -234,6 +235,7 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer, verbose bool) erro
 		}
 		lines = append(lines, "to build: "+b.ID+" "+b.Title)
 	}
+	lines = append(lines, heldLines(bs.all)...)
 	for i := range bs.all {
 		if e := bs.all[i]; e.Type == typeEpic && e.Status != statusClosed {
 			if w := wordsWait(e.ID, bs.all); w != "" {
@@ -257,6 +259,27 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer, verbose bool) erro
 		}
 	}
 	return write(out, strings.Join(lines, "\n")+"\n")
+}
+
+// heldLines is a line for each open bead or epic labelled hold, naming the
+// open needs-dk bead under it that holds it, or, with none, how to lift it.
+// A bead under a held epic gets none: its epic's line stands for it.
+func heldLines(all []bead) []string {
+	var out []string
+	for i := range all {
+		b := all[i]
+		if b.Status == statusClosed || !slices.Contains(b.Labels, hold) {
+			continue
+		}
+		line := "held: " + b.ID + " " + b.Title + ": labelled " + hold + ", with no open question for dk under it; remove the label: bd label remove " + b.ID + " " + hold
+		if q := slices.IndexFunc(all, func(q bead) bool {
+			return q.Parent == b.ID && needsDK(q) && q.Status != statusClosed
+		}); q >= 0 {
+			line = "held: " + b.ID + " " + b.Title + ": labelled " + hold + " until dk closes " + all[q].ID + " " + all[q].Title
+		}
+		out = append(out, line)
+	}
+	return out
 }
 
 // cutWord is a recommendation to stop, cut or remove something.
@@ -519,7 +542,7 @@ func bareTitle(t string) string { return ccType.ReplaceAllString(t, "") }
 // The run time ends in s, as a Go duration does, so a bare " (128)" stays.
 var builderTook = regexp.MustCompile(` \(\d[\dhmsµ.]*s(, \$\d+\.\d\d)?(, review \$\d+\.\d\d)?\)(;|$)`)
 
-// holdWhy is a held or failed row's reason whole, but for its builder's
+// heldWhy is a held or failed row's reason whole, but for its builder's
 // run time and cost, and with the home directory written ~.
 func heldWhy(why string) string {
 	why = builderTook.ReplaceAllString(why, "$3")
