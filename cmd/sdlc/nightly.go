@@ -35,7 +35,7 @@ type nightCheck struct {
 }
 
 // escapeStep is what to do about each review escape (R33).
-const escapeStep = "For each bug, if a line in sdlc's skills/review/references/findings.md already names its kind, do not widen that line: add a hard stop that catches it (a test, a lint rule, a ship refusal) or sharpen that line's example; only a kind no line names gets a line, under its heading, merging or cutting lines to keep the file within 1,000 words; a lint rule, a ship refusal or a new line comes only while sdlc --outcomes shows rework at 4 of the last 50 PRs or less; above that, a hard stop is a test that fails on that escape, and a new kind gets one; edit it in a new worktree of sdlc off origin/main, not sdlc's own checkout, and open the PR with sdlc ship --closes <this bead>, which its merge closes in this repo."
+const escapeStep = "For each bug, give the answer that R33 in sdlc's spec/alignment.md names for a review escape; edit it in a new worktree of sdlc off origin/main, not sdlc's own checkout, and open the PR with sdlc ship --closes <this bead>, which its merge closes in this repo."
 
 // nightly runs the nightly checks in each repo h.Tournaments names. mergedEscapes
 // reads the repo it runs in, so it moves into each and back.
