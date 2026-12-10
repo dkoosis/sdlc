@@ -785,13 +785,17 @@ func (h Health) closeWon(ctx context.Context, dir string) []string {
 		if err := bdJSON(ctx, &cs, "-C", dir, "comments", r.epic); err != nil {
 			continue
 		}
-		// a comment that is not itself kept-open, written on or after the
-		// day, records the check; until then the epic stays open, even on
-		// the day itself
+		// a comment after the kept-open one, written on or after its day,
+		// records the check; until then the epic stays open, even on the
+		// day itself
 		day, why, kept := keptUntil(keptOpen(cs, time.Time{}))
-		if kept && !slices.ContainsFunc(cs, func(c comment) bool {
+		last := len(cs) - 1
+		for last >= 0 && !strings.HasPrefix(cs[last].Text, keptPrefix) {
+			last--
+		}
+		if kept && !slices.ContainsFunc(cs[last+1:], func(c comment) bool {
 			t, err := time.Parse(time.RFC3339, c.CreatedAt)
-			return err == nil && !strings.HasPrefix(c.Text, keptPrefix) && t.Local().Format(time.DateOnly) >= day
+			return err == nil && t.Local().Format(time.DateOnly) >= day
 		}) {
 			lines = append(lines, fmt.Sprintf("North Star: tournament %s kept open until %s's check is recorded: %s", r.epic, day, why))
 			continue

@@ -1280,6 +1280,7 @@ func TestScenarioHealthClosesWonTournament(t *testing.T) {
 		row(hand, "offer coverage", "w-2", "unshipped: sdlc: not shipped: the title has 108 characters")+
 		row(kept, "hit rate", "w-3", "won #1070 "+days(2)+" 0.5")+
 		row(titled, "recall", "w-4", "won #1081 "+days(2)+" 0.6"))
+	w.must(app, "bd", "comments", "add", kept, "hit rate check queued.") // today, but before the kept-open note: not its check
 	w.must(app, "bd", "comments", "add", kept, "kept open until "+days(0)+": the hit rate check has not run since #1070 merged.")
 	status := func(id string) (string, string) {
 		var shown []struct {
