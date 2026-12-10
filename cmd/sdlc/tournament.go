@@ -789,11 +789,15 @@ func (h Health) closeWon(ctx context.Context, dir string) []string {
 		// records the check; until then the epic stays open, even on the
 		// day itself
 		day, why, kept := keptUntil(keptOpen(cs, time.Time{}))
-		last := len(cs) - 1
-		for last >= 0 && !strings.HasPrefix(cs[last].Text, keptPrefix) {
-			last--
+		var after []comment
+		for _, c := range cs {
+			if strings.HasPrefix(c.Text, keptPrefix) {
+				after = nil
+			} else {
+				after = append(after, c)
+			}
 		}
-		if kept && !slices.ContainsFunc(cs[last+1:], func(c comment) bool {
+		if kept && !slices.ContainsFunc(after, func(c comment) bool {
 			t, err := time.Parse(time.RFC3339, c.CreatedAt)
 			return err == nil && t.Local().Format(time.DateOnly) >= day
 		}) {
