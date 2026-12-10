@@ -26,12 +26,6 @@ func sharpTitle(dir string) string {
 	return "Take health's recommendation on " + filepath.Base(dir) + "'s North Star measures?"
 }
 
-// monthlyTitle is the title of the monthly question health filed before
-// it asked only on a sharp move: a doubt asked in one is not asked again.
-func monthlyTitle(dir string) string {
-	return "Do " + filepath.Base(dir) + "'s North Star readings match what you feel, and what do they miss?"
-}
-
 // askSharp files one needs-dk bead under the repo at dir's health epic when
 // a reading in now moved sharpShare or more against its direction since a
 // week before, or a tournament's first bead closed labelled measure-in-doubt
@@ -48,15 +42,15 @@ func (h Health) askSharp(ctx context.Context, dir string, start time.Time, now, 
 	if err != nil {
 		return "North Star: dk not asked: " + err.Error() + "."
 	}
-	title, monthly := sharpTitle(dir), monthlyTitle(dir)
+	title := sharpTitle(dir)
 	open := ""
 	var last time.Time
 	for i := range all {
 		b := &all[i]
-		if b.Title != title && b.Title != monthly {
+		if b.Title != title {
 			continue
 		}
-		if b.Title == title && b.Status != statusClosed {
+		if b.Status != statusClosed {
 			open = b.ID
 		}
 		if created, _ := time.Parse(time.RFC3339Nano, b.CreatedAt); created.After(last) {
