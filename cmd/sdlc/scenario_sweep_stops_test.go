@@ -346,7 +346,10 @@ func TestScenarioSweepStopsOnceOutdated(t *testing.T) {
 // read the file as they run, and open no PR. A bead that needs dk
 // is passed over, and a ready sibling built. A bead labelled hold, and each
 // bead under an epic labelled hold, are left as held and not listed to
-// build, with no needs-dk question under each (sdlc-89da).
+// build, with no needs-dk question under each (sdlc-89da). Status lists each
+// bead or epic labelled hold with the question that holds it, or how to
+// lift the hold when no question is open, and nothing under a held epic
+// (sdlc-gx5b).
 func TestScenarioSweepStatus(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -355,6 +358,7 @@ func TestScenarioSweepStatus(t *testing.T) {
 	held := strings.TrimSpace(w.bd("create", "Org settings", "--labels", "hold", "--silent"))
 	other := strings.TrimSpace(w.bd("create", "Their repos", "-t", "epic", "--silent"))
 	under := strings.TrimSpace(w.bd("create", "Change their CI", "--parent", other, "--silent"))
+	ask := strings.TrimSpace(w.bd("create", "Which account owns their CI?", "--parent", other, "--labels", "needs-dk", "--silent"))
 	w.bd("label", "add", other, "hold") // after its bead, which bd gave no label
 	w.branch()
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
@@ -391,8 +395,17 @@ echo '{"type":"result","duration_ms":1000,"total_cost_usd":'$c'}'`)
 			t.Errorf("want %q in\n%s", l, got)
 		}
 	}
-	if st, err := w.sdlc("", "status"); err != nil || strings.Contains(st, held) || strings.Contains(st, under) {
-		t.Errorf("status lists a bead labelled hold to build: %v\n%s", err, st)
+	st, err := w.sdlc("", "status")
+	if err != nil || strings.Contains(st, "to build: "+held) || strings.Contains(st, under) {
+		t.Errorf("status lists a bead labelled hold, or one under a held epic: %v\n%s", err, st)
+	}
+	for _, l := range []string{
+		"held: " + held + " Org settings: labelled hold, with no open question for dk under it; remove the label: bd label remove " + held + " hold",
+		"held: " + other + " Their repos: labelled hold until dk closes " + ask + " Which account owns their CI?",
+	} {
+		if !slices.Contains(strings.Split(st, "\n"), l) {
+			t.Errorf("want %q in status:\n%s", l, st)
+		}
 	}
 	for i, id := range built {
 		p := read(fmt.Sprintf("doing-%d", i+1))
