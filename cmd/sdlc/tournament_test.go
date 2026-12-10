@@ -1251,7 +1251,8 @@ func shippedKept(m string) bool {
 // one whose winner's PR is open stays open until it merges, a winner sdlc
 // ship refused counting once its PR merges by hand; one its checker kept
 // open until a day stays open until that day's check is recorded
-// (R65, sdlc-b55p). The fake gh answers beadPR's two lists in the shape
+// (R65, sdlc-b55p), and one whose newest kept-open note has no date it can
+// read is kept by none, as the sweep reads it. The fake gh answers beadPR's two lists in the shape
 // TestBeadPRContract holds to GitHub.
 func TestScenarioHealthClosesWonTournament(t *testing.T) {
 	w, app, earlier, health := tournamentWorld(t)
@@ -1267,11 +1268,13 @@ func TestScenarioHealthClosesWonTournament(t *testing.T) {
 	w.write("gh/kept", pr(1070, prMerged, "w-3-branch", ""))
 	// the ship bead's PR names the winner in its title only: another's PR
 	w.write("gh/titled", strings.Replace(pr(1080, prMerged, "sdlc-ship", ""), "a winner", "ship w-4, the winner", 1))
-	w.script("gh", `case "$1 $2" in "pr list") case "$*" in *w-1*) cat "$WORLD/gh/won";; *w-2*) cat "$WORLD/gh/hand";; *w-3*) cat "$WORLD/gh/kept";; *w-4*) cat "$WORLD/gh/titled";; *) echo '[]';; esac; exit 0;; esac; exit 1`)
+	w.write("gh/misread", pr(1090, prMerged, "w-5-branch", ""))
+	w.script("gh", `case "$1 $2" in "pr list") case "$*" in *w-1*) cat "$WORLD/gh/won";; *w-2*) cat "$WORLD/gh/hand";; *w-3*) cat "$WORLD/gh/kept";; *w-4*) cat "$WORLD/gh/titled";; *w-5*) cat "$WORLD/gh/misread";; *) echo '[]';; esac; exit 0;; esac; exit 1`)
 	epic := func(title string) string {
 		return w.must(app, "bd", "create", "Tournament: "+title, "-t", "epic", "--labels", "tournament", "--silent")
 	}
 	won, hand, kept, titled := epic("offer precision moves up"), epic("offer coverage moves up"), epic("hit rate moves up"), epic("recall moves up")
+	misread := epic("latency moves down")
 	row := func(e, measure, v, state string) string {
 		return app + "\t" + e + "\t" + measure + "\tabc123\tclosed\tl-1\tl-1-branch\tlost\t" + v + "\t" + v + "-branch\t" + state + "\n"
 	}
@@ -1279,8 +1282,13 @@ func TestScenarioHealthClosesWonTournament(t *testing.T) {
 		row(won, "offer precision", "w-1", "won #1052 "+days(2)+" 0.74")+
 		row(hand, "offer coverage", "w-2", "unshipped: sdlc: not shipped: the title has 108 characters")+
 		row(kept, "hit rate", "w-3", "won #1070 "+days(2)+" 0.5")+
-		row(titled, "recall", "w-4", "won #1081 "+days(2)+" 0.6"))
+		row(titled, "recall", "w-4", "won #1081 "+days(2)+" 0.6")+
+		row(misread, "latency", "w-5", "won #1090 "+days(2)+" 0.3"))
+	w.must(app, "bd", "comments", "add", kept, "hit rate check queued.") // today, but before the kept-open note: not its check
 	w.must(app, "bd", "comments", "add", kept, "kept open until "+days(0)+": the hit rate check has not run since #1070 merged.")
+	// the newest kept-open note names no date, so none keeps the epic open
+	w.must(app, "bd", "comments", "add", misread, "kept open until "+days(-1)+": the latency check has not run since #1090 merged.")
+	w.must(app, "bd", "comments", "add", misread, "kept open until tomorrow: the latency check has not run.")
 	status := func(id string) (string, string) {
 		var shown []struct {
 			Status      string `json:"status"`
@@ -1302,6 +1310,9 @@ func TestScenarioHealthClosesWonTournament(t *testing.T) {
 	}
 	if s, _ := status(kept); s == statusClosed || !strings.Contains(out, "tournament "+kept+" kept open until "+days(0)+"'s check is recorded") {
 		t.Errorf("the kept epic is %s before its check:\n%s", s, out)
+	}
+	if s, why := status(misread); s != statusClosed || why != "sdlc health: B (w-5) won and merged as #1090" {
+		t.Errorf("the epic whose newest kept-open note has no date is %s, %q:\n%s", s, why, out)
 	}
 
 	// the refused winner merges by hand, and the kept epic's check is recorded

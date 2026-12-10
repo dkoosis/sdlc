@@ -785,7 +785,22 @@ func (h Health) closeWon(ctx context.Context, dir string) []string {
 		if err := bdJSON(ctx, &cs, "-C", dir, "comments", r.epic); err != nil {
 			continue
 		}
-		if day, why := keptUnchecked(cs); day != "" {
+		// a comment after the kept-open one, written on or after its day,
+		// records the check; until then the epic stays open, even on the
+		// day itself
+		day, why, kept := keptUntil(keptOpen(cs, time.Time{}))
+		var after []comment
+		for _, c := range cs {
+			if strings.HasPrefix(c.Text, keptPrefix) {
+				after = nil
+			} else {
+				after = append(after, c)
+			}
+		}
+		if kept && !slices.ContainsFunc(after, func(c comment) bool {
+			t, err := time.Parse(time.RFC3339, c.CreatedAt)
+			return err == nil && t.Local().Format(time.DateOnly) >= day
+		}) {
 			lines = append(lines, fmt.Sprintf("North Star: tournament %s kept open until %s's check is recorded: %s", r.epic, day, why))
 			continue
 		}
@@ -801,20 +816,4 @@ func (h Health) closeWon(ctx context.Context, dir string) []string {
 		lines = append(lines, fmt.Sprintf("North Star: tournament %s closed: %s.", r.epic, won))
 	}
 	return lines
-}
-
-// keptUnchecked is the day and why of the newest kept-open comment in cs
-// when no comment after it was written on or after that day, its check;
-// "" when none keeps the epic open.
-func keptUnchecked(cs []comment) (day, why string) {
-	for _, c := range cs {
-		if d, w, ok := keptUntil(c.Text); ok {
-			day, why = d, w // the newest wins
-			continue
-		}
-		if t, err := time.Parse(time.RFC3339, c.CreatedAt); err == nil && day != "" && t.Local().Format(time.DateOnly) >= day {
-			day, why = "", "" // its check is recorded
-		}
-	}
-	return day, why
 }
