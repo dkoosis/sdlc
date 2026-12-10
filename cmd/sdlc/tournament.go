@@ -777,11 +777,7 @@ func (h Health) closeWon(ctx context.Context, dir string) []string {
 			continue
 		}
 		v := r.variants[win]
-		b, ok := byID[v.bead]
-		if !ok {
-			b = bead{ID: v.bead}
-		}
-		p, _ := beadPRIn(ctx, dir, b, time.Time{}) // one unread is read again next week
+		p, _ := handPR(ctx, dir, v) // one unread is read again next week
 		if p == nil || p.State != prMerged {
 			continue
 		}

@@ -188,11 +188,6 @@ func openPRs(ctx context.Context) ([]pr, string) {
 // it could. Its two reads take about 2s; it runs once a build, so it waits
 // as long as the merged PRs' read does.
 func beadPR(ctx context.Context, b bead, since time.Time) (p *pr, unread string) {
-	return beadPRIn(ctx, "", b, since)
-}
-
-// beadPRIn is beadPR in the repo at dir, "" for this one.
-func beadPRIn(ctx context.Context, dir string, b bead, since time.Time) (p *pr, unread string) {
 	gh, cancel := context.WithTimeout(ctx, mergedWait)
 	defer cancel()
 	reads := [][]string{{"--head", branchName(b)}, {"--search", `"` + b.ID + `"`}}
@@ -201,7 +196,7 @@ func beadPRIn(ctx context.Context, dir string, b bead, since time.Time) (p *pr, 
 	for _, by := range reads {
 		var prs []pr
 		args := append(append([]string{"pr", "list", "--state", "all"}, by...), "--json", "number,state,mergedAt,title,headRefName,body,url")
-		raw, err := commandIn(gh, dir, "gh", args...)
+		raw, err := command(gh, "gh", args...)
 		if err == nil {
 			err = decode(raw, &prs)
 		}
@@ -228,15 +223,10 @@ func beadPRIn(ctx context.Context, dir string, b bead, since time.Time) (p *pr, 
 	return nil, unread
 }
 
-// searchPRs is the PRs GitHub's search q finds, every page of 100, each
-// read as fields: the one GraphQL search both PRs in other repos and merged
-// PRs' findings run.
-func searchPRs[T any](ctx context.Context, q, fields string) ([]T, error) {
-	return searchPRsIn[T](ctx, "", q, fields)
-}
-
-// searchPRsIn is searchPRs run in the repo at dir, whose {owner} and {repo}
-// gh fills in.
+// searchPRsIn is the PRs GitHub's search q finds in the repo at dir, ""
+// for this one, whose {owner} and {repo} gh fills in, every page of 100,
+// each read as fields: the one GraphQL search both PRs in other repos and
+// merged PRs' findings run.
 func searchPRsIn[T any](ctx context.Context, dir, q, fields string) ([]T, error) {
 	query := `query($q: String!, $endCursor: String) {
   search(query: $q, type: ISSUE, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }
@@ -266,7 +256,7 @@ func searchPRsIn[T any](ctx context.Context, dir, q, fields string) ([]T, error)
 func elsewherePRs(ctx context.Context) ([]pr, error) {
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
-	prs, err := searchElsewhere(gh, "is:open")
+	prs, err := searchElsewhereIn(gh, "", "is:open")
 	if err != nil {
 		return nil, errors.New("PRs in other repos unavailable: " + why(gh, err))
 	}
@@ -276,15 +266,11 @@ func elsewherePRs(ctx context.Context) ([]pr, error) {
 	return prs, nil
 }
 
-// searchElsewhere is the PRs in the owner's other repos that match state,
-// GitHub search qualifiers, and close a bead of this repo's prefix, every
-// page: the owner's repos merge hundreds of PRs in 14 days, and few close
-// this repo's beads. With no prefix read, it is those closing any bead.
-func searchElsewhere(ctx context.Context, state string) ([]pr, error) {
-	return searchElsewhereIn(ctx, "", state)
-}
-
-// searchElsewhereIn is searchElsewhere for the repo at dir.
+// searchElsewhereIn is the PRs in the owner's repos other than the one at
+// dir, "" for this one, that match state, GitHub search qualifiers, and
+// close a bead of that repo's prefix, every page: the owner's repos merge
+// hundreds of PRs in 14 days, and few close the repo's beads. With no
+// prefix read, it is those closing any bead.
 func searchElsewhereIn(ctx context.Context, dir, state string) ([]pr, error) {
 	closing := `"Closes:"`
 	if prefix, err := commandIn(ctx, dir, "bd", "config", "get", "issue_prefix"); err == nil && prefix != "" {
@@ -421,7 +407,7 @@ func mergedPRs(ctx context.Context) ([]pr, string) {
 	}
 	// a bead of this repo shipped from another closes when that PR merges
 	// on GitHub, where nothing closes it (sdlc-qzd0)
-	elsewhere, err := searchElsewhere(gh, "is:merged "+since)
+	elsewhere, err := searchElsewhereIn(gh, "", "is:merged "+since)
 	if err != nil {
 		return nil, "merged PRs in other repos unavailable, so a bead they closed may still show open: " + why(gh, err)
 	}
@@ -458,7 +444,7 @@ func mergedFindings(ctx context.Context, now time.Time) []string {
 	defer cancel()
 	// the search finds only PRs merged in the window, so its pages are few
 	q := "repo:{owner}/{repo} is:pr is:merged merged:>=" + now.Add(-14*24*time.Hour).UTC().Format(time.DateOnly)
-	prs, err := searchPRs[mergedPR](gh, q, mergedThreadsFields)
+	prs, err := searchPRsIn[mergedPR](gh, "", q, mergedThreadsFields)
 	if err != nil {
 		return []string{"merged PRs' findings unavailable: " + why(gh, err)}
 	}
