@@ -749,3 +749,76 @@ func addTournamentSpent(start time.Time, cost float64) {
 	total := strconv.FormatFloat(tournamentSpent(start)+cost, 'f', -1, 64)
 	_ = setStateAt("tournaments", "spent", tournamentWeek(start), total)
 }
+
+// closeWon closes the epic of each scored tournament of the repo at dir
+// whose winner's PR has merged, the reason naming the winner and its PR, so
+// a finished tournament does not sit open on dk's board. A winner sdlc ship
+// refused counts once its PR merges by hand. An epic with an open bead
+// under it stays open, as does one its checker kept open until a day whose
+// check is not yet recorded (R65). It is a line for each epic closed or kept.
+func (h Health) closeWon(ctx context.Context, dir string) []string {
+	rows, _ := readTournaments() // a line it cannot read is tournament's to say
+	all, err := repoBeads(ctx, dir, true)
+	if err != nil || len(rows) == 0 {
+		return nil
+	}
+	byID := indexBeads(all)
+	repo := realDir(dir)
+	var lines []string
+	for _, r := range rows {
+		e, ok := byID[r.epic]
+		if r.repo != repo || r.state != tClosed || !ok || e.Status == statusClosed || slices.ContainsFunc(all, func(b bead) bool { return b.Parent == r.epic && b.Status != statusClosed }) {
+			continue
+		}
+		win := slices.IndexFunc(r.variants, func(v tVariant) bool {
+			return strings.HasPrefix(v.state, vWon+" ") || strings.HasPrefix(v.state, "unshipped: ")
+		})
+		if win < 0 {
+			continue
+		}
+		v := r.variants[win]
+		b, ok := byID[v.bead]
+		if !ok {
+			b = bead{ID: v.bead}
+		}
+		p, _ := beadPRIn(ctx, dir, b, time.Time{}) // one unread is read again next week
+		if p == nil || p.State != prMerged {
+			continue
+		}
+		var cs []comment
+		if err := bdJSON(ctx, &cs, "-C", dir, "comments", r.epic); err != nil {
+			continue
+		}
+		if day, why := keptUnchecked(cs); day != "" {
+			lines = append(lines, fmt.Sprintf("North Star: tournament %s kept open until %s's check is recorded: %s", r.epic, day, why))
+			continue
+		}
+		won := fmt.Sprintf("%s (%s) won and merged as #%d", letter(win), v.bead, p.Number)
+		if h.DryRun {
+			lines = append(lines, fmt.Sprintf("North Star: would close tournament %s: %s.", r.epic, won))
+			continue
+		}
+		if _, err := commandIn(ctx, dir, "bd", "close", "--force", r.epic, "--reason", "sdlc health: "+won); err != nil {
+			lines = append(lines, fmt.Sprintf("North Star: tournament %s not closed: %v.", r.epic, err))
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("North Star: tournament %s closed: %s.", r.epic, won))
+	}
+	return lines
+}
+
+// keptUnchecked is the day and why of the newest kept-open comment in cs
+// when no comment after it was written on or after that day, its check;
+// "" when none keeps the epic open.
+func keptUnchecked(cs []comment) (day, why string) {
+	for _, c := range cs {
+		if d, w, ok := keptUntil(c.Text); ok {
+			day, why = d, w // the newest wins
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339, c.CreatedAt); err == nil && day != "" && t.Local().Format(time.DateOnly) >= day {
+			day, why = "", "" // its check is recorded
+		}
+	}
+	return day, why
+}

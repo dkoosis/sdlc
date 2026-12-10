@@ -1245,3 +1245,70 @@ func shippedKept(m string) bool {
 	a, b, two := strings.Cut(del, ", ")
 	return ok && win != "" && two && a != b && a != win && b != win
 }
+
+// TestScenarioHealthClosesWonTournament: a scored tournament whose winner's
+// PR merged has its epic closed, the reason naming the winner and its PR;
+// one whose winner's PR is open stays open until it merges, a winner sdlc
+// ship refused counting once its PR merges by hand; one its checker kept
+// open until a day stays open until that day's check is recorded
+// (R65, sdlc-b55p). The fake gh answers beadPR's two lists in the shape
+// TestBeadPRContract holds to GitHub.
+func TestScenarioHealthClosesWonTournament(t *testing.T) {
+	w, app, earlier, health := tournamentWorld(t)
+	pr := func(n int, state, branch, body string) string {
+		merged := "null"
+		if state == prMerged {
+			merged = `"` + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339) + `"`
+		}
+		return fmt.Sprintf(`[{"number":%d,"state":"%s","mergedAt":%s,"title":"a winner","headRefName":"%s","body":"%s","url":"https://github.com/o/app/pull/%d"}]`, n, state, merged, branch, body, n)
+	}
+	w.write("gh/won", pr(1052, prMerged, "w-1-gate", ""))
+	w.write("gh/hand", pr(1060, prOpen, "w-2-fix", `Closes: w-2`))
+	w.write("gh/kept", pr(1070, prMerged, "w-3-cut", ""))
+	w.script("gh", `case "$1 $2" in "pr list") case "$*" in *w-1*) cat "$WORLD/gh/won";; *w-2*) cat "$WORLD/gh/hand";; *w-3*) cat "$WORLD/gh/kept";; *) echo '[]';; esac; exit 0;; esac; exit 1`)
+	epic := func(title string) string {
+		return w.must(app, "bd", "create", "Tournament: "+title, "-t", "epic", "--labels", "tournament", "--silent")
+	}
+	won, hand, kept := epic("offer precision moves up"), epic("offer coverage moves up"), epic("hit rate moves up")
+	row := func(e, measure, v, state string) string {
+		return app + "\t" + e + "\t" + measure + "\tabc123\tclosed\tl-1\tl-1-branch\tlost\t" + v + "\t" + v + "-branch\t" + state + "\n"
+	}
+	w.write("state/sdlc/health/tournaments.tsv", earlier+
+		row(won, "offer precision", "w-1", "won #1052 "+days(2)+" 0.74")+
+		row(hand, "offer coverage", "w-2", "unshipped: sdlc: not shipped: the title has 108 characters")+
+		row(kept, "hit rate", "w-3", "won #1070 "+days(2)+" 0.5"))
+	w.must(app, "bd", "comments", "add", kept, "kept open until "+days(0)+": the hit rate check has not run since #1070 merged.")
+	status := func(id string) (string, string) {
+		var shown []struct {
+			Status      string `json:"status"`
+			CloseReason string `json:"close_reason"`
+		}
+		must(t, json.Unmarshal([]byte(w.must(app, "bd", "show", id, "--json")), &shown))
+		return shown[0].Status, shown[0].CloseReason
+	}
+
+	out := health()
+	if s, why := status(won); s != statusClosed || why != "sdlc health: B (w-1) won and merged as #1052" {
+		t.Errorf("the merged winner's epic is %s, %q:\n%s", s, why, out)
+	}
+	if !strings.Contains(out, "North Star: tournament "+won+" closed: B (w-1) won and merged as #1052.") {
+		t.Errorf("no line for the closed epic:\n%s", out)
+	}
+	if s, _ := status(hand); s == statusClosed {
+		t.Errorf("the epic closed while its winner's PR is open")
+	}
+	if s, _ := status(kept); s == statusClosed || !strings.Contains(out, "tournament "+kept+" kept open until "+days(0)+"'s check is recorded") {
+		t.Errorf("the kept epic is %s before its check:\n%s", s, out)
+	}
+
+	// the refused winner merges by hand, and the kept epic's check is recorded
+	w.write("gh/hand", pr(1060, prMerged, "w-2-fix", `Closes: w-2`))
+	w.must(app, "bd", "comments", "add", kept, "checked: hit rate read 0.52 on the live recalls.")
+	out = health()
+	if s, why := status(hand); s != statusClosed || why != "sdlc health: B (w-2) won and merged as #1060" {
+		t.Errorf("the hand-merged winner's epic is %s, %q:\n%s", s, why, out)
+	}
+	if s, why := status(kept); s != statusClosed || why != "sdlc health: B (w-3) won and merged as #1070" {
+		t.Errorf("the checked epic is %s, %q:\n%s", s, why, out)
+	}
+}

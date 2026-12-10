@@ -83,6 +83,9 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 				h.say(out, start, dir, said)
 			}
 		}
+		for _, said := range h.closeWon(ctx, dir) {
+			h.say(out, start, dir, said)
+		}
 		for _, said := range h.cutStalledLoops(ctx, dir, now, ledger[realDir(dir)], start) {
 			h.say(out, start, dir, said)
 		}
