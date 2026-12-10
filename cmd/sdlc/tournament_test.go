@@ -1262,21 +1262,24 @@ func TestScenarioHealthClosesWonTournament(t *testing.T) {
 		}
 		return fmt.Sprintf(`[{"number":%d,"state":"%s","mergedAt":%s,"title":"a winner","headRefName":"%s","body":"%s","url":"https://github.com/o/app/pull/%d"}]`, n, state, merged, branch, body, n)
 	}
-	w.write("gh/won", pr(1052, prMerged, "w-1-gate", ""))
+	w.write("gh/won", pr(1052, prMerged, "w-1-branch", ""))
 	w.write("gh/hand", pr(1060, prOpen, "w-2-fix", `Closes: w-2`))
-	w.write("gh/kept", pr(1070, prMerged, "w-3-cut", ""))
-	w.script("gh", `case "$1 $2" in "pr list") case "$*" in *w-1*) cat "$WORLD/gh/won";; *w-2*) cat "$WORLD/gh/hand";; *w-3*) cat "$WORLD/gh/kept";; *) echo '[]';; esac; exit 0;; esac; exit 1`)
+	w.write("gh/kept", pr(1070, prMerged, "w-3-branch", ""))
+	// the ship bead's PR names the winner in its title only: another's PR
+	w.write("gh/titled", strings.Replace(pr(1080, prMerged, "sdlc-ship", ""), "a winner", "ship w-4, the winner", 1))
+	w.script("gh", `case "$1 $2" in "pr list") case "$*" in *w-1*) cat "$WORLD/gh/won";; *w-2*) cat "$WORLD/gh/hand";; *w-3*) cat "$WORLD/gh/kept";; *w-4*) cat "$WORLD/gh/titled";; *) echo '[]';; esac; exit 0;; esac; exit 1`)
 	epic := func(title string) string {
 		return w.must(app, "bd", "create", "Tournament: "+title, "-t", "epic", "--labels", "tournament", "--silent")
 	}
-	won, hand, kept := epic("offer precision moves up"), epic("offer coverage moves up"), epic("hit rate moves up")
+	won, hand, kept, titled := epic("offer precision moves up"), epic("offer coverage moves up"), epic("hit rate moves up"), epic("recall moves up")
 	row := func(e, measure, v, state string) string {
 		return app + "\t" + e + "\t" + measure + "\tabc123\tclosed\tl-1\tl-1-branch\tlost\t" + v + "\t" + v + "-branch\t" + state + "\n"
 	}
 	w.write("state/sdlc/health/tournaments.tsv", earlier+
 		row(won, "offer precision", "w-1", "won #1052 "+days(2)+" 0.74")+
 		row(hand, "offer coverage", "w-2", "unshipped: sdlc: not shipped: the title has 108 characters")+
-		row(kept, "hit rate", "w-3", "won #1070 "+days(2)+" 0.5"))
+		row(kept, "hit rate", "w-3", "won #1070 "+days(2)+" 0.5")+
+		row(titled, "recall", "w-4", "won #1081 "+days(2)+" 0.6"))
 	w.must(app, "bd", "comments", "add", kept, "kept open until "+days(0)+": the hit rate check has not run since #1070 merged.")
 	status := func(id string) (string, string) {
 		var shown []struct {
@@ -1310,5 +1313,8 @@ func TestScenarioHealthClosesWonTournament(t *testing.T) {
 	}
 	if s, why := status(kept); s != statusClosed || why != "sdlc health: B (w-3) won and merged as #1070" {
 		t.Errorf("the checked epic is %s, %q:\n%s", s, why, out)
+	}
+	if s, why := status(titled); s == statusClosed {
+		t.Errorf("the epic closed on a PR that names its winner only in its title: %q", why)
 	}
 }
