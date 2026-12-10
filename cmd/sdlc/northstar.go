@@ -516,7 +516,7 @@ type merge struct {
 // commits asks GitHub for more nodes than it allows.
 func merges(ctx context.Context, now time.Time) ([]merge, error) {
 	q := "repo:{owner}/{repo} is:pr is:merged base:" + branchMain + " merged:>=" + now.AddDate(0, 0, -30).UTC().Format(time.DateOnly)
-	return searchPRs[merge](ctx, q, "mergedAt commits(first: 1) { nodes { commit { authoredDate } } } files(first: 100) { nodes { path } }")
+	return searchPRsIn[merge](ctx, "", q, "mergedAt commits(first: 1) { nodes { commit { authoredDate } } } files(first: 100) { nodes { path } }")
 }
 
 // deliveryMeasure is DORA's deployment frequency, PRs merged to main a
