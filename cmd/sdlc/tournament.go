@@ -169,7 +169,7 @@ func (h Health) tournament(ctx context.Context, dir string, cands []worstReading
 	var w *worstReading
 	blocked := "" // why the first measure in turn gets none
 	for i, c := range byTurn(cands, rows, repo) {
-		why := betBlocks(repo, c.fields[0])
+		why := betBlocks(ctx, dir, repo, c.fields[0])
 		if id := openBenchEpic(ctx, dir, c.fields[0]); why == "" && id != "" {
 			why = "its test bench is not yet accepted, " + id
 		}
