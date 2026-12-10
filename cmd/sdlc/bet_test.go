@@ -343,17 +343,21 @@ func TestBetBlocksItsMeasure(t *testing.T) {
 
 // TestScenarioHealthBetsHandMergedWinner: a winner sdlc ship refused whose
 // PR is open has no bet placed yet but stops a tournament on its measure, as
-// a shipped winner's does (R63), and once its PR merges by hand it gets a bet
+// a shipped winner's does (R63), a merged PR that only names its bead
+// counting for nothing, and once its PR merges by hand it gets a bet
 // row as a shipped winner does, with no held-back score, which its row does
-// not keep (R65, sdlc-3jha). The fake gh answers beadPR's two lists in the
+// not keep (R65, sdlc-3jha). The fake gh answers handPR's two lists in the
 // shape TestBeadPRContract holds to GitHub, and pr view as betGh does.
 func TestScenarioHealthBetsHandMergedWinner(t *testing.T) {
 	w, app, _, health := tournamentWorld(t)
 	merged := time.Now().AddDate(0, 0, -2)
-	list := func(state, mergedAt string) {
-		w.write("gh/list", `[{"number":1052,"state":"`+state+`","mergedAt":`+mergedAt+`,"title":"a winner","headRefName":"v-1-branch","body":"","url":"https://github.com/o/app/pull/1052"}]`)
-	}
 	mergedAt := `"` + merged.UTC().Format(time.RFC3339) + `"`
+	// the winner's PR, and a merged one that only names its bead, as its
+	// ship bead's PR may: the second is another's
+	list := func(state, at string) {
+		w.write("gh/list", `[{"number":1099,"state":"MERGED","mergedAt":`+mergedAt+`,"title":"Winner v-1 ships as one PR","headRefName":"x-9-other","baseRefName":"main","body":""},`+
+			`{"number":1052,"state":"`+state+`","mergedAt":`+at+`,"title":"a winner","headRefName":"v-1-branch","baseRefName":"main","body":""}]`)
+	}
 	w.script("gh", `case "$1 $2" in "pr list") case "$*" in *v-1*) cat "$WORLD/gh/list";; *) echo '[]';; esac; exit 0;; esac
 `+betGh(merged))
 	epic := w.must(app, "bd", "create", "Tournament: offer precision moves up", "-t", "epic", "--labels", "tournament", "--silent")
@@ -361,12 +365,6 @@ func TestScenarioHealthBetsHandMergedWinner(t *testing.T) {
 	betReadings(w, app)
 	bets := w.dir + "/state/sdlc/health/bets.tsv"
 
-	// a merged PR that only names the winner's bead in its title is another's;
-	// --dry-run says the bet it would place, and starts no tournament
-	w.write("gh/list", `[{"number":1099,"state":"MERGED","mergedAt":`+mergedAt+`,"title":"after v-1","headRefName":"x-9-other","body":"","url":"https://github.com/o/app/pull/1099"}]`)
-	if out := health("--dry-run"); strings.Contains(out, "#1099") || exists(bets) {
-		t.Errorf("a bet was placed on a PR that only names the winner:\n%s", out)
-	}
 	list(prOpen, "null")
 	if out := health(); strings.Contains(out, "bet on #1052 placed") || exists(bets) {
 		t.Errorf("a bet was placed while the refused winner's PR is open:\n%s", out)

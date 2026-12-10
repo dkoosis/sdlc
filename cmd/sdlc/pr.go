@@ -188,11 +188,6 @@ func openPRs(ctx context.Context) ([]pr, string) {
 // it could. Its two reads take about 2s; it runs once a build, so it waits
 // as long as the merged PRs' read does.
 func beadPR(ctx context.Context, b bead, since time.Time) (p *pr, unread string) {
-	return beadPRIn(ctx, "", b, since)
-}
-
-// beadPRIn is beadPR in the repo at dir, "" for this one.
-func beadPRIn(ctx context.Context, dir string, b bead, since time.Time) (p *pr, unread string) {
 	gh, cancel := context.WithTimeout(ctx, mergedWait)
 	defer cancel()
 	reads := [][]string{{"--head", branchName(b)}, {"--search", `"` + b.ID + `"`}}
@@ -201,11 +196,7 @@ func beadPRIn(ctx context.Context, dir string, b bead, since time.Time) (p *pr, 
 	for _, by := range reads {
 		var prs []pr
 		args := append(append([]string{"pr", "list", "--state", "all"}, by...), "--json", "number,state,mergedAt,title,headRefName,body,url")
-		raw, err := commandIn(gh, dir, "gh", args...)
-		if err == nil {
-			err = decode(raw, &prs)
-		}
-		if err != nil && !slices.Contains(whys, why(gh, err)) {
+		if err := ghJSON(gh, &prs, args...); err != nil && !slices.Contains(whys, why(gh, err)) {
 			whys = append(whys, why(gh, err))
 		}
 		found = append(found, prs...)

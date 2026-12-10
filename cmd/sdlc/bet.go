@@ -213,12 +213,34 @@ const vUnshipped = "unshipped: "
 // handPR is the PR of the winner v that sdlc ship refused, opened by hand on
 // its branch or closing its bead: one merged before an open one, nil for
 // none; unread says why GitHub could not be read. A PR that only names the
-// bead in its title is another's, and is none.
-func handPR(ctx context.Context, dir string, v tVariant) (*pr, string) {
-	words, _ := strings.CutPrefix(v.branch, v.bead+"-") // a bead whose branchName is v's branch
-	p, unread := beadPRIn(ctx, dir, bead{ID: v.bead, Title: words}, time.Time{})
-	if p != nil && p.Branch != v.branch && !slices.Contains(closes(p.Body), v.bead) {
-		return nil, unread
+// bead, as the one its ship bead's title does, is another's and is passed
+// over before one is chosen.
+func handPR(ctx context.Context, dir string, v tVariant) (p *pr, unread string) {
+	gh, cancel := context.WithTimeout(ctx, mergedWait)
+	defer cancel()
+	var whys []string
+	for _, by := range [][]string{{"--head", v.branch}, {"--search", `"` + v.bead + `"`}} {
+		var prs []pr
+		raw, err := commandIn(gh, dir, "gh", append(append([]string{"pr", "list", "--state", "all"}, by...), "--json", "number,state,mergedAt,headRefName,baseRefName,body")...)
+		if err == nil {
+			err = decode(raw, &prs)
+		}
+		if err != nil {
+			whys = append(whys, why(gh, err))
+			continue
+		}
+		for i := range prs {
+			switch q := &prs[i]; {
+			case q.Branch != v.branch && !slices.Contains(closes(q.Body), v.bead):
+			case q.State == prMerged:
+				return q, ""
+			case q.State == prOpen && p == nil:
+				p = q
+			}
+		}
+	}
+	if p == nil && len(whys) > 0 {
+		unread = "its PR on GitHub not read: " + strings.Join(whys, "; ")
 	}
 	return p, unread
 }
