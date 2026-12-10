@@ -13,7 +13,7 @@ import (
 // pr view prints the fields --json names, as its own docs show; the world
 // cannot reach GitHub, so no contract test runs it against the real gh.
 func betGh(merged time.Time) string {
-	return `case "$*" in "pr view 1052 --json state,mergedAt,headRefOid") echo '{"state":"MERGED","mergedAt":"` + merged.UTC().Format(time.RFC3339) + `","headRefOid":"h1052"}'; exit;; esac; exit 1`
+	return `case "$*" in "pr view 1052 --json state,mergedAt,headRefOid,baseRefName") echo '{"state":"MERGED","mergedAt":"` + merged.UTC().Format(time.RFC3339) + `","headRefOid":"h1052","baseRefName":"main"}'; exit;; esac; exit 1`
 }
 
 // betWorld is tournamentWorld with a closed tournament whose winner shipped
@@ -353,6 +353,7 @@ func TestScenarioHealthBetsHandMergedWinner(t *testing.T) {
 	list := func(state, mergedAt string) {
 		w.write("gh/list", `[{"number":1052,"state":"`+state+`","mergedAt":`+mergedAt+`,"title":"a winner","headRefName":"v-1-branch","body":"","url":"https://github.com/o/app/pull/1052"}]`)
 	}
+	mergedAt := `"` + merged.UTC().Format(time.RFC3339) + `"`
 	w.script("gh", `case "$1 $2" in "pr list") case "$*" in *v-1*) cat "$WORLD/gh/list";; *) echo '[]';; esac; exit 0;; esac
 `+betGh(merged))
 	epic := w.must(app, "bd", "create", "Tournament: offer precision moves up", "-t", "epic", "--labels", "tournament", "--silent")
@@ -360,13 +361,19 @@ func TestScenarioHealthBetsHandMergedWinner(t *testing.T) {
 	betReadings(w, app)
 	bets := w.dir + "/state/sdlc/health/bets.tsv"
 
+	// a merged PR that only names the winner's bead in its title is another's;
+	// --dry-run says the bet it would place, and starts no tournament
+	w.write("gh/list", `[{"number":1099,"state":"MERGED","mergedAt":`+mergedAt+`,"title":"after v-1","headRefName":"x-9-other","body":"","url":"https://github.com/o/app/pull/1099"}]`)
+	if out := health("--dry-run"); strings.Contains(out, "#1099") || exists(bets) {
+		t.Errorf("a bet was placed on a PR that only names the winner:\n%s", out)
+	}
 	list(prOpen, "null")
 	if out := health(); strings.Contains(out, "bet on #1052 placed") || exists(bets) {
 		t.Errorf("a bet was placed while the refused winner's PR is open:\n%s", out)
 	} else if !strings.Contains(out, "dk/app: North Star: no tournament on offer precision: the bet on #1052 is unsettled: its PR has not merged.\n") {
 		t.Errorf("a tournament was not refused with the refused winner's PR open:\n%s", out)
 	}
-	list(prMerged, `"`+merged.UTC().Format(time.RFC3339)+`"`)
+	list(prMerged, mergedAt)
 	out := health()
 	check := time.Now().AddDate(0, 0, 5).Format(time.DateOnly)
 	if want := "dk/app: North Star: bet on #1052 placed: offer precision, live 0.66, expected over 0.69, read on " + check + ".\n"; !strings.Contains(out, want) {

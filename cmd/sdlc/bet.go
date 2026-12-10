@@ -212,10 +212,15 @@ const vUnshipped = "unshipped: "
 
 // handPR is the PR of the winner v that sdlc ship refused, opened by hand on
 // its branch or closing its bead: one merged before an open one, nil for
-// none; unread says why GitHub could not be read.
+// none; unread says why GitHub could not be read. A PR that only names the
+// bead in its title is another's, and is none.
 func handPR(ctx context.Context, dir string, v tVariant) (*pr, string) {
 	words, _ := strings.CutPrefix(v.branch, v.bead+"-") // a bead whose branchName is v's branch
-	return beadPRIn(ctx, dir, bead{ID: v.bead, Title: words}, time.Time{})
+	p, unread := beadPRIn(ctx, dir, bead{ID: v.bead, Title: words}, time.Time{})
+	if p != nil && p.Branch != v.branch && !slices.Contains(closes(p.Body), v.bead) {
+		return nil, unread
+	}
+	return p, unread
 }
 
 // placeBet is the bet a winner carries once its PR merged: the live reading
@@ -225,7 +230,7 @@ func (h Health) placeBet(ctx context.Context, dir string, r tRow, pr, score stri
 	notPlaced := func(why string) (string, *bet) {
 		return fmt.Sprintf("North Star: bet on %s not placed: %s.", pr, why), nil
 	}
-	raw, err := commandIn(ctx, dir, "gh", "pr", "view", strings.TrimPrefix(pr, "#"), "--json", "state,mergedAt,headRefOid")
+	raw, err := commandIn(ctx, dir, "gh", "pr", "view", strings.TrimPrefix(pr, "#"), "--json", "state,mergedAt,headRefOid,baseRefName")
 	if err != nil {
 		return notPlaced(err.Error())
 	}
@@ -233,6 +238,7 @@ func (h Health) placeBet(ctx context.Context, dir string, r tRow, pr, score stri
 		State    string    `json:"state"`
 		MergedAt time.Time `json:"mergedAt"`
 		Head     string    `json:"headRefOid"`
+		Base     string    `json:"baseRefName"`
 	}
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		return notPlaced("gh printed what it cannot read: " + err.Error())
@@ -249,6 +255,9 @@ func (h Health) placeBet(ctx context.Context, dir string, r tRow, pr, score stri
 	}
 	if p.State != prMerged {
 		return "", nil // placed when it merges
+	}
+	if p.Base != "" && p.Base != branchMain {
+		return notPlaced("its PR merged into " + p.Base + ", not " + branchMain)
 	}
 	merged := runDay(p.MergedAt.Local())
 	check := merged.AddDate(0, 0, betDays)
