@@ -1305,16 +1305,19 @@ func (s Sweep) reviewElsewhere(ctx context.Context, dir, self string, number int
 	if err != nil || json.Unmarshal([]byte(raw), &p) != nil {
 		return "" // merge reads it next, and says why it cannot
 	}
+	benchNotices(p, time.Now()) // a bot out of reviews leaves this one to Claude
 	if p.Draft || p.Mergeable == conflicting || p.ci() != "green" || p.ReviewDecision == "CHANGES_REQUESTED" {
 		return ""
 	}
 	cmd := exec.CommandContext(ctx, self, "review", "--pr", n)
-	cmd.Dir, cmd.WaitDelay = dir, time.Second
+	// stopped, it is asked to end, and given time to remove its worktree
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.Dir, cmd.WaitDelay = dir, 10*time.Second
 	out, _ := cmd.Output() // its exit is 2 for a PR due none too: its words say which
-	said := strings.ReplaceAll(strings.TrimSpace(string(out)), "\n", "; ")
+	said := strings.TrimSpace(string(out))
 	s.status.spend(reviewSpent(said))
 	if reviewLine.MatchString(said) || strings.HasPrefix(said, "not ") {
-		return said
+		return strings.ReplaceAll(said, "\n", "; ")
 	}
 	return ""
 }

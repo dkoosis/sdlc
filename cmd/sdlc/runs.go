@@ -145,10 +145,10 @@ func reviewCost(log string) float64 {
 func reviewSpent(text string) float64 {
 	var sum float64
 	for _, m := range reviewLine.FindAllStringSubmatch(text, -1) {
-		c, _ := strconv.ParseFloat(m[1]+m[2], 64) // one of the two is empty
+		c, _ := strconv.ParseFloat(m[1]+m[2]+m[3], 64) // two of the three are empty
 		sum += c
 	}
 	return sum
 }
 
-var reviewLine = regexp.MustCompile(`(?m)^(?:review: \$([0-9]+\.[0-9]{2}) \S+, \S+: [0-9]+ findings(?:, posted on #[0-9]+)?|cold read: \$([0-9]+\.[0-9]{2}), \S+: .*)$`)
+var reviewLine = regexp.MustCompile(`(?m)^(?:review: \$([0-9]+\.[0-9]{2}) \S+, \S+: [0-9]+ findings(?:, posted on #[0-9]+)?|review: \$([0-9]+\.[0-9]{2}), posted nothing|cold read: \$([0-9]+\.[0-9]{2}), \S+: .*)$`)
