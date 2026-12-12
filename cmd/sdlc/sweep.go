@@ -737,7 +737,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			// an ended sweep's work not taken up stays held, for the next
 			// sweep to try again
 			if b.Status == statusInProgress && sweepGone(b.Assignee) {
-				s.keeps[b.ID] = true
+				s.holdOn(b.ID)
 			}
 			starting.Unlock()
 			_ = slot.Close()
@@ -845,6 +845,14 @@ func unclaim(ctx context.Context, b bead) {
 	ctx = context.WithoutCancel(ctx) // a sweep stopped by ^C still gives it back
 	_, _ = command(ctx, "bd", "update", b.ID, "--status", "open", "--assignee", "",
 		"--if-assignee", actor(ctx), "--if-status", statusInProgress)
+}
+
+// holdOn has release leave the claim on bead id. A Sweep a test builds has
+// no keeps, and no release to read it.
+func (s Sweep) holdOn(id string) {
+	if s.keeps != nil {
+		s.keeps[id] = true
+	}
 }
 
 // release lets go of every claim the sweep still holds as it exits, so a
@@ -1007,7 +1015,7 @@ func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map
 	}
 	s.status.built(d)
 	if r.left { // its stop holds, though its own line did not write
-		s.keeps[b.ID] = true
+		s.holdOn(b.ID)
 		return line, nil
 	}
 	if r.err != nil {
