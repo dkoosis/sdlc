@@ -94,9 +94,18 @@ func outsideRepos(text string) []string {
 	return out
 }
 
-// inRepo reports whether path, or a folder above it, holds a .git.
+// inRepo reports whether path, or a folder above it, holds a .git. The
+// nearest part of path that exists is resolved first, so a link into a
+// repo counts as in it.
 func inRepo(path string) bool {
-	for dir := filepath.Clean(path); ; dir = filepath.Dir(dir) {
+	dir := filepath.Clean(path)
+	for ; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = resolved
+			break
+		}
+	}
+	for ; ; dir = filepath.Dir(dir) {
 		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
 			return true
 		}

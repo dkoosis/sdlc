@@ -87,6 +87,12 @@ func TestScenarioTitle(t *testing.T) {
 	if err != nil || got != "cold read: $0.06, fable: not flagged\n  outside any git repo: ~/.claude/skills/decision-memo/SKILL.md: no builder can open a PR for it; file the bead in the repo that holds the file, or edit it by hand" {
 		t.Errorf("a target in no repo: %v\n%s", err, got)
 	}
+	must(t, os.MkdirAll(w.work+"/skills", 0o755))
+	must(t, os.Symlink(w.work+"/skills", w.dir+"/linked"))
+	w.coldReader(`[{"reads_as":"a memo skill","unclear":"","notes":""}]`, titleOK)
+	if got, err := w.sdlc("", "title", "--goal", "~/linked/skills/new/SKILL.md asks for options.", "the decision memo asks for options"); err != nil || got != "cold read: $0.06, fable: not flagged" {
+		t.Errorf("a target through a link into a repo: %v\n%s", err, got)
+	}
 	w.coldReader(aReading, titleOK)
 	if got, err := w.sdlc("", "title", "--parent", "nope-1", "--goal", goal, "SPEC.md requires a second agent"); err != nil || !strings.HasPrefix(got, "cold read: $0.00, fable: not read: parent nope-1: ") {
 		t.Errorf("no parent: %v\n%s", err, got)
