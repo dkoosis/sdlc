@@ -251,3 +251,21 @@ func TestCostBenchAdd(t *testing.T) {
 		}
 	}
 }
+
+// The cost bench's builder is told the sweep's prompt but for step 1 and
+// the ship step: it works in a scratch copy, starts nothing and ships
+// nothing; the limits it is told are its own (sdlc-ho10).
+func TestCostPrompt(t *testing.T) {
+	c := costCase{Bead: "e.7", Title: "t", Body: "the bead's body"}
+	p := costPrompt(c)
+	for _, gone := range []string{"sdlc start e.7", shipStep("e.7")} {
+		if strings.Contains(p, gone) {
+			t.Errorf("the prompt still holds %q:\n%s", gone, p)
+		}
+	}
+	for _, want := range []string{"This folder is a scratch copy", "the bead's body", "3. Stop before sdlc ship", limitsPrompt(costWait.Minutes(), builderDollars)} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the prompt lacks %q:\n%s", want, p)
+		}
+	}
+}

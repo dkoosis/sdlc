@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -159,7 +160,8 @@ func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64
 // no one to ask, and terms, the project's terms as termsPrompt lists them.
 // stopped is the note keep left when a limit stopped the bead's last
 // builder, "" when none did, so this one goes on from that builder's work.
-func buildPrompt(b bead, stopped, terms string) string {
+// limits is limitsPrompt of the run's time and dollar caps.
+func buildPrompt(b bead, stopped, terms, limits string) string {
 	if stopped != "" {
 		stopped = "An earlier builder was stopped before it finished. Its work is committed on the bead's branch, which sdlc start takes up: read what it did there and go on from it. Its note: " + stopped + "\n"
 	}
@@ -167,7 +169,7 @@ func buildPrompt(b bead, stopped, terms string) string {
 	if cmd, _ := replayOf(b); cmd != "" {
 		replayed = " Its replay, `" + cmd + "`, is not yours to run: after you ship, the sweep runs it on the PR with its own time limit and merges the PR only when it meets the criteria. Test the code without it."
 	}
-	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" + stopped +
+	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" + stopped + limits +
 		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main in the worktree whose path it prints; work there.\n" +
 		"2. Write the tests its acceptance criteria name, then the code, until they pass. While you work, run only the tests you write or touch (go test -run '^TestName$' ./<package>); sdlc ship runs make check, the one full run (R40). " +
 		"When a criterion's letter and the bead's Goal conflict, serve the Goal, say so in the PR body, and ship with --despite '<the clause>: <why>'. " +
@@ -179,7 +181,21 @@ func buildPrompt(b bead, stopped, terms string) string {
 		"4. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\". " +
 		"A claim in it that something does not exist (a file, a feed, an API, an account) names where you looked, as checked at <the source you read>; one you could not check at its source begins unchecked:, so no one splits the bead or asks dk on it unread (sdlc-02ei).\n" +
 		"5. If it has no code left to write and waits only on an action outside this repo, such as a vault pass or dk's tick, build nothing; defer it to the day that action is due, so no builder is launched on it before then: bd defer " + b.ID + " --until <YYYY-MM-DD> --reason \"<what it waits on>\". A claim in the reason that something does not exist follows step 4's rule.\n" +
+		"If a tool or the environment fails you (a missing file, a credential that fails, a tool that fails without saying so), do what you can without it, and say what failed and what you tried in a comment on the bead (bd comments add " + b.ID + " \"…\") and in your last message. That is a fault to report, not step 4's decision for dk.\n" +
 		"Leave no uncommitted changes.\n" + terms
+}
+
+// limitsPrompt tells a builder the minutes and dollars the sweep stops it
+// at, as a backstop sized to the work: a hidden limit cuts work off, and a
+// limit shown as a pace makes a model wrap up early (sdlc-ho10).
+func limitsPrompt(minutes, dollars float64) string {
+	cost := strconv.FormatFloat(dollars, 'f', 2, 64)
+	if dollars == math.Trunc(dollars) {
+		cost = strconv.FormatFloat(dollars, 'f', 0, 64)
+	}
+	return "This run stops at " + strconv.Itoa(max(int(math.Round(minutes)), 1)) + " minutes or $" + cost + ", whichever comes first. " +
+		"Use the time and money the acceptance criteria need: the limit is a backstop, not a pace, so finish the work rather than hurry it. " +
+		"If you near either limit, commit what you have and say in your last message what is left.\n"
 }
 
 // shipStep is the step of buildPrompt that ships bead id.
@@ -195,7 +211,7 @@ func variantPrompt(b bead, terms string, scorer []string) string {
 	if len(scorer) > 0 {
 		step += "The test bench's command, scorer and cases are " + strings.Join(scorer, ", ") + ". Change none of them: health undoes every change to them before it scores this variant. If the bench cannot see your change, say so in your last message.\n"
 	}
-	return strings.Replace(buildPrompt(b, "", terms), shipStep(b.ID), step, 1)
+	return strings.Replace(buildPrompt(b, "", terms, limitsPrompt(variantLimit.Minutes(), builderDollars)), shipStep(b.ID), step, 1)
 }
 
 // shipGate is what a builder is told of ship's refusals (sdlc-c6t.3).
@@ -205,10 +221,11 @@ const shipGate = "sdlc ship runs make check and a pre-push review first, and pus
 // fixPrompt is what the sweep says it is doing on the branch of a PR merge
 // refuses, and what the builder is told: rebase it onto main when it
 // conflicts, fix CI when it fails, else answer every finding; then push.
-func fixPrompt(p pr) (doing, prompt string) {
+// limits is limitsPrompt of the run's caps.
+func fixPrompt(p pr, limits string) (doing, prompt string) {
 	n := strconv.Itoa(p.Number)
 	title := strings.ReplaceAll(p.Title, "'", `'\''`)
-	checkedOut := " (" + p.Title + "). Its branch, " + p.Branch + ", is checked out. No one is watching, so ask no questions.\n"
+	checkedOut := " (" + p.Title + "). Its branch, " + p.Branch + ", is checked out. No one is watching, so ask no questions.\n" + limits
 	tail := " Do not merge the PR. " + shipGate + "\nLeave no uncommitted changes."
 	switch {
 	case p.Mergeable == conflicting:

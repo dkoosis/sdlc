@@ -285,7 +285,7 @@ func compilesAtParent(ctx context.Context, dir string, c costCase) bool {
 // started, and the work is committed here and shipped nowhere.
 func costPrompt(c costCase) string {
 	b := bead{ID: c.Bead, Title: c.Title}
-	p := buildPrompt(b, "", "")
+	p := buildPrompt(b, "", "", limitsPrompt(costWait.Minutes(), builderDollars))
 	p = strings.Replace(p, "1. Start it: sdlc start "+c.Bead+". It prints the bead, claims it and makes its branch from origin/main in the worktree whose path it prints; work there.\n",
 		"1. This folder is a scratch copy of the repo where the bead was built, at the commit before its PR. Work here, on this detached checkout; do not run sdlc start, make no branch or worktree, and run no bd command: the bead is closed, and its record is not yours to change. The bead:\n"+c.Body+"\n", 1)
 	return strings.Replace(p, shipStep(c.Bead),
