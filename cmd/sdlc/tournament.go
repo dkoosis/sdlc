@@ -170,8 +170,8 @@ func (h Health) tournament(ctx context.Context, dir string, cands []worstReading
 	blocked := "" // why the first measure in turn gets none
 	for i, c := range byTurn(cands, rows, repo) {
 		why := betBlocks(ctx, dir, repo, c.fields[0])
-		if id := openBenchEpic(ctx, dir, c.fields[0]); why == "" && id != "" {
-			why = "its test bench is not yet accepted, " + id
+		if e := openBenchEpic(ctx, dir, c.fields[0]); why == "" && e != nil {
+			why = benchWaits(e, start)
 		}
 		if why == "" { // the control and the fewest variants a first bead may name
 			var rest []string

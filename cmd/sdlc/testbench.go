@@ -27,19 +27,31 @@ func meta(b *bead, key string) string {
 }
 
 // openBenchEpic is the open test-bench epic on measure in the repo at dir,
-// "" when none.
-func openBenchEpic(ctx context.Context, dir, measure string) string {
+// nil when none.
+func openBenchEpic(ctx context.Context, dir, measure string) *bead {
 	all, err := repoBeads(ctx, dir, false)
 	if err != nil {
-		return ""
+		return nil
 	}
 	es := benchEpics(all)
 	for i := range es {
 		if meta(&es[i], "measure") == measure {
-			return es[i].ID
+			return &es[i]
 		}
 	}
-	return ""
+	return nil
+}
+
+// benchWaits is why the open test-bench epic e holds back its measure's
+// tournament at now: which run judges the bench, when that run is next, and
+// what it still waits for (R66).
+func benchWaits(e *bead, now time.Time) string {
+	why := fmt.Sprintf("its test bench is not yet accepted, %s, which only the weekly run judges, next %s",
+		e.ID, weeklyAt.last(now).AddDate(0, 0, 7).Format("01-02"))
+	if meta(e, "bad") == "" || meta(e, "good") == "" {
+		why += ", once the epic names its bad and good states"
+	}
+	return why
 }
 
 // benchEpics is each open test-bench epic among all.
