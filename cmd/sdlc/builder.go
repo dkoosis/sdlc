@@ -177,6 +177,7 @@ func buildPrompt(b bead, stopped, terms string) string {
 		"Each fake of an external system has a contract test against the real thing, or a stated reason it cannot." + replayed + "\n" +
 		shipStep(b.ID) +
 		"4. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\".\n" +
+		"5. If it has no code left to write and waits only on an action outside this repo, such as a vault pass or dk's tick, build nothing; defer it to the day that action is due, so no builder is launched on it before then: bd defer " + b.ID + " --until <YYYY-MM-DD> --reason \"<what it waits on>\".\n" +
 		"Leave no uncommitted changes.\n" + terms
 }
 
