@@ -387,6 +387,31 @@ exec sleep 1000`)
 	}
 }
 
+// A bead with no code left that waits only on a vault action is deferred by
+// its first builder, which the builder's prompt tells it to do: the sweep
+// says so, not that no PR opened, and the next sweep launches no builder on
+// it until the date (sdlc-epeg; mnemd's mn-p8za.13 had builders launched on
+// it again and again to report no PR).
+func TestScenarioSweepBuilderDefersBeadThatWaitsOffRepo(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.script("claude", noPlugins+`cat > "$WORLD/prompt"
+echo run >> "$WORLD/runs"
+bd -C "`+w.work+`" defer `+bead+` --until 2099-01-02 --reason "waits on the garden pass" > /dev/null`)
+	got, err := w.sdlc("", "sweep")
+	prompt, _ := os.ReadFile(w.dir + "/prompt")
+	if !strings.Contains(string(prompt), "bd defer "+bead+" --until") {
+		t.Errorf("the builder was not told to defer a bead that waits off the repo:\n%s", prompt)
+	}
+	if err != nil || !strings.Contains(got, bead+" Build it: opus: deferred until 2099-01-02") || strings.Contains(got, "no PR opened") {
+		t.Fatalf("first sweep: %v\n%s", err, got)
+	}
+	got, err = w.sdlc("", "sweep")
+	if runs, _ := os.ReadFile(w.dir + "/runs"); err != nil || string(runs) != "run\n" {
+		t.Errorf("second sweep ran a builder again (%q): %v\n%s", runs, err, got)
+	}
+}
+
 // A builder fixing a PR, stopped at the time limit, leaves its work as a wip
 // commit on the PR's branch, so the sweep goes on, and the next builder of
 // that PR is told of it. After two, the sweep runs no builder on that PR and
