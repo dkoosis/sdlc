@@ -791,8 +791,9 @@ func unextended(diff string, src func(path string) string, seen func(lit string)
 		return out
 	}
 	// A detour is an "x = append(x, v)" the fix turned into "t =
-	// append(t, v)", t a name it declares, in a function whose added return
-	// gives "append(x, t...)": each item still reaches x's reader.
+	// append(t, v)", t a name it declares, in a function whose last
+	// statement is now a return that gives "append(x, t...)": each item still
+	// reaches x's reader, but by an exit before the end, as a failed step's.
 	type detour struct {
 		path, list, whole string
 		old, fn           int
@@ -804,11 +805,14 @@ func unextended(diff string, src func(path string) string, seen func(lit string)
 			continue
 		}
 		whole := "append(" + from[1] + ", " + to[1] + "...)"
-		if slices.ContainsFunc(inScope(p.path, p.old), func(a string) bool {
-			r, ok := strings.CutPrefix(a, "return ")
-			return ok && slices.Contains(items(r), whole)
-		}) {
-			detours = append(detours, detour{p.path, from[1], whole, p.old, scope(p.path, p.new)})
+		fn := scope(p.path, p.new) // reads files[p.path]
+		lines := files[p.path]
+		end := fn
+		for end < len(lines) && lines[end] != "}" {
+			end++
+		}
+		if r, ok := strings.CutPrefix(strings.TrimSpace(lines[max(end-1, 0)]), "return "); ok && slices.Contains(items(r), whole) {
+			detours = append(detours, detour{p.path, from[1], whole, p.old, fn})
 		}
 	}
 	// detoured is whether old, line at of path, is a detour's append, or a

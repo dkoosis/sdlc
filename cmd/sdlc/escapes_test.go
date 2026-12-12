@@ -421,20 +421,23 @@ func TestEscapes(t *testing.T) {
 	// in a new list first, and notes a new true beside what it assigns,
 	// blames no one (sdlc's fix #979 marked the merged beads of #941's
 	// stalled ones, #71 here). A new list never given back drops what the
-	// old one held (#72), and a new value that is not a literal may change
-	// what is set (#73): each still blames #70.
+	// old one held (#72), as does one given back only before the end (#74),
+	// and a new value that is not a literal may change what is set (#73):
+	// each still blames #70.
 	g := func(decl, add, ret, where, set string) string {
 		return "package a\n\nfunc owed(found, quiet []string) ([]string, string) {\n" + decl + "\tfor _, q := range quiet {\n\t\t" + add + "\n\t}\n" + ret + "}\n\nfunc at(brs []string) string {\n\t" + where + "\n\tfor _, br := range brs {\n\t\t" + set + "\n\t}\n\treturn where\n}\n"
 	}
 	plain := g("", "found = append(found, q)", "\treturn found, \"\"\n", `where := "none"`, "where = br")
-	commit("feat: g (#70)", map[string]string{"g1.go": plain, "g2.go": plain, "g3.go": plain})
+	commit("feat: g (#70)", map[string]string{"g1.go": plain, "g2.go": plain, "g3.go": plain, "g4.go": plain})
 	marked := "\tif err := mark(left); err != nil {\n\t\treturn found, \"unread\"\n\t}\n\treturn append(found, left...), \"\"\n"
 	commit("fix: g (#71)", map[string]string{"g1.go": g("\tvar left []string\n", "left = append(left, q)", marked, `where, worked := "none", false`, "where, worked = br, true")})
 	commit("fix: g (#72)", map[string]string{"g2.go": g("\tvar left []string\n", "left = append(left, q)", "\tmark(left)\n\treturn found, \"\"\n", `where := "none"`, "where = br")})
 	commit("fix: g (#73)", map[string]string{"g3.go": g("", "found = append(found, q)", "\treturn found, \"\"\n", `where, n := "none", size(brs)`, "where, n = br, size(br)")})
-	if got, err := readFixes(t.Context(), []pr{{Number: 71}, {Number: 72}, {Number: 73}}); err != nil || len(got) != 3 || len(got[0].wrote) != 0 ||
+	early := "\tif len(left) > 1 {\n\t\treturn append(found, left...), \"\"\n\t}\n\treturn found, \"\"\n"
+	commit("fix: g (#74)", map[string]string{"g4.go": g("\tvar left []string\n", "left = append(left, q)", early, `where := "none"`, "where = br")})
+	if got, err := readFixes(t.Context(), []pr{{Number: 71}, {Number: 72}, {Number: 73}, {Number: 74}}); err != nil || len(got) != 4 || !slices.Equal(got[3].wrote, []string{"(#70)"}) || len(got[0].wrote) != 0 ||
 		!slices.Equal(got[1].wrote, []string{"(#70)"}) || !slices.Equal(got[2].wrote, []string{"(#70)"}) {
-		t.Fatalf("readFixes = %+v, %v, want #71 to blame no one and #72 and #73 #70", got, err)
+		t.Fatalf("readFixes = %+v, %v, want #71 to blame no one and #72, #73 and #74 #70", got, err)
 	}
 	// A fix that turns a call's place-held arguments into named fields,
 	// each value kept, blames no one for the argument lines (sdlc's fix
