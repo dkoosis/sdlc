@@ -133,7 +133,7 @@ func TestScenarioHealthBuildsBench(t *testing.T) {
 	for next.Weekday() != time.Sunday || !next.After(now) {
 		next = next.AddDate(0, 0, 1)
 	}
-	waits := "its test bench is not yet accepted, " + epic + ", which only the weekly run judges, next " + next.Format("01-02")
+	waits := "its test bench is not yet accepted, " + epic + ", which the weekly run judges, not the nightly, next " + next.Format("01-02")
 	if want := "dk/app: North Star: no tournament on offer precision: " + waits + ", once the epic names its bad and good states.\n"; !strings.Contains(out+health("--tournament-dollars", "0"), want) {
 		t.Errorf("no line %q", want)
 	}

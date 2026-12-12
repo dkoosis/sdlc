@@ -46,7 +46,7 @@ func openBenchEpic(ctx context.Context, dir, measure string) *bead {
 // tournament at now: which run judges the bench, when that run is next, and
 // what it still waits for (R66).
 func benchWaits(e *bead, now time.Time) string {
-	why := fmt.Sprintf("its test bench is not yet accepted, %s, which only the weekly run judges, next %s",
+	why := fmt.Sprintf("its test bench is not yet accepted, %s, which the weekly run judges, not the nightly, next %s",
 		e.ID, weeklyAt.last(now).AddDate(0, 0, 7).Format("01-02"))
 	if meta(e, "bad") == "" || meta(e, "good") == "" {
 		why += ", once the epic names its bad and good states"
