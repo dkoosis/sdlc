@@ -266,6 +266,25 @@ func elsewherePRs(ctx context.Context) ([]pr, error) {
 	return prs, nil
 }
 
+// issuePrefix is the bead prefix of the repo at dir, "" for this one: read
+// from .beads/config.yaml, where bd keeps it, because a bd call waits on the
+// beads database's lock behind every other bd call of a sweep and took 9s
+// of the 3s sourceWait, so the read of other repos' PRs never got to ask
+// GitHub. When the file has none, bd says.
+func issuePrefix(ctx context.Context, dir string) string {
+	if b, err := os.ReadFile(filepath.Join(dir, ".beads", "config.yaml")); err == nil { //nolint:gosec // the repo's own bd config; dir is this checkout or a repo dk names
+		for line := range strings.SplitSeq(string(b), "\n") {
+			if v, ok := strings.CutPrefix(line, "issue-prefix:"); ok {
+				if v = strings.Trim(strings.TrimSpace(v), `"'`); v != "" {
+					return v
+				}
+			}
+		}
+	}
+	prefix, _ := commandIn(ctx, dir, "bd", "config", "get", "issue_prefix")
+	return prefix
+}
+
 // searchElsewhereIn is the PRs in the owner's repos other than the one at
 // dir, "" for this one, that match state, GitHub search qualifiers, and
 // close a bead of that repo's prefix, every page: the owner's repos merge
@@ -273,7 +292,7 @@ func elsewherePRs(ctx context.Context) ([]pr, error) {
 // prefix read, it is those closing any bead.
 func searchElsewhereIn(ctx context.Context, dir, state string) ([]pr, error) {
 	closing := `"Closes:"`
-	if prefix, err := commandIn(ctx, dir, "bd", "config", "get", "issue_prefix"); err == nil && prefix != "" {
+	if prefix := issuePrefix(ctx, dir); prefix != "" {
 		closing = `"Closes: ` + prefix + `-"`
 	}
 	q := `user:{owner} is:pr ` + state + ` -repo:{owner}/{repo} ` + closing
