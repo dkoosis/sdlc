@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // benchGh stands in for gh: repo view prints the visibility in
@@ -126,10 +127,25 @@ func TestScenarioHealthBuildsBench(t *testing.T) {
 	w.write("projects/dk/app/tb.sh", testBenchSh)
 	c := benchStates(w, app, "0.41", "0.58")
 	w.write("projects/dk/app/readings", "offer precision\t40\tup\t"+days(0)+"\tgit\tcat evidence\tsh tb.sh\n")
+	// named in the readings, its states not yet: the line says what the run waits for
+	now := time.Now()
+	next := time.Date(now.Year(), now.Month(), now.Day(), 22, 0, 0, 0, now.Location())
+	for next.Weekday() != time.Sunday || !next.After(now) {
+		next = next.AddDate(0, 0, 1)
+	}
+	waits := "its test bench is not yet accepted, " + epic + ", which the weekly run judges, not the nightly, next " + next.Format("01-02")
+	if want := "dk/app: North Star: no tournament on offer precision: " + waits + ", once the epic names its bad and good states.\n"; !strings.Contains(out+health("--tournament-dollars", "0"), want) {
+		t.Errorf("no line %q", want)
+	}
 	w.must(app, "bd", "update", epic, "--set-metadata", "bad="+c[0], "--set-metadata", "good="+c[1])
 	w.write("visibility", "PUBLIC")
-	if out := health("--tournament-dollars", "0"); !strings.Contains(out, "dk/app: North Star: test bench for offer precision refused: its cases are in app, a public repo, and its epic does not mark them public.") {
+	out = health("--tournament-dollars", "0")
+	if !strings.Contains(out, "dk/app: North Star: test bench for offer precision refused: its cases are in app, a public repo, and its epic does not mark them public.") {
 		t.Errorf("a test bench with cases in a public repo was not refused:\n%s", out)
+	}
+	// the tournament it holds back says which run judges the bench, and when
+	if want := "dk/app: North Star: no tournament on offer precision: " + waits + ".\n"; !strings.Contains(out, want) {
+		t.Errorf("no line %q:\n%s", want, out)
 	}
 	w.write("visibility", "PRIVATE")
 	out = health("--tournament-dollars", "0")
