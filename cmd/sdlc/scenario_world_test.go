@@ -291,7 +291,7 @@ case "$1 $2" in
   jq -c "$q" "$WORLD/gh/$f" 2>/dev/null || echo '[]'; [ -e "$WORLD/gh/$f.next" ] && mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0;;
 "run view") f=run-view-$3;;
 "run rerun") [ ! -e "$WORLD/gh/rerun-fails" ]; exit;;
-"api --method") cat >> "$WORLD/gh/posted"; echo >> "$WORLD/gh/posted"; exit 0;;
+"api --method") cat >> "$WORLD/gh/posted"; echo >> "$WORLD/gh/posted"; n=${4#*/pulls/}; n=${n%%/*}; [ -e "$WORLD/gh/pr-view-$n.posted" ] && mv "$WORLD/gh/pr-view-$n.posted" "$WORLD/gh/pr-view-$n"; exit 0;;
 "api graphql") f=threads; case "$*" in *authoredDate*) n="[:1]"; case "$*" in *"commits(last: 1)"*) n="[-1:]";; esac; jq -c '[{data:{search:{nodes:[.[]|select(.mergedAt)|{mergedAt,commits:{nodes:[(.commits // [.mergedAt])'"$n"'[]|{commit:{authoredDate:.}}]},files:{nodes:[(.files // [])[]|{path}]}}]}}}]' "$WORLD/gh/pr-list-merged" 2>/dev/null || echo '[]'; exit 0;; *ReviewRequestedEvent*) f=requested;; *is:merged*-repo:*) f=elsewhere-merged;; *-repo:*) f=elsewhere;; *user:*is:merged*) f=merged-named;; *"search("*) f=merged-threads;; esac
   [ $f = elsewhere ] && [ -e "$WORLD/gh/elsewhere-slow" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; }
   [ $f = threads ] && [ -e "$WORLD/gh/threads-hang" ] && sleep 30; [ $f = threads ] && [ -e "$WORLD/gh/threads-fails" ] && { echo 'HTTP 502' >&2; exit 1; };;
