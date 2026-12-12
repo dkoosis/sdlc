@@ -1158,11 +1158,22 @@ func TestScenarioSweepLeavesBranchCheckedOutElsewhere(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// a file the session writes and has not added keeps it the session's
+	w.write("work/.claude/worktrees/session/sub/new.go", "package sub\n")
+	if got, _ = w.sdlc("", "sweep", "-t", "0"); !strings.Contains(got, "which holds changes not committed") {
+		t.Errorf("a sweep took over a session's worktree with a file not added:\n%s", got)
+	}
+	if err := os.RemoveAll(tree + "/sub"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(tree, old, old); err != nil {
+		t.Fatal(err)
+	}
 	if got, _ = w.sdlc("", "sweep", "-t", "0"); !strings.Contains(got, "#5 feat: x: answering its review") {
 		t.Errorf("a sweep did not take over a session's worktree quiet two hours:\n%s", got)
 	}
 	if b, _ := os.ReadFile(w.dir + "/ran"); !strings.Contains(string(b), "/.claude/worktrees/session") {
-		t.Errorf("the builder ran in %q, want the session's worktree", b)
+		t.Errorf("the builder ran in %q, want the session's worktree\n%s", b, got)
 	}
 }
 

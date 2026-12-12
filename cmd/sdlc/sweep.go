@@ -1200,8 +1200,12 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 		// with a finding open (sdlc-ldcv); its merge closes the bead here
 		n := strconv.Itoa(p.Number)
 		args := []string{"sweep", "--pr", n, "--dollars", fmt.Sprint(s.Dollars), "--minutes", fmt.Sprint(s.Minutes), "--replay", max(s.ciLimit(), time.Second).String()}
-		if s.Total > 0 {
-			spent, _ := s.status.spending()
+		// the cap is shared: through the ledger when the sweeps keep one,
+		// which holds this sweep's spend already, else by what is left of it
+		switch spent, _ := s.status.spending(); {
+		case s.Total > 0 && s.Spent != "":
+			args = append(args, "--total-dollars", fmt.Sprint(s.Total), "--total-spent", s.Spent)
+		case s.Total > 0:
 			args = append(args, "--total-dollars", fmt.Sprint(max(s.Total-spent, 0.01)))
 		}
 		ran, err := commandIn(ctx, dir, self, args...)
@@ -1243,8 +1247,8 @@ const sessionQuiet = time.Hour
 // inUse says why a sweep may not take over dir, another session's worktree
 // of a PR's branch, or "" when it may: dir is one of .claude/worktrees, no
 // running process holds its lock, and neither its git files nor its folder
-// changed within sessionQuiet. A session's edits not yet committed stop the
-// fix after this (leftChanges); the main checkout is dk's and never taken.
+// changed within sessionQuiet, and it holds no change, untracked files
+// included. The main checkout is dk's and never taken.
 func inUse(ctx context.Context, dir string) string {
 	root, err := worktreeDir(ctx, "")
 	if err != nil || filepath.Dir(dir) != filepath.Clean(root) {
@@ -1268,6 +1272,11 @@ func inUse(ctx context.Context, dir string) string {
 		if fi, err := os.Stat(f); err == nil && fi.ModTime().After(last) {
 			last = fi.ModTime()
 		}
+	}
+	// a file it writes and has not added moves none of those times; the
+	// status leaves the index as it is, so it does not read as a session
+	if st, err := command(ctx, "git", "--no-optional-locks", "-C", dir, "status", "--porcelain", "--untracked-files=all"); err != nil || st != "" {
+		return "which holds changes not committed"
 	}
 	if ago := time.Since(last); ago < sessionQuiet {
 		return "where a session worked " + ago.Round(time.Minute).String() + " ago"
