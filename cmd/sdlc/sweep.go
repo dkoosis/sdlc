@@ -1312,8 +1312,8 @@ func (s Sweep) reviewElsewhere(ctx context.Context, dir, self string, number int
 	cmd := exec.CommandContext(ctx, self, "review", "--pr", n)
 	// stopped, it is asked to end, and given time to remove its worktree
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.Dir, cmd.WaitDelay = dir, 10*time.Second
-	out, _ := cmd.Output() // its exit is 2 for a PR due none too: its words say which
+	cmd.Dir, cmd.WaitDelay = dir, 30*time.Second // past the reader's own 10s
+	out, _ := cmd.Output()                       // its exit is 2 for a PR due none too: its words say which
 	said := strings.TrimSpace(string(out))
 	s.status.spend(reviewSpent(said))
 	if reviewLine.MatchString(said) || strings.HasPrefix(said, "not ") {
