@@ -149,8 +149,9 @@ const digestEvery = 7 * 24 * time.Hour
 // first time a session starts in it, and starts the digest in the
 // background when one is due, so the banner never waits for GitHub or a
 // model. It returns a line for the session's context when the last digest
-// failed, or "".
-func noteRules(ctx context.Context, vault string) string {
+// failed, or "", and a line for dk's banner for each digest he declined
+// (takeDeclined).
+func noteRules(ctx context.Context, vault string) (failed string, declined []string) {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	if repo, err := commonDir(ctx); err == nil && repo != "" && rulesSeen(repo) == "" {
@@ -158,13 +159,14 @@ func noteRules(ctx context.Context, vault string) string {
 			_ = markRulesSeen(repo, tip)
 		}
 	}
+	declined = takeDeclined() // before the digest starts: what it declines is the next session's
 	if digestDue(time.Now()) {
 		startDigest(ctx, vault)
 	}
 	if why, err := os.ReadFile(digestFailedFile()); err == nil {
-		return "The weekly digest of rule changes for dk failed: " + oneLine(string(why))
+		failed = "The weekly digest of rule changes for dk failed: " + oneLine(string(why))
 	}
-	return ""
+	return failed, declined
 }
 
 // digestDue reports whether a week has passed since the last digest. With
@@ -211,7 +213,9 @@ func startDigest(ctx context.Context, vault string) {
 // the rules seen file holds, drops each change dk would not notice, and
 // writes one sentence for each of the rest, linked to its PR. A digest that
 // fails files nothing and marks nothing seen; the next session start tries
-// again. A repo it cannot read is skipped until next week's digest.
+// again. A repo it cannot read is skipped until next week's digest. Each run
+// first clears the digests dk has answered from his review queue
+// (clearAnswers).
 type Digest struct {
 	Dry   bool `help:"Print the digest for the PRs merged since each repo was last seen; file nothing, mark nothing."`
 	vault string
@@ -228,7 +232,14 @@ func (d Digest) run(ctx context.Context, out io.Writer) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, digestLimit)
 	defer cancel()
+	var uncleared error
+	if !d.Dry {
+		uncleared = clearAnswers(ctx, d.vault)
+	}
 	skipped, err := d.digest(ctx, out)
+	if uncleared != nil {
+		skipped = append(skipped, "clearing answered digests: "+oneLine(uncleared.Error())) // it holds back no digest
+	}
 	switch {
 	case d.Dry:
 		if len(skipped) > 0 {
@@ -462,6 +473,61 @@ func fileDigest(ctx context.Context, vault string, now time.Time, lines []string
 		return fmt.Errorf("mnemd-refine ask: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// clearAnswers deletes each digest question dk has answered from his review
+// queue in vault; one he has not touched stays. A declined one asks for an
+// undo, so it is read and kept (keepDeclined) before anything is deleted,
+// and what the delete prints is kept too: he may answer between the two.
+func clearAnswers(ctx context.Context, vault string) error {
+	if err := keepDeclined(ctx, vault); err != nil {
+		return err
+	}
+	return keepDeclined(ctx, vault, "--clear")
+}
+
+// keepDeclined runs mnemd-refine answers on sdlc's questions, with flags,
+// and records each declined one's title and dk's reason in declinedFile.
+func keepDeclined(ctx context.Context, vault string, flags ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "mnemd-refine", append([]string{"answers", "--nugbase", vault, "--filer", "sdlc", "--json"}, flags...)...) //nolint:gosec // the vault is dk's own folder
+	cmd.WaitDelay = time.Second
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("mnemd-refine answers: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	kept := readLines(declinedFile())
+	for line := range strings.Lines(string(out)) {
+		var a struct {
+			Title    string `json:"title"`
+			Accepted bool   `json:"accepted"`
+			Reason   string `json:"reason"`
+		}
+		if err := json.Unmarshal([]byte(line), &a); err != nil {
+			return fmt.Errorf("mnemd-refine answers: %w", err)
+		}
+		f := []string{oneLine(a.Title), oneLine(a.Reason)}
+		if !a.Accepted && !slices.ContainsFunc(kept, func(k []string) bool { return slices.Equal(k, f) }) {
+			kept = append(kept, f)
+		}
+	}
+	return writeLines(declinedFile(), kept)
+}
+
+// takeDeclined is a line for dk's banner for each digest he declined that no
+// session start has shown, and forgets them: each is shown once.
+func takeDeclined() []string {
+	var lines []string
+	for _, f := range readLines(declinedFile()) {
+		if len(f) == 2 {
+			lines = append(lines, fmt.Sprintf("You declined %q, which asks for an undo: %s", f[0], f[1]))
+		}
+	}
+	_ = os.Remove(declinedFile())
+	return lines
 }
 
 // rulesSeen is the main commit up to which repo's rule changes are filed

@@ -148,8 +148,12 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 		v.next = step{} // the morning is dk's, not bd's
 	}
 	if cli.Hook {
-		if note := noteRules(ctx, cli.Vault); note != "" {
-			v.aside = append(v.aside, note)
+		failed, declined := noteRules(ctx, cli.Vault)
+		if failed != "" {
+			v.aside = append(v.aside, failed)
+		}
+		for _, d := range declined {
+			v.health = append(v.health, [2]string{d, ""}) // dk reads it whole
 		}
 	}
 	agent = banner(v, plain, 80) + skillNote(v.next) + page

@@ -502,7 +502,10 @@ func TestScenarioBannerAsideForAgent(t *testing.T) {
 // that change a rule, each sentence linked to its PR; none when the model
 // keeps no change. No banner, nor the session's context, lists a rule line.
 // A digest that fails files nothing and marks nothing seen, is named in
-// the context and is filed at the next session start (R12).
+// the context and is filed at the next session start (R12). The next digest
+// run deletes each digest dk ticked or declined, keeps one he has not
+// touched, and a session start shows him a declined one and his reason,
+// once.
 func TestScenarioBannerRules(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -710,6 +713,26 @@ cat "$WORLD/digest-reply"`)
 	digest()
 	if len(items()) > 0 || !strings.HasSuffix(marked(), "\t"+tip()+"\n") || exists(state+"rules.digest.failed") {
 		t.Errorf("a digest the model keeps nothing of: %v, seen %q", items(), marked())
+	}
+	question := func(title, accept, reason string) {
+		w.write("vault/logs/review/"+title+".md", "---\nfiler: 'sdlc'\naccept: "+accept+"\nreason: '"+reason+"'\n---\n")
+	}
+	question("week one", "true", " ")
+	question("week two", "false", "undo the green CI wait")
+	question("week three", "false", " ")
+	digest()
+	if got := items(); len(got) != 1 || got[0] != queue+"week three.md" || exists(state+"rules.digest.failed") {
+		t.Errorf("after the next digest run, want the untouched question alone: %v", got)
+	}
+	want := `You declined "week two", which asks for an undo: undo the green CI wait`
+	shown, agent = w.hook()
+	for _, s := range []string{shown, agent} {
+		if !strings.Contains(strings.Join(strings.Fields(s), " "), want) || strings.Contains(s, "week one") {
+			t.Errorf("want %s in:\n%s", want, s)
+		}
+	}
+	if shown, _ := w.hook(); strings.Contains(shown, "week two") {
+		t.Errorf("the decline is shown twice:\n%s", shown)
 	}
 }
 
