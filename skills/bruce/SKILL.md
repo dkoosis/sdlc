@@ -60,6 +60,10 @@ happening" runs Status alone.
    have cut the garden phases, since they failed most nights. The skeptic read `garden.jsonl`
    and found one cause, an expired login, so the cut fell:
    `Skeptic: fell, read garden.jsonl: every failure is one expired login, confidence 90%`.
+   A bead comment that says something does not exist (a file, a feed, an
+   API, an account) and does not name the source it was checked at, or
+   begins `unchecked:`, is not yet a fact: before you split a bead or ask
+   dk on it, check it at its source, or have an agent do so.
    When dk answers in the session before the bead exists, file nothing:
    act on his answer. When dk approves a plan on a needs-dk bead, record
    his words on it, `bd comments add <bead> "dk approved: <his words>"`,
