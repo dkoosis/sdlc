@@ -110,9 +110,10 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 	return write(out, strings.Join(append([]string{head}, lines...), "\n")+"\n")
 }
 
-// state is where b stands, the first that holds: landed, in review, waiting
-// on dk, building, held, stopped, ready, blocked, deferred to a date; else unknown, with what is
-// missing. A claim held by a sweep that has ended is free.
+// state is where b stands, the first that holds: landed (by a merged PR,
+// else, with none, by the result its close reason posts; bd's bare "Closed"
+// posts none), in review, waiting on dk, building, held, stopped, ready,
+// blocked, deferred to a date; else unknown, with what is missing. A claim held by a sweep that has ended is free.
 func (f facts) state(ctx context.Context, b bead) string {
 	if b.Status == statusClosed {
 		p := prFor(f.merged, b.ID)
@@ -121,6 +122,9 @@ func (f facts) state(ctx context.Context, b bead) string {
 		}
 		if p != nil && (p.State == "" || p.State == prMerged) {
 			return "landed as " + p.ref()
+		}
+		if r := strings.TrimSpace(b.CloseReason); p == nil && r != "" && r != "Closed" {
+			return "landed with no PR: " + r // its result posted, as bead text or a reading
 		}
 		return "unknown: closed, but no merged PR names it"
 	}
