@@ -842,7 +842,12 @@ func (s Sweep) late() bool {
 // refusal, like any other failure, leaves the claim, which claim and pick
 // already treat as free once this sweep has ended.
 func unclaim(ctx context.Context, b bead) {
-	ctx = context.WithoutCancel(ctx) // a sweep stopped by ^C still gives it back
+	// a sweep stopped by ^C still gives it back
+	giveBack(context.WithoutCancel(ctx), b)
+}
+
+// giveBack is unclaim within ctx's own bound.
+func giveBack(ctx context.Context, b bead) {
 	_, _ = command(ctx, "bd", "update", b.ID, "--status", "open", "--assignee", "",
 		"--if-assignee", actor(ctx), "--if-status", statusInProgress)
 }
@@ -872,7 +877,7 @@ func (s Sweep) release(ctx context.Context) {
 		switch b := &held[i]; {
 		case s.keeps[b.ID]:
 		case b.Status == statusInProgress:
-			unclaim(ctx, *b)
+			giveBack(ctx, *b)
 		default:
 			_, _ = command(ctx, "bd", "update", b.ID, "--assignee", "", "--if-assignee", actor(ctx))
 		}
