@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -34,6 +35,10 @@ type Sweep struct {
 	ID      string        `arg:"" optional:"" help:"An epic's id: work only on its beads and their PRs, check the epic once they close, and stop; or a bead's id: only that bead and its PR."`
 	T       time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads; 0 merges PRs and builds nothing."`
 	Minutes float64       `default:"90" help:"The longest one builder may run, in minutes."`
+	// PR is how landElsewhere has a sweep in another repo see to a PR there
+	// that closes a bead here: fixed, answered and merged as one of its own
+	// (sdlc-ldcv).
+	PR []int `name:"pr" hidden:"" help:"Give only these PRs their step, and build nothing."`
 	// Silence is the one place the silence limit is set; tests alone change it.
 	// The longest gap between lines in 396 builders' transcripts of 21 days to
 	// 2026-10-31 was 17.4 minutes, a stalled API; the longest in a sdlc ship, 17
@@ -100,6 +105,9 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	defer func() { _ = held.Close() }()
+	if len(s.PR) > 0 {
+		s.T = 0 // it builds nothing
+	}
 	defer keepAwake(ctx)()
 	// a builder runs in its own process group, out of reach of the terminal's
 	// ^C, so the sweep stops it when it is stopped itself, as when the
@@ -206,7 +214,10 @@ func holdSweep(ctx context.Context) (*os.File, error) {
 // fails on it, as before; a sweep that ends before its time is up says the
 // PRs were not read and stops as it would (reread).
 func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, rounds map[int]int) error {
-	nums, err := sweepable(withGHRetries(ctx, 2))
+	nums, err := slices.Clone(s.PR), error(nil)
+	if len(nums) == 0 {
+		nums, err = sweepable(withGHRetries(ctx, 2))
+	}
 	if err != nil {
 		if ctx.Err() != nil || s.T == 0 || s.final {
 			return err
@@ -1128,8 +1139,9 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 
 // landElsewhere merges each open PR in another of dk's repos that closes a
 // bead this sweep covers, from that repo's checkout beside this one, where
-// dk keeps his repos (beadHome): it waits for the PR's CI, then runs sdlc
-// merge there, which closes the bead here. Without it the bead held its
+// dk keeps his repos (beadHome): it runs a sweep of that one PR there,
+// which waits for its CI, fixes it, answers its findings and merges it,
+// closing the bead here. Without it the bead held its
 // epic's other beads until someone merged the PR by hand and started the
 // sweep again (sdlc-paeb). It tries each PR once a head, and says whether
 // it merged any and why each other one is not merged. A failed read of the
@@ -1182,23 +1194,37 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 			}
 			continue
 		}
-		if limit := s.ciLimit(); limit > 0 {
-			if err := write(out, head+"waiting for its CI, limit "+limitText(limit)+"\n"); err != nil {
-				return landed, stuck, err
-			}
-			s.watchCI(ctx, p.URL)
+		// a sweep there sees to it as to one of its own: it waits for its CI
+		// up to what --replay has left, fixes failing CI, answers findings and
+		// merges, where sdlc merge alone refused a PR
+		// with a finding open (sdlc-ldcv); its merge closes the bead here
+		n := strconv.Itoa(p.Number)
+		args := []string{"sweep", "--pr", n, "--dollars", fmt.Sprint(s.Dollars), "--minutes", fmt.Sprint(s.Minutes), "--replay", max(s.ciLimit(), time.Second).String()}
+		if s.Total > 0 {
+			spent, _ := s.status.spending()
+			args = append(args, "--total-dollars", fmt.Sprint(max(s.Total-spent, 0.01)))
 		}
-		said, err := commandIn(ctx, dir, self, "merge", strconv.Itoa(p.Number))
-		// merge fails after GitHub merged it when a later step of settle
-		// fails; the bead it closed holds nothing then
+		ran, err := commandIn(ctx, dir, self, args...)
+		said := strings.TrimSpace(ran)
+		for line := range strings.Lines(ran) {
+			if strings.HasPrefix(line, "#"+n+" ") {
+				said = strings.TrimSpace(strings.TrimPrefix(line, "#"+n+" "+p.Title+": "))
+			}
+		}
+		// its merge may fail after GitHub merged it, when a later step of
+		// settle fails; the bead it closed holds nothing then
 		var now pr
-		switch {
-		case err == nil:
+		state, serr := commandIn(ctx, dir, "gh", "pr", "view", n, "--json", "state")
+		switch merged := serr == nil && json.Unmarshal([]byte(state), &now) == nil && now.State == prMerged; {
+		case merged && err == nil:
 			landed = true
-		case ghJSON(ctx, &now, "pr", "view", p.URL, "--json", "state") == nil && now.State == prMerged:
+		case merged:
 			said, landed = "merged, but: "+err.Error(), true
-		default:
+		case err != nil:
 			said = "not merged: " + err.Error()
+			stuck = append(stuck, head+said)
+		default:
+			said = "not merged: " + said
 			stuck = append(stuck, head+said)
 		}
 		seen[key] = said
@@ -1207,6 +1233,46 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 		}
 	}
 	return landed, stuck, nil
+}
+
+// sessionQuiet is how long a session's worktree must go untouched before a
+// sweep takes it over to fix its PR: the session that opened sdlc #989 had
+// been quiet an hour when its findings were answered by hand (sdlc-ldcv).
+const sessionQuiet = time.Hour
+
+// inUse says why a sweep may not take over dir, another session's worktree
+// of a PR's branch, or "" when it may: dir is one of .claude/worktrees, no
+// running process holds its lock, and neither its git files nor its folder
+// changed within sessionQuiet. A session's edits not yet committed stop the
+// fix after this (leftChanges); the main checkout is dk's and never taken.
+func inUse(ctx context.Context, dir string) string {
+	root, err := worktreeDir(ctx, "")
+	if err != nil || filepath.Dir(dir) != filepath.Clean(root) {
+		return "not one of " + root
+	}
+	list, err := command(ctx, "git", "worktree", "list", "--porcelain")
+	if err != nil {
+		return "its lock not read: " + err.Error()
+	}
+	for _, wt := range worktrees(list) {
+		if wt.path == dir && wt.locked && lockLive(wt.reason) {
+			return "locked by a running session (" + wt.reason + ")"
+		}
+	}
+	gitDir, err := command(ctx, "git", "-C", dir, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return "its git files not read: " + err.Error()
+	}
+	var last time.Time
+	for _, f := range []string{dir, filepath.Join(gitDir, "HEAD"), filepath.Join(gitDir, "index"), filepath.Join(gitDir, "logs", "HEAD")} {
+		if fi, err := os.Stat(f); err == nil && fi.ModTime().After(last) {
+			last = fi.ModTime()
+		}
+	}
+	if ago := time.Since(last); ago < sessionQuiet {
+		return "where a session worked " + ago.Round(time.Minute).String() + " ago"
+	}
+	return ""
 }
 
 // repoBeside is the checkout of p's repo beside this one, named as the repo
@@ -1286,13 +1352,17 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) strin
 		return err.Error()
 	}
 	// a worktree a sweep made, as a builder that shipped the branch left it,
-	// is used again; one any other session made is left to it
+	// is used again; one another session made is left to it while that
+	// session may be in it (inUse). A PR opened by a session gone quiet sat
+	// open until someone answered its findings by hand (sdlc-ldcv).
 	dir, err := checkedOut(ctx, p.Branch)
 	switch {
 	case err != nil:
 		return err.Error()
 	case dir != "" && !swept(dir):
-		return "its branch is checked out in " + dir
+		if why := inUse(ctx, dir); why != "" {
+			return "its branch is checked out in " + dir + ", " + why
+		}
 	case dir == "":
 		if dir, err = worktree(ctx, p.Branch, p.Branch); err != nil {
 			return err.Error()

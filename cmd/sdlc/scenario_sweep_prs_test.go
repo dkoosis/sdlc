@@ -49,15 +49,22 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	w.must(w.dir, "git", "clone", "-q", w.dir+"/plugins.git", plugins)
 	w.must(plugins, "git", "commit", "-q", "--allow-empty", "-m", "one")
 	w.must(plugins, "git", "push", "-q", "origin", "main")
+	w.must(plugins, "git", "push", "-q", "origin", "main:feat")
 	w.write("gh/pr-view-12", strings.Replace(pull(12, "Did it.\n\nCloses: "+bead+"\n"), `"number":12,`, `"number":12,"url":"https://github.com/o/plugins/pull/12",`, 1))
 	next := w.bd("create", "Build more", "--parent", epic, "--silent")
-	w.script("claude", noPlugins+"cat > /dev/null\ntouch \"$WORLD/built\"\n")
+	// its finding, left open, a builder answers in plugins before the
+	// merge, as for a PR of plugins' own (sdlc-ldcv)
+	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+	w.script("claude", noPlugins+`case "$(cat)" in *"/sdlc:findings"*) git rev-parse --show-toplevel > "$WORLD/answered"; echo '{}' > "$WORLD/gh/threads";; *) touch "$WORLD/built";; esac`+"\n")
 	// a PR the search matched that closes no bead of this repo is not merged
 	other := `{"number":13,"title":"fix: y","url":"https://github.com/o/plugins/pull/13","headRefName":"y","baseRefName":"main","body":"Closes: zz-1\n"}`
 	w.write("gh/elsewhere", strings.Replace(foreign, `"nodes":[`, `"nodes":[`+other+`,`, 1))
 	got, err = w.sdlc("", "sweep")
-	if err != nil || !strings.Contains(got, "plugins#12 fix: x: ") || !strings.Contains(got, "closed "+bead+"\n") || !strings.Contains(got, next+" Build more: building") {
+	if err != nil || !strings.Contains(got, "plugins#12 fix: x: #12 feat: x: merged\n") || !strings.Contains(got, next+" Build more: building") {
 		t.Fatalf("the sweep did not merge the PR in plugins and build the epic's next bead: %v\n%s", err, got)
+	}
+	if b, _ := os.ReadFile(w.dir + "/answered"); !strings.Contains(string(b), "/plugins/.claude/worktrees/feat") {
+		t.Errorf("no builder answered the finding in plugins: %q\n%s", b, got)
 	}
 	if strings.Contains(got, "plugins#13") {
 		t.Errorf("the sweep saw to a PR that closes no bead of this repo:\n%s", got)
@@ -1131,6 +1138,31 @@ func TestScenarioSweepLeavesBranchCheckedOutElsewhere(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(w.dir + "/ran"); len(b) > 0 {
 		t.Errorf("a builder ran in %s", b)
+	}
+
+	// a session's worktree among .claude/worktrees is left while the
+	// session may work in it, and taken over once it has been quiet an
+	// hour: a PR another session opened sat open until its findings were
+	// answered by hand (sdlc-ldcv)
+	w.git("worktree", "remove", w.dir+"/session")
+	tree := w.work + "/.claude/worktrees/session"
+	w.git("worktree", "add", "-q", tree, "feat")
+	got, err = w.sdlc("", "sweep", "-t", "0")
+	if err != nil || !strings.Contains(got, "its branch is checked out in "+tree+", where a session worked ") {
+		t.Fatalf("a sweep did not leave a session's worktree it worked in just now: %v\n%s", err, got)
+	}
+	gitDir := w.must(tree, "git", "rev-parse", "--absolute-git-dir")
+	old := time.Now().Add(-2 * time.Hour)
+	for _, f := range []string{tree, gitDir + "/HEAD", gitDir + "/index", gitDir + "/logs/HEAD"} {
+		if err := os.Chtimes(f, old, old); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	if got, _ = w.sdlc("", "sweep", "-t", "0"); !strings.Contains(got, "#5 feat: x: answering its review") {
+		t.Errorf("a sweep did not take over a session's worktree quiet two hours:\n%s", got)
+	}
+	if b, _ := os.ReadFile(w.dir + "/ran"); !strings.Contains(string(b), "/.claude/worktrees/session") {
+		t.Errorf("the builder ran in %q, want the session's worktree", b)
 	}
 }
 
