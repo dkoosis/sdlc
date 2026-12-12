@@ -110,9 +110,13 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 	return write(out, strings.Join(append([]string{head}, lines...), "\n")+"\n")
 }
 
+// dropped is a close reason that says the work was not done: won't do, a
+// duplicate, superseded, abandoned, or sdlc health's own close.
+var dropped = regexp.MustCompile(`(?i)^(won'?t|wontfix|duplicate|superseded|abandon|drop|not (built|done|needed)|sdlc health:)`)
+
 // state is where b stands, the first that holds: landed (by a merged PR,
 // else, with none, by the result its close reason posts; bd's bare "Closed"
-// posts none), in review, waiting on dk, building, held, stopped, ready,
+// posts none, and a dropped reason reads as closed, not built), in review, waiting on dk, building, held, stopped, ready,
 // blocked, deferred to a date; else unknown, with what is missing. A claim held by a sweep that has ended is free.
 func (f facts) state(ctx context.Context, b bead) string {
 	if b.Status == statusClosed {
@@ -124,6 +128,9 @@ func (f facts) state(ctx context.Context, b bead) string {
 			return "landed as " + p.ref()
 		}
 		if r := strings.TrimSpace(b.CloseReason); p == nil && r != "" && r != "Closed" {
+			if dropped.MatchString(r) {
+				return "closed, not built: " + r
+			}
 			return "landed with no PR: " + r // its result posted, as bead text or a reading
 		}
 		return "unknown: closed, but no merged PR names it"
