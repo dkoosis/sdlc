@@ -178,7 +178,7 @@ func buildPrompt(b bead, stopped, terms string) string {
 		shipStep(b.ID) +
 		"4. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\". " +
 		"A claim in it that something does not exist (a file, a feed, an API, an account) names where you looked, as checked at <the source you read>; one you could not check at its source begins unchecked:, so no one splits the bead or asks dk on it unread (sdlc-02ei).\n" +
-		"5. If it has no code left to write and waits only on an action outside this repo, such as a vault pass or dk's tick, build nothing; defer it to the day that action is due, so no builder is launched on it before then: bd defer " + b.ID + " --until <YYYY-MM-DD> --reason \"<what it waits on>\".\n" +
+		"5. If it has no code left to write and waits only on an action outside this repo, such as a vault pass or dk's tick, build nothing; defer it to the day that action is due, so no builder is launched on it before then: bd defer " + b.ID + " --until <YYYY-MM-DD> --reason \"<what it waits on>\". A claim in the reason that something does not exist follows step 4's rule.\n" +
 		"Leave no uncommitted changes.\n" + terms
 }
 

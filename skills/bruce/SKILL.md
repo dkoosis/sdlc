@@ -60,7 +60,7 @@ happening" runs Status alone.
    have cut the garden phases, since they failed most nights. The skeptic read `garden.jsonl`
    and found one cause, an expired login, so the cut fell:
    `Skeptic: fell, read garden.jsonl: every failure is one expired login, confidence 90%`.
-   Read each claim in a bead comment that something does not exist (a
+   Read each claim in a bead comment or defer reason that something does not exist (a
    file, a feed, an API, an account) on its own: it is a fact only when it
    names the source it was checked at. One that names none, or is marked
    `unchecked:`, even beside a checked one, is checked at its source, by
