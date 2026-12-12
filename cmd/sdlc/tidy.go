@@ -427,17 +427,39 @@ func (t *tidier) landing(branch, rev string) string {
 	return "not on main: its " + commits + " are on no remote branch"
 }
 
-// shipped reports whether branch's tip is in one of the merged PR heads,
-// which a squash merge leaves on no remote. A head made on GitHub, such as
-// an update-branch merge, was never fetched; tidy fetches it.
+// shipped reports whether branch's tip, under any empty wip commits
+// (underWIP), is in one of the merged PR heads, which a squash merge leaves
+// on no remote. A head made on GitHub, such as an update-branch merge, was
+// never fetched; tidy fetches it.
 func (t *tidier) shipped(branch string, heads []string) bool {
+	if len(heads) == 0 {
+		return false
+	}
+	tip := t.underWIP(branch)
 	return slices.ContainsFunc(heads, func(h string) bool {
 		if _, err := t.git("cat-file", "-e", h+"^{commit}"); err != nil && t.fetch {
 			_, _ = t.git("fetch", "-q", "origin", h)
 		}
-		_, err := t.git("merge-base", "--is-ancestor", branch, h)
+		_, err := t.git("merge-base", "--is-ancestor", tip, h)
 		return err == nil
 	})
+}
+
+// underWIP is rev without the empty wip commits on top of it: a builder a
+// limit stopped marks where it stopped with one (commitStopped), which holds
+// no work, though no merged PR holds it (sdlc-j7tv).
+func (t *tidier) underWIP(rev string) string {
+	for {
+		out, err := t.git("log", "-1", "--format=%P%n%T%n%s", rev, "--")
+		f := strings.SplitN(out, "\n", 3)
+		if err != nil || len(f) < 3 || !strings.HasPrefix(f[2], "wip: ") || len(strings.Fields(f[0])) != 1 {
+			return rev
+		}
+		if tree, err := t.git("rev-parse", f[0]+"^{tree}"); err != nil || tree != f[1] {
+			return rev
+		}
+		rev = f[0]
+	}
 }
 
 // inMain reports whether merging branch into origin/main, whose tree is

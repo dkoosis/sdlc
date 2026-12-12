@@ -538,7 +538,11 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 			continue
 		}
 		for _, id := range ids {
-			if err := closeBead(ctx, p, id); err != nil {
+			qs, err := closeBead(ctx, p, id)
+			for _, q := range qs {
+				said = append(said, "closed "+q+": dk said go on "+p.ref())
+			}
+			if err != nil {
 				said, ok = append(said, err.Error()), false
 				continue
 			}
