@@ -9,11 +9,13 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/dkoosis/sdlc"
@@ -192,6 +194,10 @@ func (r Review) run(ctx context.Context, out io.Writer) int {
 // whose turn PR r.PR is (claudeReviewAt) and says what it posted,
 // and returns 2 when it posted none.
 func (r Review) post(ctx context.Context, out io.Writer) int {
+	// a signal stops the reviewer and removes its worktree: a sweep sends one
+	// when it is stopped (reviewElsewhere)
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
 	p, _, err := readPR(ctx, strconv.Itoa(r.PR))
 	if err != nil {
 		_ = write(out, "not reviewed: "+err.Error()+"\n")
@@ -219,8 +225,12 @@ func (r Review) post(ctx context.Context, out io.Writer) int {
 		_ = write(out, "#"+strconv.Itoa(r.PR)+" gets no Claude review: "+why+"\n")
 		return 2
 	}
-	said, _ := claudeReviewAt(ctx, p)
-	if write(out, said) != nil || !strings.Contains(said, "posted on #") {
+	said, cost := claudeReviewAt(ctx, p)
+	posted := strings.Contains(said, "posted on #")
+	if !posted && cost > 0 { // paid for all the same: a sweep counts it (reviewSpent)
+		said += fmt.Sprintf("review: $%.2f, posted nothing\n", cost)
+	}
+	if write(out, said) != nil || !posted {
 		return 2
 	}
 	return 0
