@@ -52,6 +52,26 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	w.must(plugins, "git", "push", "-q", "origin", "main:feat")
 	w.write("gh/pr-view-12", strings.Replace(pull(12, "Did it.\n\nCloses: "+bead+"\n"), `"number":12,`, `"number":12,"url":"https://github.com/o/plugins/pull/12",`, 1))
 	next := w.bd("create", "Build more", "--parent", epic, "--silent")
+	// a PR in plugins whose rating calls for a Claude review gets it before
+	// the sweep leaves it unmerged, so no one runs sdlc review --pr there
+	// (sdlc-mjfj)
+	head := w.must(plugins, "git", "rev-parse", "HEAD")
+	reviewed, err := os.ReadFile(w.dir + "/gh/pr-view-12")
+	must(t, err)
+	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
+	w.write("gh/rating", "medium: it changes 60 lines of code")
+	// its sdlc/review status is where the rating is read
+	reviewed = []byte(strings.Replace(string(reviewed), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
+	w.write("gh/pr-view-12", strings.TrimSuffix(string(reviewed), "}")+`,"headRefOid":"`+strings.TrimSpace(head)+`"}`)
+	w.write("answer", string(marshalOrPanic(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": `{"findings":0}`}))+"\n")
+	w.script("claude", noPlugins+"cat > /dev/null\ncat \"$WORLD/answer\"")
+	got, err = w.sdlc("", "sweep")
+	if posted, _ := os.ReadFile(w.dir + "/gh/posted"); !strings.Contains(string(posted), "Review: claude/opus") || !strings.Contains(got, "plugins#12 fix: x: review: $0.03 ") {
+		t.Fatalf("the sweep left the PR in plugins with no Claude review: %v\n%s\nposted: %s", err, got, posted)
+	}
+	// reviewed, as GitHub would now show it
+	w.write("gh/pr-view-12", strings.TrimSuffix(string(reviewed), "}")+`,"reviews":[{"author":{"login":"dkoosis"},"body":"Review: claude/opus via cli","state":"COMMENTED"}]}`)
+
 	// its finding, left open, a builder answers in plugins before the
 	// merge, as for a PR of plugins' own (sdlc-ldcv)
 	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
