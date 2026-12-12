@@ -79,7 +79,9 @@ func TestSkillsWriteTerseBeads(t *testing.T) {
 	// contract change cites a decision (R45)
 	for path, source := range map[string]string{"skills/epic/SKILL.md": "(source: mine)", "skills/task/SKILL.md": "`Source: …`"} {
 		text := strings.Join(strings.Fields(readRepoFile(t, path)), " ")
-		for _, want := range []string{source, "`Follows: <id>` or `Reopens: <id>`", "Only a `dk:` source makes a MUST"} {
+		// a dk source is his own dated words read where he wrote them, never
+		// a plan, summary or Claude's text; else it is mine, a proposal
+		for _, want := range []string{source, "`Follows: <id>` or `Reopens: <id>`", "Only a `dk:` source makes a MUST", "read in his own message or transcript", "A plan step, a summary or your own earlier text is not dk", "marked as your proposal"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s lacks %q", path, want)
 			}
