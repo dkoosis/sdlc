@@ -521,9 +521,9 @@ esac
 	}
 }
 
-// A builder that opens its PR and then fails, its worktree clean, keeps its
-// bead held: the PR holds its work, so the sweep gives back only a bead no
-// PR on GitHub names (sdlc-tup9).
+// A sweep releases its claims as it exits, so a plain bd close needs no
+// --force (sdlc-7z3s): so too on a bead whose builder opened its PR and then
+// failed, which the sweep holds while it runs (sdlc-tup9).
 func TestScenarioSweepBuilderFailsAfterItsPR(t *testing.T) {
 	w := newWorld(t)
 	_, id := w.epic()
@@ -538,9 +538,11 @@ exit 1`)
 	if len(b) != 1 {
 		t.Fatalf("bd show gave %d beads, want 1", len(b))
 	}
-	if b[0].Status != statusInProgress || !strings.HasPrefix(b[0].Assignee, "sweep-") {
-		t.Errorf("the bead whose PR is open is %s, held by %q; want in_progress, held by the sweep", b[0].Status, b[0].Assignee)
+	if b[0].Status != "open" || b[0].Assignee != "" {
+		t.Errorf("after the sweep the bead whose PR is open is %s, held by %q; want open, held by no one", b[0].Status, b[0].Assignee)
 	}
+	w.bd("close", id) // fails the test if a claim refuses it
+
 }
 
 // A builder that ends while the sweep answers another builder's PR is no
