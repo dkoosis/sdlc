@@ -327,8 +327,21 @@ exit 0`,
 	"claude": noPlugins,
 	// mnemd-refine ask files a question in $3's review queue under mnemd's four headings, as
 	// TestReviewQueueContract holds it to the real one: it refuses a title already there, and
-	// all with $WORLD/refine-refuses
+	// all with $WORLD/refine-refuses. answers prints the ticked and declined questions, and
+	// with --clear deletes them
 	"mnemd-refine": `echo "$*" >> "$WORLD/refine.log"
+if [ "$1 $2 $4 $5 $6" = "answers --nugbase --filer sdlc --json" ]; then
+for f in "$3"/logs/review/*.md; do
+[ -e "$f" ] && grep -q "^filer: .*sdlc" "$f" || continue
+a=false; grep -q "^accept: true" "$f" && a=true
+r=$(sed -n "s/^reason: *'\(.*\)'$/\1/p" "$f" | sed 's/^ *//; s/ *$//')
+[ $a = true ] || [ -n "$r" ] || continue
+t=$(basename "$f" .md)
+jq -cn --arg t "$t" --arg r "$r" --argjson a $a '{filer:"sdlc",title:$t,path:"logs/review/\($t).md",accepted:$a,reason:$r}'
+[ "$7" = --clear ] && rm "$f"
+done
+exit 0
+fi
 [ "$1 $2" = "ask --nugbase" ] || exit 2
 [ -e "$WORLD/refine-refuses" ] && { echo "mnemd-refine: ask: question: refused" >&2; exit 1; }
 q=$(cat); t=$(printf %s "$q" | jq -r .title); f="$3/logs/review/$t.md"

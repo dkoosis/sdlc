@@ -147,9 +147,17 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	if page != "" {
 		v.next = step{} // the morning is dk's, not bd's
 	}
+	var declined [][]string
 	if cli.Hook {
-		if note := noteRules(ctx, cli.Vault); note != "" {
-			v.aside = append(v.aside, note)
+		var failed string
+		failed, declined = noteRules(ctx, cli.Vault)
+		if failed != "" {
+			v.aside = append(v.aside, failed)
+		}
+		for _, d := range declined {
+			if len(d) == 2 { // dk reads it whole
+				v.health = append(v.health, [2]string{fmt.Sprintf("You declined %q, which asks for an undo: %s", d[0], d[1]), ""})
+			}
 		}
 	}
 	agent = banner(v, plain, 80) + skillNote(v.next) + page
@@ -170,6 +178,7 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	} else {
 		shown = banner(v, bannerStyle(), <-width)
 	}
+	forgetDeclined(declined) // the banner is built: a hook that timed out before now still has them
 	return shown, agent, nil
 }
 

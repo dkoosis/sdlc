@@ -28,6 +28,10 @@ func digestFile() string { return filepath.Join(stateDir(), "rules.digest") }
 // digestFailedFile holds why the last digest failed; none once one is filed.
 func digestFailedFile() string { return filepath.Join(stateDir(), "rules.digest.failed") }
 
+// declinedFile holds each digest dk declined until a session start shows it
+// to him, a line "title<TAB>reason" each.
+func declinedFile() string { return filepath.Join(stateDir(), "rules.declined") }
+
 // benchFile is the record of who is out of budget, a line
 // "name<TAB>until<TAB>why" each, written by sdlc when a bot says so
 // (benchNotices); a line without why still reads. It is outside the plugin,

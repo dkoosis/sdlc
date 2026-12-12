@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -48,7 +49,9 @@ func TestRuleProse(t *testing.T) {
 
 // The scenarios' fake mnemd-refine files a question as the real one does:
 // the same four headings and words from "## What changes" on, and a second
-// question with the same title refused as already in the queue. CI
+// question with the same title refused as already in the queue; and answers
+// them: a ticked and a declined question printed, an untouched one left
+// out, and the two deleted with --clear. CI
 // installs no mnemd, so there it is skipped.
 func TestReviewQueueContract(t *testing.T) {
 	refine, err := exec.LookPath("mnemd-refine")
@@ -84,6 +87,45 @@ func TestReviewQueueContract(t *testing.T) {
 		if !strings.Contains(again, "already in the queue") {
 			t.Errorf("a second ask of the same title: %s", again)
 		}
+	}
+	answer := func(bin, nugbase string) string {
+		queue := filepath.Join(nugbase, "logs", "review")
+		asked, err := filepath.Glob(filepath.Join(queue, "*.md"))
+		must(t, err)
+		if len(asked) != 1 {
+			t.Fatalf("want the one question asked: %v", asked)
+		}
+		b, err := os.ReadFile(asked[0])
+		must(t, err)
+		// dk's answer, in the properties mnemd writes; the fake writes neither until answered
+		head := func(id, accept, reason string) []byte {
+			s := strings.NewReplacer("accept: false\n", "", "reason: ' '\n", "").Replace(string(b))
+			s = regexp.MustCompile(`(?m)^id: .*$`).ReplaceAllString(s, "id: '"+id+"'") // mnemd deletes a nug by its id
+			return []byte(strings.Replace(s, "---\n", "---\naccept: "+accept+"\nreason: '"+reason+"'\n", 1))
+		}
+		for name, body := range map[string][]byte{"ticked": head("aaaaaaaaaaaa", "true", " "), "declined": head("bbbbbbbbbbbb", "false", "undo it"), "untouched": head("cccccccccccc", "false", " ")} {
+			must(t, os.WriteFile(filepath.Join(queue, name+".md"), body, 0o600))
+		}
+		must(t, os.Remove(asked[0]))
+		var said strings.Builder
+		for _, flags := range [][]string{nil, {"--clear"}, nil} {
+			cmd := exec.Command(bin, append([]string{"answers", "--nugbase", nugbase, "--filer", "sdlc", "--json"}, flags...)...)
+			cmd.Env = append(os.Environ(), "WORLD="+dir)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("%s answers: %v: %s", bin, err, out)
+			}
+			said.WriteString("answers " + strings.Join(flags, " ") + ":\n" + string(out))
+		}
+		left, err := filepath.Glob(filepath.Join(queue, "*.md"))
+		must(t, err)
+		for _, f := range left {
+			said.WriteString("left " + filepath.Base(f) + "\n")
+		}
+		return said.String()
+	}
+	if got, want := answer(refine, filepath.Join(dir, "real")), answer(fake, filepath.Join(dir, "fake")); got != want {
+		t.Errorf("mnemd-refine answers\n%s\nthe fake answers\n%s", got, want)
 	}
 }
 
