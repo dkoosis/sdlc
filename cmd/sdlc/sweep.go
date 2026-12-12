@@ -1258,13 +1258,6 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 		case s.Total > 0:
 			args = append(args, "--total-dollars", fmt.Sprint(max(s.Total-spent, 0.01)))
 		}
-		// a PR whose Claude review is due is held until one is posted; posting
-		// it first lets the sweep there merge it in this pass (sdlc-mjfj)
-		if line := s.reviewElsewhere(ctx, dir, self, p.Number); line != "" {
-			if err := write(out, head+line+"\n"); err != nil {
-				return landed, stuck, err
-			}
-		}
 		ran, err := commandIn(ctx, dir, self, args...)
 		said := strings.TrimSpace(ran)
 		for line := range strings.Lines(ran) {
@@ -1337,35 +1330,6 @@ func inUse(ctx context.Context, dir string) string {
 	}
 	if ago := time.Since(last); ago < sessionQuiet {
 		return "where a session worked " + ago.Round(time.Minute).String() + " ago"
-	}
-	return ""
-}
-
-// reviewElsewhere posts the Claude review on PR number of the checkout dir,
-// when its rating calls for one, with that checkout's sdlc review --pr, which
-// posts none unless it is due. A PR whose head is still to change (a draft, a
-// conflict, CI not green, changes asked for) gets none yet: it has one
-// reviewer. It says what was posted or why the read failed, one line, else "".
-func (s Sweep) reviewElsewhere(ctx context.Context, dir, self string, number int) string {
-	n := strconv.Itoa(number)
-	raw, err := commandIn(ctx, dir, "gh", "pr", "view", n, "--json", prFields)
-	var p pr
-	if err != nil || json.Unmarshal([]byte(raw), &p) != nil {
-		return "" // merge reads it next, and says why it cannot
-	}
-	benchNotices(p, time.Now()) // a bot out of reviews leaves this one to Claude
-	if p.Draft || p.Mergeable == conflicting || p.ci() != "green" || p.ReviewDecision == "CHANGES_REQUESTED" {
-		return ""
-	}
-	cmd := exec.CommandContext(ctx, self, "review", "--pr", n)
-	// stopped, it is asked to end, and given time to remove its worktree
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.Dir, cmd.WaitDelay = dir, 30*time.Second // past the reader's own 10s
-	out, _ := cmd.Output()                       // its exit is 2 for a PR due none too: its words say which
-	said := strings.TrimSpace(string(out))
-	s.status.spend(reviewSpent(said))
-	if reviewLine.MatchString(said) || strings.HasPrefix(said, "not ") {
-		return strings.ReplaceAll(said, "\n", "; ")
 	}
 	return ""
 }
@@ -1723,8 +1687,14 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		headSb1279.WriteString(n.name + " benched until " + n.until + "; ")
 	}
 	head += headSb1279.String()
+	// posted is the line of the Claude review this step posted, which
+	// starts the PR's line from then on
+	posted := ""
 	// said is the PR's line and its entry in the status
 	said := func(outcome, why string) (string, item) {
+		if posted != "" {
+			why = posted + "; " + why
+		}
 		if outcome == outcomeLeft && p.Mergeable == conflicting {
 			why += conflictFiles(ctx, p.Branch)
 		}
@@ -1778,6 +1748,8 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		}
 	}
 	stuck()
+	// a posted Claude review ends the ask: the PR's step is taken once more
+step:
 	// conflicted: update-branch found the conflict, so the rebase runs now;
 	// put off, the later pass would bring it up to main again
 	for updated, conflicted := false, false; do == "fix" || do == "update" || do == "restart"; {
@@ -1910,9 +1882,24 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return said("merged", strings.Join(append(replayed, "merged"), "; "))
 	case "ask":
 		if b.name == claude.name {
+			if posted != "" { // the next read sees it
+				return said("waiting", "waiting: GitHub does not list its Claude review yet")
+			}
 			line, cost := claudeReviewAt(ctx, p)
 			s.status.spend(cost)
-			return said("waiting", strings.ReplaceAll(strings.TrimSpace(line), "\n", "; "))
+			line = strings.ReplaceAll(strings.TrimSpace(line), "\n", "; ")
+			if !strings.Contains(line, "posted on #") {
+				return said("waiting", line)
+			}
+			// posted, it no longer holds the PR: its step is taken again,
+			// so a -t 0 sweep merges it, or answers its findings, now
+			posted = line
+			if p, threads, err = readPR(ctx, n); err != nil {
+				return said("failed", "not read again: "+err.Error())
+			}
+			do, b, why = sweepStep(p, threads, bench)
+			stuck()
+			goto step
 		}
 		if _, err := command(ctx, "gh", b.askArgs(n)...); err != nil {
 			return said("failed", "not asked: "+err.Error())
