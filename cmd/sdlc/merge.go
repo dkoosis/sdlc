@@ -735,7 +735,7 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 			if q.Status == statusClosed {
 				continue
 			}
-			if _, err := bd("close", q.ID, "--reason", "answered: dk said go on "+p.ref()); err != nil {
+			if _, err := bd("close", q.ID, "--reason", "closed with "+id+": "+p.ref()+" merged on dk's go"); err != nil {
 				return qs, "", err
 			}
 			qs = append(qs, q.ID)
