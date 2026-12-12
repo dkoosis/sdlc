@@ -24,7 +24,7 @@ So that: "dk's attention": dk sees from a title what the work delivers and so wh
 
 Check: `skills/task/references/title.md` states the rule. `TestScenarioTitle` gives a title the cold read.
 
-**R22.** `sdlc title` MUST give a title one cold read against its `--goal`, by the most capable model configured, not the session's own, for the task, epic and bug recipes to run before `bd create`. A first reader, who sees the North Star, the epic's title and `skills/task/references/title.md` but never the goal, says what the work delivers, any word it could not place and any style rule the title breaks. A second reader, who sees that reading and the goal but not the title, flags only a reading that would mislead dk about the work or leave him unable to tell.
+**R22.** `sdlc title` MUST give a title one cold read against its `--goal`, by the most capable model configured, not the session's own, for the task, epic and bug recipes to run before `bd create`. A first reader, who sees the North Star, the epic's title and `skills/task/references/title.md` but never the goal, says what the work delivers, any word it could not place and any style rule the title breaks. A second reader, who sees that reading and the goal but not the title, flags only a reading that would mislead dk about the work or leave him unable to tell. It MUST also flag each `~/` or absolute path in the title or goal that lies in no git repo, since no builder can open a PR for a bead that targets it (sdlc-fa9n).
 
 - The read is advice: a flag, a style note or a read that cannot run each print and exit 0. Nothing else reads titles with a model.
 - A script MUST check a title's length (80 characters) and a PR title's type, with no model; ship refuses a PR title that fails it.

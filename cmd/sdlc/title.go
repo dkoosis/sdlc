@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -60,7 +62,48 @@ func (t Title) run(ctx context.Context, out io.Writer) int {
 		return 1
 	}
 	_ = write(out, readTitle(ctx, t.Parent, t.Goal, t.Text))
+	for _, p := range outsideRepos(t.Text + "\n" + t.Goal) {
+		_ = write(out, "  outside any git repo: "+p+": no builder can open a PR for it; file the bead in the repo that holds the file, or edit it by hand\n")
+	}
 	return 0
+}
+
+// filePath is a path that starts with ~/ or /, after the start of the text,
+// a space, a quote or a bracket, less any trailing punctuation.
+var filePath = regexp.MustCompile("(?:^|[\\s\"'`(])((?:~|/[^\\s\"'`/]+)/[^\\s\"'`),;]*[^\\s\"'`),;.:!?])")
+
+// outsideRepos is each path text names that lies in no git repo, so a bead
+// whose target it is cannot be built into a PR (sdlc-fa9n). A path that does
+// not exist yet is judged by the nearest folder above it that does.
+func outsideRepos(text string) []string {
+	home, _ := os.UserHomeDir()
+	var out []string
+	for _, m := range filePath.FindAllStringSubmatch(text, -1) {
+		p := m[1]
+		abs := p
+		if rest, ok := strings.CutPrefix(p, "~/"); ok {
+			if home == "" {
+				continue
+			}
+			abs = filepath.Join(home, rest)
+		}
+		if !inRepo(abs) && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// inRepo reports whether path, or a folder above it, holds a .git.
+func inRepo(path string) bool {
+	for dir := filepath.Clean(path); ; dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			return true
+		}
+		if dir == filepath.Dir(dir) {
+			return false
+		}
+	}
 }
 
 // coldReadModel is the model that reads a title cold: the most capable one
@@ -184,7 +227,7 @@ func askJSON(ctx context.Context, model, prompt string, v any) (float64, error) 
 }
 
 // sdlc title is one of the commands; its place orders --help.
-var _ = addCommand(40, "title", "Give a title a cold read, as advice: one reader says what the title delivers, a second compares that with --goal. Print the read's cost, whether it is flagged and why, and any style note. Exit 1 only when the title is over 80 characters.", func() cmd { return &Title{} })
+var _ = addCommand(40, "title", "Give a title a cold read, as advice: one reader says what the title delivers, a second compares that with --goal. Print the read's cost, whether it is flagged and why, any style note and each path named that lies in no git repo. Exit 1 only when the title is over 80 characters.", func() cmd { return &Title{} })
 
 func (t Title) do(ctx context.Context, e env) int {
 	return t.run(ctx, e.out)
