@@ -910,6 +910,9 @@ func TestScenarioSweepAnswersFindings(t *testing.T) {
 			if rounds := strings.Count(tt.want, "answering"); strings.Count(string(p), "/sdlc:findings") != rounds || strings.Count(string(p), "changes.feat\n") != rounds {
 				t.Errorf("the builder was not run %d times on the PR's branch with the findings prompt: %s", rounds, p)
 			}
+			if !strings.Contains(string(p), "stops at 90 minutes or $5,") {
+				t.Errorf("the builder was not told the limits it runs under: %s", p)
+			}
 		})
 	}
 }
