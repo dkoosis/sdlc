@@ -1,4 +1,4 @@
-ex-e notes app saves and lists notes: 1 of 11 landed, 5 runs, $3.40 so far
+ex-e notes app saves and lists notes: 2 of 17 landed, 5 runs, $3.40 so far
 ex-e waits on dk: review the words it shows the client's user (7 lines)
 ex-e.1 note saves to disk: landed as #11
 ex-e.2 notes list shows newest first: in review as #12
@@ -11,4 +11,10 @@ ex-e.8 note tags show in the list: unknown: in progress, but no claim, branch or
 ex-e.9 review the words ex-e shows the client's user (7 lines): waiting on dk
 ex-e.10 notes print: deferred until 2026-11-30
 ex-e.11 notes share: unknown: deferred, but neither ready nor blocked
+ex-e.12 notes reading is posted: landed with no PR: posted the week's reading: 40 notes saved
+ex-e.13 notes cache is cleared: unknown: closed, but no merged PR names it
+ex-e.14 notes export to PDF: closed, not built: won't do: duplicate of ex-e.7
+ex-e.15 notes import: closed, not built: split into ex-e.16 and ex-e.17
+ex-e.16 notes variant B: closed, not built: sdlc health closed tournament ex-e: no variant moved the measure
+ex-e.17 which notes store?: closed, not built: hold ended: PR #9 merged
 not on GitHub: ex-e.3-note-title-is-trimmed: 2 commits, 1 uncommitted file

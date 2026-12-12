@@ -16,7 +16,9 @@ import (
 // sdlc status <epic> says where each of its beads stands, its work not on
 // GitHub and its runs' cost, as status.golden holds; a claim held by a sweep
 // that has ended reads as ready, and a bead deferred to a date as deferred
-// until that date. It names no requirement and asks bd, git
+// until that date. A bead closed with no PR but a posted result, its close
+// reason, counts as landed; one closed with bd's bare "Closed", or as won't
+// do, does not. It names no requirement and asks bd, git
 // and gh for nothing that writes (R47).
 func TestScenarioStatus(t *testing.T) {
 	w := newWorld(t)
@@ -36,6 +38,12 @@ func TestScenarioStatus(t *testing.T) {
 		bead("ex-e.9", "review the words ex-e shows the client's user (7 lines)", "open", `,"labels":["needs-dk"]`),
 		`{"id":"ex-e.10","title":"notes print","status":"deferred","parent":"ex-e","issue_type":"task","created_at":"2026-11-01T00:00:10Z","defer_until":"2026-11-30T12:00:00Z"}`,
 		`{"id":"ex-e.11","title":"notes share","status":"deferred","parent":"ex-e","issue_type":"task","created_at":"2026-11-01T00:00:11Z"}`,
+		`{"id":"ex-e.12","title":"notes reading is posted","status":"closed","parent":"ex-e","issue_type":"task","created_at":"2026-11-01T00:00:12Z","close_reason":"posted the week's reading: 40 notes saved"}`,
+		`{"id":"ex-e.13","title":"notes cache is cleared","status":"closed","parent":"ex-e","issue_type":"task","created_at":"2026-11-01T00:00:13Z","close_reason":"Closed"}`,
+		`{"id":"ex-e.14","title":"notes export to PDF","status":"closed","parent":"ex-e","issue_type":"task","created_at":"2026-11-01T00:00:14Z","close_reason":"won't do: duplicate of ex-e.7"}`,
+		`{"id":"ex-e.15","title":"notes import","status":"closed","parent":"ex-e","issue_type":"task","created_at":"2026-11-01T00:00:15Z","close_reason":"split into ex-e.16 and ex-e.17"}`,
+		`{"id":"ex-e.16","title":"notes variant B","status":"closed","parent":"ex-e","issue_type":"task","created_at":"2026-11-01T00:00:16Z","close_reason":"sdlc health closed tournament ex-e: no variant moved the measure"}`,
+		`{"id":"ex-e.17","title":"which notes store?","status":"closed","parent":"ex-e","issue_type":"task","created_at":"2026-11-01T00:00:17Z","close_reason":"hold ended: PR #9 merged"}`,
 		`{"id":"ox-1","title":"another epic's bead","status":"open","issue_type":"task"}`,
 		`{"id":"ox-2","title":"a bead whose question waits","status":"open","issue_type":"task"}`,
 		`{"id":"ox-2.1","title":"which store?","status":"open","parent":"ox-2","issue_type":"task","labels":["needs-dk"]}`,
