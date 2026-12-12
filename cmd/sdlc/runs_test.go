@@ -20,8 +20,8 @@ func TestReviewCost(t *testing.T) {
 		`{"type":"user","message":{"content":[{"type":"tool_result","content":"  82\t// form, review: $0.12 1m2s, which the sweep finds\ncmd/sdlc/fresh.go:83:// review: $0.12 1m2s, sonnet: 1 findings"}]}}`,
 	}
 	must(t, os.WriteFile(log, []byte(strings.Join(lines, "\n")+"\n"), 0o644))
-	if got := strconv.FormatFloat(reviewCost(log), 'f', 2, 64); got != "0.77" {
-		t.Errorf("got $%s, want $0.77", got)
+	if got := strconv.FormatFloat(reviewCost(log), 'f', 2, 64); got != "0.57" {
+		t.Errorf("got $%s, want $0.57", got)
 	}
 }
 

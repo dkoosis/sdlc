@@ -31,7 +31,11 @@ description, written for Claude (README, Two readers). The template is
      `(source: dk said: "<quote>", <date>)` or `(source: mine)`. Only a
      `dk:` source makes a MUST; the rest is proposed until dk rules, so a
      passing remark does not harden into a rule he then reverses
-     (decision 0ae5f010711e; SPEC.md R45). When the epic closes, an agent
+     (decision 0ae5f010711e; SPEC.md R45). A `dk said:` quote is his
+     words, read in his own message or transcript, with the date he wrote
+     them. A plan step, a summary or your own earlier text is not dk, even
+     when he let it stand: its source is `mine`, and a Given or criterion
+     that carries it is marked as your proposal. When the epic closes, an agent
      opens a PR to SPEC.md holding those lines and nothing else, and it
      waits for dk.
    - Acceptance Criteria are plain sentences, one a line, each naming what

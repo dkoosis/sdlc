@@ -50,8 +50,8 @@ func TestNarrateWholeLine(t *testing.T) {
 // build (sdlc-e5w7). The tests check commands, not the prompt's wording, so a
 // reword of its prose leaves them green (sdlc-v2y3.53).
 func TestBuildPrompt(t *testing.T) {
-	prompt := buildPrompt(bead{ID: "e.7"}, "", "")
-	for _, want := range []string{"sdlc start e.7", "go test -run", "sdlc ship --commit <file> --closes e.7", `bd comments add e.7 "`} {
+	prompt := buildPrompt(bead{ID: "e.7"}, "", "", "")
+	for _, want := range []string{"sdlc start e.7", "go test -run", "sdlc ship --commit <file> --closes e.7", `bd comments add e.7 "`, "checked at <the source you read>", "unchecked:", "the reason that something does not exist follows step 4"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
@@ -59,7 +59,17 @@ func TestBuildPrompt(t *testing.T) {
 	if strings.Contains(prompt, "replay") {
 		t.Errorf("a bead with no replay is told of one: %q", prompt)
 	}
-	replayed := buildPrompt(bead{ID: "e.7", Acceptance: "- [ ] recall holds.\nReplay: `make replay`"}, "", "")
+	// it is told its limits are a backstop for the whole work, and a fault in
+	// its tools is reported on the bead and in its last words, apart from
+	// step 4's decision for dk (sdlc-ho10)
+	limited := buildPrompt(bead{ID: "e.7"}, "", "", limitsPrompt(90, 5))
+	for _, want := range []string{"stops at 90 minutes or $5,", "Use the time and money the acceptance criteria need", "commit what you have and say in your last message what is left",
+		"a missing file, a credential that fails, a tool that fails without saying so", `in a comment on the bead (bd comments add e.7 "…") and in your last message`, "not step 4's decision for dk"} {
+		if !strings.Contains(limited, want) {
+			t.Errorf("the prompt lacks %q:\n%s", want, limited)
+		}
+	}
+	replayed := buildPrompt(bead{ID: "e.7", Acceptance: "- [ ] recall holds.\nReplay: `make replay`"}, "", "", "")
 	if !strings.Contains(replayed, "Its replay, `make replay`, is not yours to run: after you ship, the sweep runs it on the PR") {
 		t.Errorf("the prompt does not leave the bead's replay to the sweep: %q", replayed)
 	}
@@ -127,7 +137,7 @@ func TestRunBuilderStopsChildren(t *testing.T) {
 // it, whatever it holds.
 func TestFixPromptQuotesTitle(t *testing.T) {
 	title := "fix: dk's `$HOME` stays"
-	_, prompt := fixPrompt(pr{Number: 9, Title: title, Branch: "b"})
+	_, prompt := fixPrompt(pr{Number: 9, Title: title, Branch: "b"}, "")
 	_, cmd, _ := strings.Cut(prompt, "push: ")
 	cmd, _, _ = strings.Cut(cmd, " < /dev/null")
 	got, err := exec.Command("sh", "-c", "printf %s "+strings.TrimPrefix(cmd, "sdlc ship --commit <file> --closes none --title ")).Output()
@@ -147,9 +157,13 @@ func TestFixPromptFitsTheWait(t *testing.T) {
 		{"CI failing", "fixing its CI", "gh run rerun <run id> --failed", pr{Number: 9, Checks: []check{{Status: "COMPLETED", Conclusion: "FAILURE"}}}},
 		{"findings", "answering its review", "/sdlc:findings", pr{Number: 9, Checks: []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}}}},
 	} {
-		doing, prompt := fixPrompt(tt.pr)
+		limits := limitsPrompt(90, 5)
+		doing, prompt := fixPrompt(tt.pr, limits)
 		if doing != tt.doing || !strings.Contains(prompt, tt.want) {
 			t.Errorf("%s: got %q and a prompt without %q", tt.name, doing, tt.want)
+		}
+		if !strings.Contains(prompt, limits) { // the fix runs under the build's limits (sdlc-ho10)
+			t.Errorf("%s: the prompt does not name its limits: %q", tt.name, prompt)
 		}
 		if strings.Contains(prompt, "run make check") || strings.Contains(prompt, "Reproduce it with make check") {
 			t.Errorf("%s: the prompt runs the full gate, which sdlc ship runs (R40): %q", tt.name, prompt)

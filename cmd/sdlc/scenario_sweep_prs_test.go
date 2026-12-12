@@ -52,9 +52,10 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	w.must(plugins, "git", "push", "-q", "origin", "main:feat")
 	w.write("gh/pr-view-12", strings.Replace(pull(12, "Did it.\n\nCloses: "+bead+"\n"), `"number":12,`, `"number":12,"url":"https://github.com/o/plugins/pull/12",`, 1))
 	next := w.bd("create", "Build more", "--parent", epic, "--silent")
-	// a PR in plugins whose rating calls for a Claude review gets it before
-	// the sweep leaves it unmerged, so no one runs sdlc review --pr there
-	// (sdlc-mjfj)
+	// a PR in plugins whose rating calls for a Claude review gets it from
+	// the sweep there, in its ask step, which then takes the PR's step once
+	// more (sdlc-mjfj, sdlc-zrj3); GitHub not listing the review yet, the PR
+	// waits for the next sweep and is not failed
 	head := w.must(plugins, "git", "rev-parse", "HEAD")
 	reviewed, err := os.ReadFile(w.dir + "/gh/pr-view-12")
 	must(t, err)
@@ -66,22 +67,29 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	w.write("answer", string(marshalOrPanic(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": `{"findings":0}`}))+"\n")
 	w.script("claude", noPlugins+"cat > /dev/null\ncat \"$WORLD/answer\"")
 	got, err = w.sdlc("", "sweep")
-	if posted, _ := os.ReadFile(w.dir + "/gh/posted"); !strings.Contains(string(posted), "Review: claude/opus") || !strings.Contains(got, "plugins#12 fix: x: review: $0.03 ") {
+	if posted, _ := os.ReadFile(w.dir + "/gh/posted"); !strings.Contains(string(posted), "Review: claude/opus") || !strings.Contains(got, ": review: $0.03 0s, opus: 0 findings, posted on #12; waiting: GitHub does not list its Claude review yet\n") {
 		t.Fatalf("the sweep left the PR in plugins with no Claude review: %v\n%s\nposted: %s", err, got, posted)
 	}
-	// reviewed, as GitHub would now show it
-	w.write("gh/pr-view-12", strings.TrimSuffix(string(reviewed), "}")+`,"reviews":[{"author":{"login":"dkoosis"},"body":"Review: claude/opus via cli","state":"COMMENTED"}]}`)
+	// unreviewed again, it is due a Claude review, which GitHub lists once
+	// posted (pr-view-12.posted): the sweep posts it and, in the same step,
+	// sees to the PR's finding and merges it. The fake lists a posted review
+	// at once; no test reaches GitHub, which needs dk's token
+	w.write("gh/pr-view-12.posted", strings.TrimSuffix(string(reviewed), "}")+`,"reviews":[{"author":{"login":"dkoosis"},"body":"Review: claude/opus via cli","state":"COMMENTED"}]}`)
+	must(t, os.Remove(w.dir+"/gh/posted"))
 
 	// its finding, left open, a builder answers in plugins before the
 	// merge, as for a PR of plugins' own (sdlc-ldcv)
 	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
-	w.script("claude", noPlugins+`case "$(cat)" in *"/sdlc:findings"*) git rev-parse --show-toplevel > "$WORLD/answered"; echo '{}' > "$WORLD/gh/threads";; *) touch "$WORLD/built";; esac`+"\n")
+	w.script("claude", noPlugins+`case "$(cat)" in *"/sdlc:findings"*) git rev-parse --show-toplevel > "$WORLD/answered"; echo '{}' > "$WORLD/gh/threads";; *) touch "$WORLD/built"; cat "$WORLD/answer";; esac`+"\n")
 	// a PR the search matched that closes no bead of this repo is not merged
 	other := `{"number":13,"title":"fix: y","url":"https://github.com/o/plugins/pull/13","headRefName":"y","baseRefName":"main","body":"Closes: zz-1\n"}`
 	w.write("gh/elsewhere", strings.Replace(foreign, `"nodes":[`, `"nodes":[`+other+`,`, 1))
 	got, err = w.sdlc("", "sweep")
 	if err != nil || !strings.Contains(got, "plugins#12 fix: x: #12 feat: x: merged\n") || !strings.Contains(got, next+" Build more: building") {
 		t.Fatalf("the sweep did not merge the PR in plugins and build the epic's next bead: %v\n%s", err, got)
+	}
+	if posted, _ := os.ReadFile(w.dir + "/gh/posted"); !strings.Contains(string(posted), "Review: claude/opus") {
+		t.Errorf("the sweep merged the PR in plugins with no Claude review: %s\n%s", posted, got)
 	}
 	if b, _ := os.ReadFile(w.dir + "/answered"); !strings.Contains(string(b), "/plugins/.claude/worktrees/feat") {
 		t.Errorf("no builder answered the finding in plugins: %q\n%s", b, got)
@@ -901,6 +909,9 @@ func TestScenarioSweepAnswersFindings(t *testing.T) {
 			p, _ := os.ReadFile(w.dir + "/prompt")
 			if rounds := strings.Count(tt.want, "answering"); strings.Count(string(p), "/sdlc:findings") != rounds || strings.Count(string(p), "changes.feat\n") != rounds {
 				t.Errorf("the builder was not run %d times on the PR's branch with the findings prompt: %s", rounds, p)
+			}
+			if !strings.Contains(string(p), "stops at 90 minutes or $5,") {
+				t.Errorf("the builder was not told the limits it runs under: %s", p)
 			}
 		})
 	}

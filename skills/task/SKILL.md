@@ -121,7 +121,12 @@ the words review the sweep files before an epic closes in a repo with
    `dk said: "<quote>", <date>` or `mine`. Only a `dk:` source makes a
    MUST; a remark or your own inference is proposed until dk rules, so it
    does not harden into a rule he then reverses (decision 0ae5f010711e;
-   SPEC.md R45).
+   SPEC.md R45). A `dk said:` quote is his words, read in his own message
+   or transcript, with the date he wrote them. A plan step, a summary or
+   your own earlier text is not dk, even when he let it stand: such a
+   source is `mine`, and the condition it sets is marked as your proposal
+   in the Goal and in each Given or criterion that carries it. A plan
+   step Claude wrote once became a `Source: dk` blocker dk never set.
 4. Read the draft as a stranger. Each fact you would need that the repo
    does not state is a bullet under `## Givens`: where the code to change
    is, what dk decided and when, what a sibling bead leaves to this one.
