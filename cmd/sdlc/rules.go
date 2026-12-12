@@ -149,9 +149,10 @@ const digestEvery = 7 * 24 * time.Hour
 // first time a session starts in it, and starts the digest in the
 // background when one is due, so the banner never waits for GitHub or a
 // model. It returns a line for the session's context when the last digest
-// failed, or "", and a line for dk's banner for each digest he declined
-// (takeDeclined).
-func noteRules(ctx context.Context, vault string) (failed string, declined []string) {
+// failed, or "", and each digest he declined that no session start has shown
+// (declinedFile), which the caller forgets once its banner is built
+// (forgetDeclined).
+func noteRules(ctx context.Context, vault string) (failed string, declined [][]string) {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	if repo, err := commonDir(ctx); err == nil && repo != "" && rulesSeen(repo) == "" {
@@ -159,7 +160,7 @@ func noteRules(ctx context.Context, vault string) (failed string, declined []str
 			_ = markRulesSeen(repo, tip)
 		}
 	}
-	declined = takeDeclined() // before the digest starts: what it declines is the next session's
+	declined = readLines(declinedFile())
 	if digestDue(time.Now()) {
 		startDigest(ctx, vault)
 	}
@@ -499,6 +500,11 @@ func keepDeclined(ctx context.Context, vault string, flags ...string) error {
 	if err != nil {
 		return fmt.Errorf("mnemd-refine answers: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
+	f, err := lock("rules-declined", syscall.LOCK_EX) // a session start may be forgetting some
+	if err != nil {
+		return err
+	}
+	defer f.Close()
 	kept := readLines(declinedFile())
 	for line := range strings.Lines(string(out)) {
 		var a struct {
@@ -509,25 +515,29 @@ func keepDeclined(ctx context.Context, vault string, flags ...string) error {
 		if err := json.Unmarshal([]byte(line), &a); err != nil {
 			return fmt.Errorf("mnemd-refine answers: %w", err)
 		}
-		f := []string{oneLine(a.Title), oneLine(a.Reason)}
-		if !a.Accepted && !slices.ContainsFunc(kept, func(k []string) bool { return slices.Equal(k, f) }) {
-			kept = append(kept, f)
+		said := []string{oneLine(a.Title), oneLine(a.Reason)}
+		if !a.Accepted && !slices.ContainsFunc(kept, func(k []string) bool { return slices.Equal(k, said) }) {
+			kept = append(kept, said)
 		}
 	}
 	return writeLines(declinedFile(), kept)
 }
 
-// takeDeclined is a line for dk's banner for each digest he declined that no
-// session start has shown, and forgets them: each is shown once.
-func takeDeclined() []string {
-	var lines []string
-	for _, f := range readLines(declinedFile()) {
-		if len(f) == 2 {
-			lines = append(lines, fmt.Sprintf("You declined %q, which asks for an undo: %s", f[0], f[1]))
-		}
+// forgetDeclined drops the declined digests a session start's banner shows,
+// so each is shown once; one recorded since stays for the next. A failure
+// leaves them to be shown again.
+func forgetDeclined(shown [][]string) {
+	if len(shown) == 0 {
+		return
 	}
-	_ = os.Remove(declinedFile())
-	return lines
+	f, err := lock("rules-declined", syscall.LOCK_EX)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_ = writeLines(declinedFile(), slices.DeleteFunc(readLines(declinedFile()), func(l []string) bool {
+		return slices.ContainsFunc(shown, func(s []string) bool { return slices.Equal(s, l) })
+	}))
 }
 
 // rulesSeen is the main commit up to which repo's rule changes are filed
