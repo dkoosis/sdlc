@@ -134,7 +134,10 @@ func TestScenarioWrapCodex(t *testing.T) {
 // work landed on main: a squash-merged branch, whose commits git cherry finds
 // missing, has, through its merged PR; a branch whose PR merged into another
 // base, as a stacked PR into its parent, has not; nor has a pushed worktree
-// with no PR. When gh cannot say, it says that (sdlc-kog3). Its help offers no --unattended: no caller is left.
+// with no PR. When gh cannot say, it says that (sdlc-kog3). A finished
+// worktree and branch whose tip is a merged PR's head plus an empty wip
+// commit, as a stopped builder leaves, go too; a wip commit that changes a
+// file, or an empty commit that is no wip, keeps the branch (sdlc-j7tv). Its help offers no --unattended: no caller is left.
 func TestScenarioWrapTidyOnlyPeer(t *testing.T) {
 	w := newWorld(t)
 	w.leaveBranches()
@@ -165,12 +168,35 @@ exit 0`)
 	w.must(unread, "git", "push", "-q", "origin", "unread")
 	w.write("gh/heads-unread", w.git("rev-parse", "unread"))
 	w.write("gh/intomain-fails-unread", "")
+	// each branch's PR merged at its first commit, and the branch gained one more
+	after := func(branch, subject, file string) string {
+		wt := w.finishedWorktree(branch)
+		must(t, os.Remove(wt+"/wip.txt"))
+		w.must(wt, "git", "commit", "-q", "--allow-empty", "-m", "built")
+		w.write("gh/heads-"+branch, w.must(wt, "git", "rev-parse", "HEAD"))
+		if file != "" {
+			w.write("work/.claude/worktrees/"+branch+"/"+file, file)
+			w.must(wt, "git", "add", file)
+		}
+		w.must(wt, "git", "commit", "-q", "--allow-empty", "-m", subject)
+		w.git("push", "-q", "origin", "--delete", branch) // squash merged
+		return wt
+	}
+	wipped := after("wipped", "wip: PR #954 stopped", "")
+	edited := after("edited", "wip: PR #955 stopped", "left")
+	noted := after("noted", "a note", "")
 	landed := "landed on main: a merged PR holds its tip\n"
 	if got, err := w.sdlc("", "wrap", "--tidy-only"); err != nil || !strings.Contains(got, peer) || !strings.Contains(got, "removed: branch merged: "+landed) ||
 		!strings.Contains(got, "removed: worktree "+done+": "+landed) ||
 		!strings.Contains(got, "removed: branch stacked: not on main: a PR not merged into main keeps its 1 commit on GitHub\n") ||
 		!strings.Contains(got, "removed: worktree "+unread+": not known to be on main: ") || !strings.Contains(got, "HTTP 502\n") {
 		t.Fatalf("got %v\n%s", err, got)
+	}
+	if exists(wipped) || w.git("branch", "--list", "wipped") != "" {
+		t.Errorf("an empty wip commit on a merged PR's head keeps its worktree or branch")
+	}
+	if !exists(edited) || !exists(noted) {
+		t.Errorf("wrap removed a commit that is no empty wip: edited kept=%v, noted kept=%v", exists(edited), exists(noted))
 	}
 	if exists(done) || w.git("show", "refs/wip/done:wip.txt") != "done" {
 		t.Errorf("a finished worktree is kept while a peer holds the repo, or its file is not in refs/wip/done")

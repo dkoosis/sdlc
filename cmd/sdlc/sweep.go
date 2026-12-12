@@ -1012,6 +1012,8 @@ func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map
 	switch {
 	case !r.ok:
 		d.Outcome, d.Why = "failed", r.said
+	case strings.HasPrefix(r.said, deferredSaid):
+		d.Outcome, d.Why = "deferred", r.said
 	case b.Type == typeEpic:
 		d.Outcome, d.Why = "checked", r.said
 		if strings.Contains(r.said, "gaps filed: ") {
@@ -1456,8 +1458,18 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	if len(unreads) > 0 {
 		return "not known if a PR opened: " + strings.Join(unreads, "; ") + "; see " + sweepLog(b.ID) + lastWords(sweepLog(b.ID)) + took, 0, false
 	}
+	// a bead that waits only on an action outside the repo its builder
+	// defers, so no later sweep launches a builder to find that again
+	// (sdlc-epeg); bd, not the builder's words, says it did (R24)
+	if now, err := readBead(ctx, b.ID); err == nil && now.Status == statusDeferred {
+		return deferredSaid + now.DeferUntil[:min(len(now.DeferUntil), 10)] + lastWords(sweepLog(b.ID)) + took, 0, true
+	}
 	return "no PR opened, see " + sweepLog(b.ID) + lastWords(sweepLog(b.ID)) + took, 0, false
 }
+
+// deferredSaid opens what built says of a bead its builder deferred, as it
+// waits only on an action outside the repo, and is followed by the date.
+const deferredSaid = "deferred until "
 
 // lastWords is what the builder logged to log last said, for a line that
 // says it stopped or opened no PR, so no one reads its raw log to learn

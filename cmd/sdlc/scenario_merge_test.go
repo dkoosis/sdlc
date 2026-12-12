@@ -587,3 +587,34 @@ func TestScenarioMergeNamesMissingCIRun(t *testing.T) {
 		t.Errorf("a head first read a moment ago was not left for CI to start: %v\n%s", err, got)
 	}
 }
+
+// A PR dk said go on (sdlc merge --dk) answers the needs-dk questions under
+// each bead it closes: merge closes them, then the bead, which bd refuses
+// while a question under it is open (sdlc-7flv). Without his go, the
+// question stays open for him.
+func TestScenarioMergeDKClosesQuestions(t *testing.T) {
+	for name, said := range map[string]bool{"dk said go": true, "no go from dk": false} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			q := strings.TrimSpace(w.must(w.work, "bd", "create", "Keep the old flag?", "--parent", bead, "--labels", "needs-dk", "--silent"))
+			w.branch()
+			view := pull(7, "What.\n\nCloses: "+bead+"\n")
+			args := []string{"merge", "7"}
+			if said {
+				view = strings.Replace(view, "{", `{"author":{"login":"dkoosis"},"url":"https://github.com/dkoosis/r/pull/7","comments":[{"author":{"login":"dkoosis"},"body":"dk said go on Do not merge until dk reads it: go"}],`, 1)
+				args = append(args, "--dk", "go")
+			}
+			w.write("gh/pr-view-7", view)
+			w.git("push", "-q", "origin", "feat:main")
+			got, err := w.sdlc("", args...)
+			closed := func(id string) bool { return strings.Contains(w.bd("show", id, "--json"), `"status": "closed"`) }
+			if said && (err != nil || !closed(q) || !closed(bead) || !strings.Contains(got, "closed "+q+"\nclosed "+bead+"\n")) {
+				t.Fatalf("dk's go did not close the question and then the bead: %v\n%s", err, got)
+			}
+			if !said && (closed(q) || closed(bead)) {
+				t.Fatalf("the question was closed without dk's go:\n%s", got)
+			}
+		})
+	}
+}
