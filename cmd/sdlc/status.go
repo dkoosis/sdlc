@@ -111,8 +111,10 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 }
 
 // dropped is a close reason that says the work was not done: won't do, a
-// duplicate, superseded, abandoned, or sdlc health's own close.
-var dropped = regexp.MustCompile(`(?i)^(won'?t\b|wontfix\b|duplicate\b|superseded\b|abandoned\b|dropped:|not (built|done|needed)\b|sdlc health:)`)
+// duplicate, superseded, abandoned, split into other beads (sweep.go), a
+// question whose hold ended (health.go), or sdlc health's own close
+// ("sdlc health:", "sdlc health closed …", "sdlc health could not …").
+var dropped = regexp.MustCompile(`(?i)^(won'?t\b|wontfix\b|duplicate\b|superseded\b|abandoned\b|dropped:|not (built|done|needed)\b|split into\b|hold ended:|sdlc health(:| closed\b| could not\b))`)
 
 // state is where b stands, the first that holds: landed (by a merged PR,
 // else, with none, by the result its close reason posts; bd's bare "Closed"
