@@ -387,7 +387,12 @@ func blamable(path, line string) bool {
 // returns that part (extracted). A new case counts as widened too when it
 // names a const or var the fix adds whose literal the tree before it never
 // held (seen): a const for a value the old code had, as a missed case is,
-// still blames. Two lines that serve only that
+// still blames. So too the line that appends to a list, and the return that
+// gives the list, when the fix collects the items in a list it declares
+// and returns the old one with that on it (detoured), and an assignment
+// that gains names the fix declares, each set to true or a zero (flagged):
+// the fix put its own step between (sdlc's fix #979 marked the merged
+// beads among #941's stalled ones). Two lines that serve only that
 // case blame no one: a message whose case name becomes the subject the if
 // above it tests (recased), and a named part the fix adds to only inside
 // "if … == <new case> {" (named). mnemd's fix #1313 added face-page-size
@@ -785,6 +790,50 @@ func unextended(diff string, src func(path string) string, seen func(lit string)
 		}
 		return out
 	}
+	// A detour is an "x = append(x, v)" the fix turned into "t =
+	// append(t, v)", t a name it declares, in a function whose added return
+	// gives "append(x, t...)": each item still reaches x's reader.
+	type detour struct {
+		path, list, whole string
+		old, fn           int
+	}
+	var detours []detour
+	for _, p := range ps {
+		from, to := appendsTo.FindStringSubmatch(strings.TrimSpace(p.from)), appendsTo.FindStringSubmatch(strings.TrimSpace(p.to))
+		if filepath.Ext(p.path) != ".go" || from == nil || to == nil || from[1] != from[2] || to[1] != to[2] || from[3] != to[3] || !fixNames(p.path, p.new)[to[1]] {
+			continue
+		}
+		whole := "append(" + from[1] + ", " + to[1] + "...)"
+		if slices.ContainsFunc(inScope(p.path, p.old), func(a string) bool {
+			r, ok := strings.CutPrefix(a, "return ")
+			return ok && slices.Contains(items(r), whole)
+		}) {
+			detours = append(detours, detour{p.path, from[1], whole, p.old, scope(p.path, p.new)})
+		}
+	}
+	// detoured is whether old, line at of path, is a detour's append, or a
+	// return of its list that an added return keeps, the list whole.
+	detoured := func(path, old string, at int) bool {
+		return slices.ContainsFunc(detours, func(d detour) bool {
+			if d.path != path || d.fn != scope(path, goDeleted[path][at]) {
+				return false
+			}
+			if d.old == at {
+				return true
+			}
+			o, ok := strings.CutPrefix(old, "return ")
+			return ok && slices.ContainsFunc(inScope(path, at), func(a string) bool {
+				n, ok := strings.CutPrefix(a, "return ")
+				was := items(o)
+				for i, v := range was {
+					if v == d.list {
+						was[i] = d.whole
+					}
+				}
+				return ok && slices.Contains(items(o), d.list) && slices.Equal(was, items(n))
+			})
+		})
+	}
 	// locals is each name the function that held old line at declares,
 	// its parameters too, in the fixed file, so extracted reads a moved
 	// part's free name as the one it was there only when it is not local.
@@ -803,7 +852,7 @@ func unextended(diff string, src func(path string) string, seen func(lit string)
 			return false
 		}
 		old := strings.TrimSpace(line[1:])
-		if filepath.Ext(path) == ".go" && (named(path, old) || recased(path, old)) {
+		if filepath.Ext(path) == ".go" && (named(path, old) || recased(path, old) || detoured(path, old, at)) {
 			return false
 		}
 		var local map[string]bool
@@ -1059,6 +1108,9 @@ func carried(old, a string, names, results map[string]bool) bool {
 	}
 	ol, oop, or, ok := split(old)
 	al, aop, ar, ok2 := split(a)
+	if ok && ok2 && oop == aop && flagged(items(ol), items(or), items(al), items(ar), names) {
+		return true
+	}
 	if !ok || !ok2 || or != ar || !call(or) {
 		return false
 	}
@@ -1067,6 +1119,30 @@ func carried(old, a string, names, results map[string]bool) bool {
 	}
 	return gains(items(ol), items(al), func(v string) bool { return names[v] })
 }
+
+// flagged is whether a parallel assignment of the names al the values ar
+// keeps each pair of ol and or in order and gains only names (the names the
+// fix declares) set to true or a zero: what was set is set the same.
+func flagged(ol, or, al, ar []string, names map[string]bool) bool {
+	if len(ol) != len(or) || len(al) != len(ar) {
+		return false
+	}
+	zipped := func(l, r []string) []string {
+		out := make([]string, len(l))
+		for i := range l {
+			out[i] = l[i] + "\x00" + r[i]
+		}
+		return out
+	}
+	return gains(zipped(ol, or), zipped(al, ar), func(p string) bool {
+		n, v, _ := strings.Cut(p, "\x00")
+		return names[n] && (v == "true" || zero(v))
+	})
+}
+
+// appendsTo finds a Go append of one value to a list: m[1] the name set,
+// m[2] the list appended to, m[3] the value.
+var appendsTo = regexp.MustCompile(`^([A-Za-z_]\w*) = append\(([A-Za-z_]\w*), (.+)\)$`)
 
 // noted is whether a, a Go line, is old with the call that ends it given
 // new last items, each of which adds takes, and its format string only
