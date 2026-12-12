@@ -342,12 +342,13 @@ func TestBetBlocksItsMeasure(t *testing.T) {
 }
 
 // TestScenarioHealthBetsHandMergedWinner: a winner sdlc ship refused whose
-// PR is open has no bet placed yet but stops a tournament on its measure, as
-// a shipped winner's does (R63), a merged PR that only names its bead
-// counting for nothing, and once its PR merges by hand it gets a bet
-// row as a shipped winner does, with no held-back score, which its row does
-// not keep (R65, sdlc-3jha). The fake gh answers handPR's two lists in the
-// shape TestBeadPRContract holds to GitHub, and pr view as betGh does.
+// PR is open has no bet placed yet but stops a tournament on its measure,
+// as a shipped winner's does (R63), a merged PR that only names its bead
+// counting for nothing, and once its PR merges by hand into main, and not
+// into another branch, it gets a bet row as a shipped winner does, with no
+// held-back score, which its row does not keep (R65, sdlc-3jha). The fake
+// gh answers handPR's two lists in the shape TestBeadPRContract holds to
+// GitHub, and pr view as betGh does.
 func TestScenarioHealthBetsHandMergedWinner(t *testing.T) {
 	w, app, _, health := tournamentWorld(t)
 	merged := time.Now().AddDate(0, 0, -2)
@@ -358,8 +359,9 @@ func TestScenarioHealthBetsHandMergedWinner(t *testing.T) {
 		w.write("gh/list", `[{"number":1099,"state":"MERGED","mergedAt":`+mergedAt+`,"title":"Winner v-1 ships as one PR","headRefName":"x-9-other","baseRefName":"main","body":""},`+
 			`{"number":1052,"state":"`+state+`","mergedAt":`+at+`,"title":"a winner","headRefName":"v-1-branch","baseRefName":"main","body":""}]`)
 	}
-	w.script("gh", `case "$1 $2" in "pr list") case "$*" in *v-1*) cat "$WORLD/gh/list";; *) echo '[]';; esac; exit 0;; esac
-`+betGh(merged))
+	gh := `case "$1 $2" in "pr list") case "$*" in *v-1*) cat "$WORLD/gh/list";; *) echo '[]';; esac; exit 0;; esac
+` + betGh(merged)
+	w.script("gh", strings.Replace(gh, `"baseRefName":"main"`, `"baseRefName":"staging"`, 1))
 	epic := w.must(app, "bd", "create", "Tournament: offer precision moves up", "-t", "epic", "--labels", "tournament", "--silent")
 	w.write("state/sdlc/health/tournaments.tsv", app+"\t"+epic+"\toffer precision\tabc123\tclosed\tv-1\tv-1-branch\tunshipped: sdlc: not shipped: the title has 108 characters\tv-2\tv-2-branch\tlost\n")
 	betReadings(w, app)
@@ -372,6 +374,11 @@ func TestScenarioHealthBetsHandMergedWinner(t *testing.T) {
 		t.Errorf("a tournament was not refused with the refused winner's PR open:\n%s", out)
 	}
 	list(prMerged, mergedAt)
+	// pr view still says it merged into staging: the change is not on trial
+	if out := health(); exists(bets) || !strings.Contains(out, "dk/app: North Star: bet on #1052 not placed: its PR merged into staging, not main.\n") {
+		t.Errorf("a bet on a PR merged off main:\n%s", out)
+	}
+	w.script("gh", gh)
 	out := health()
 	check := time.Now().AddDate(0, 0, 5).Format(time.DateOnly)
 	if want := "dk/app: North Star: bet on #1052 placed: offer precision, live 0.66, expected over 0.69, read on " + check + ".\n"; !strings.Contains(out, want) {
