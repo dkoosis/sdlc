@@ -507,7 +507,7 @@ func boardRows(p progress, now time.Time) []string {
 			held = append(held, "▲ "+ref+": "+heldWhy(why))
 		case "failed":
 			held = append(held, "✗ "+ref+": "+heldWhy(why))
-		case "merged", "checked", "triaged":
+		case "merged", "checked", "triaged", "deferred":
 			if len(done) < boardDone {
 				done = append(done, "✓ "+ref+" · "+d.Outcome)
 			}
