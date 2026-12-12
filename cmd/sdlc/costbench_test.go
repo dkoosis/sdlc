@@ -258,7 +258,7 @@ func TestCostBenchAdd(t *testing.T) {
 func TestCostPrompt(t *testing.T) {
 	c := costCase{Bead: "e.7", Title: "t", Body: "the bead's body"}
 	p := costPrompt(c)
-	for _, gone := range []string{"sdlc start e.7", shipStep("e.7")} {
+	for _, gone := range []string{"sdlc start e.7", shipStep("e.7"), faultStep("e.7")} {
 		if strings.Contains(p, gone) {
 			t.Errorf("the prompt still holds %q:\n%s", gone, p)
 		}

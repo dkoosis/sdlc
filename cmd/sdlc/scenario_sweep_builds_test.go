@@ -68,11 +68,11 @@ func TestScenarioSweep(t *testing.T) {
 		want     string
 		told     string
 	}{
-		"no estimate gets 90 minutes": {"", nil, "Build it: building, limit 1h30m0s\n", "stops at 90 minutes or $5,"},
-		"an estimate sets no limit":   {"180", []string{"-t", "2h"}, "Build it: building, limit 1h30m0s\n", "stops at 90 minutes or $5,"},
-		"-t shortens the limit":       {"", []string{"-t", "1h"}, "Build it: building, limit (1h0m0s|59m\\d+s)\n", "stops at 60 minutes or $5,"}, // less the checks' seconds
-		"--minutes sets the limit":    {"60", []string{"--minutes", "10", "--dollars", "2.5"}, "Build it: building, limit 10m0s\n", "stops at 10 minutes or $2.50,"},
-		"-t leaves a typical build":   {"", []string{"-t", "10m"}, "Build it: building, limit 30m0s\n", "stops at 30 minutes or $5,"},
+		"no estimate gets 90 minutes": {"", nil, "Build it: building, limit 1h30m0s\n", `stops at 90 minutes or \$5,`},
+		"an estimate sets no limit":   {"180", []string{"-t", "2h"}, "Build it: building, limit 1h30m0s\n", `stops at 90 minutes or \$5,`},
+		"-t shortens the limit":       {"", []string{"-t", "1h"}, "Build it: building, limit (1h0m0s|59m\\d+s)\n", `stops at (59|60) minutes or \$5,`}, // less the checks' seconds
+		"--minutes sets the limit":    {"60", []string{"--minutes", "10", "--dollars", "2.5"}, "Build it: building, limit 10m0s\n", `stops at 10 minutes or \$2\.50,`},
+		"-t leaves a typical build":   {"", []string{"-t", "10m"}, "Build it: building, limit 30m0s\n", `stops at 30 minutes or \$5,`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -85,7 +85,7 @@ func TestScenarioSweep(t *testing.T) {
 			if err != nil || !regexp.MustCompile(bead+" "+tt.want).MatchString(got) {
 				t.Fatalf("got %v, want %q in:\n%s", err, tt.want, got)
 			}
-			if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), tt.told) {
+			if p, _ := os.ReadFile(w.dir + "/prompt"); !regexp.MustCompile(tt.told).Match(p) {
 				t.Errorf("the builder was not told %q:\n%s", tt.told, p)
 			}
 		})

@@ -288,6 +288,7 @@ func costPrompt(c costCase) string {
 	p := buildPrompt(b, "", "", limitsPrompt(costWait.Minutes(), builderDollars))
 	p = strings.Replace(p, "1. Start it: sdlc start "+c.Bead+". It prints the bead, claims it and makes its branch from origin/main in the worktree whose path it prints; work there.\n",
 		"1. This folder is a scratch copy of the repo where the bead was built, at the commit before its PR. Work here, on this detached checkout; do not run sdlc start, make no branch or worktree, and run no bd command: the bead is closed, and its record is not yours to change. The bead:\n"+c.Body+"\n", 1)
+	p = strings.Replace(p, faultStep(c.Bead), "If a tool or the environment fails you (a missing file, a credential that fails, a tool that fails without saying so), do what you can without it, and say what failed and what you tried in your last message.\n", 1)
 	return strings.Replace(p, shipStep(c.Bead),
 		"3. Stop before sdlc ship: commit the work here, and push nothing and open no PR. This copy is a test bench case, scored on the bead's merged tests and then thrown away.\n", 1)
 }
