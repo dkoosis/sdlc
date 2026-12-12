@@ -108,7 +108,9 @@ the words review the sweep files before an epic closes in a repo with
 
 1. Read the exemplar and the epic's body (`bd show <epic>`).
 2. Title it by `references/title.md`. Run `sdlc title --parent <epic> --goal "…" "…"`
-   with the goal step 3 writes, and fix once what it flags.
+   with the goal step 3 writes, and fix once what it flags. A file it
+   names as outside any git repo cannot be built into a PR: file the bead
+   in the repo that holds it, or edit it by hand.
 3. Write `## Goal`: one or two sentences in the present tense, what is
    true when this is done, naming the epic.
    Then, after a blank line, three fields, one a line:
