@@ -89,6 +89,9 @@ type Sweep struct {
 	// unread says a pass skipped the PRs, as GitHub did not list them: a
 	// sweep that ends before its time's-up pass sees to them first (reread)
 	unread *atomic.Bool
+	// keeps is the beads whose claim the sweep holds on to as it exits
+	// (release): each has work left in its worktree for takeUp
+	keeps map[string]bool
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
@@ -110,6 +113,8 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	if err := os.Setenv("BEADS_ACTOR", "sweep-"+strconv.Itoa(os.Getpid())); err != nil {
 		return err
 	}
+	s.keeps = map[string]bool{}
+	defer s.release(ctx)
 	s.status = newProgress(ctx)
 	s.status.ledger = s.Spent
 	s.end, s.full = time.Now().Add(s.T), min(s.Minutes, max(s.T, s.Least).Minutes())
@@ -729,6 +734,11 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		// config to add one; the builder runs beside the others
 		held, dir, err := s.workIn(ctx, name, b)
 		if err != nil {
+			// an ended sweep's work not taken up stays held, for the next
+			// sweep to try again
+			if b.Status == statusInProgress && sweepGone(b.Assignee) {
+				s.keeps[b.ID] = true
+			}
 			starting.Unlock()
 			_ = slot.Close()
 			r := builderEnd{b: b, said: "not built: " + err.Error()}
@@ -835,6 +845,30 @@ func unclaim(ctx context.Context, b bead) {
 	ctx = context.WithoutCancel(ctx) // a sweep stopped by ^C still gives it back
 	_, _ = command(ctx, "bd", "update", b.ID, "--status", "open", "--assignee", "",
 		"--if-assignee", actor(ctx), "--if-status", statusInProgress)
+}
+
+// release lets go of every claim the sweep still holds as it exits, so a
+// later bd close needs no --force (sdlc-7z3s): a bead in progress goes back
+// open (unclaim), and any other loses only its assignee. A bead with changes
+// left in its worktree stays held, as takeUp finds them by that claim. A
+// sweep killed before this runs leaves claims that claim frees (deadHold).
+// bd's failure leaves them so too.
+func (s Sweep) release(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	var held []bead
+	if err := bdJSON(ctx, &held, "list", "--assignee", actor(ctx), "--limit", "0"); err != nil {
+		return
+	}
+	for i := range held {
+		switch b := &held[i]; {
+		case s.keeps[b.ID]:
+		case b.Status == statusInProgress:
+			unclaim(ctx, *b)
+		default:
+			_, _ = command(ctx, "bd", "update", b.ID, "--assignee", "", "--if-assignee", actor(ctx))
+		}
+	}
 }
 
 // keepLease renews the lease on b, which the sweep claimed, each
@@ -973,6 +1007,7 @@ func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map
 	}
 	s.status.built(d)
 	if r.left { // its stop holds, though its own line did not write
+		s.keeps[b.ID] = true
 		return line, nil
 	}
 	if r.err != nil {
