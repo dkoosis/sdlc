@@ -135,13 +135,20 @@ func reviewCost(log string) float64 {
 		}
 		for i := range e.Message.Content {
 			c := &e.Message.Content[i]
-			for _, m := range reviewLine.FindAllStringSubmatch(toolText(c.Content), -1) {
-				c, _ := strconv.ParseFloat(m[1]+m[2], 64) // one of the two is empty
-				sum += c
-			}
+			sum += reviewSpent(toolText(c.Content))
 		}
 	}
 	return sum
 }
 
-var reviewLine = regexp.MustCompile(`(?m)^(?:review: \$([0-9]+\.[0-9]{2}) \S+, \S+: [0-9]+ findings|cold read: \$([0-9]+\.[0-9]{2}), \S+: .*)$`)
+// reviewSpent is the dollars the review lines in text say they cost.
+func reviewSpent(text string) float64 {
+	var sum float64
+	for _, m := range reviewLine.FindAllStringSubmatch(text, -1) {
+		c, _ := strconv.ParseFloat(m[1]+m[2], 64) // one of the two is empty
+		sum += c
+	}
+	return sum
+}
+
+var reviewLine = regexp.MustCompile(`(?m)^(?:review: \$([0-9]+\.[0-9]{2}) \S+, \S+: [0-9]+ findings(?:, posted on #[0-9]+)?|cold read: \$([0-9]+\.[0-9]{2}), \S+: .*)$`)
