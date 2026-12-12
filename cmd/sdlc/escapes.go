@@ -811,7 +811,10 @@ func unextended(diff string, src func(path string) string, seen func(lit string)
 		for end < len(lines) && lines[end] != "}" {
 			end++
 		}
-		if r, ok := strings.CutPrefix(strings.TrimSpace(lines[max(end-1, 0)]), "return "); ok && slices.Contains(items(r), whole) {
+		if end == 0 || end >= len(lines) {
+			continue // no closing brace, so no last statement to read
+		}
+		if r, ok := strings.CutPrefix(strings.TrimSpace(lines[end-1]), "return "); ok && slices.Contains(items(r), whole) {
 			detours = append(detours, detour{p.path, from[1], whole, p.old, fn})
 		}
 	}
