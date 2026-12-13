@@ -250,7 +250,7 @@ const noToolsRetry = "You have no tools: you cannot run a command or read a file
 // a Markdown link's [text] or a bracketed [1], is never taken for it.
 func decodeJSONArray(answer string, v any) bool {
 	end := strings.LastIndexByte(answer, ']')
-	for i := 0; i < end; i++ {
+	for i := range max(end, 0) {
 		if answer[i] == '[' && json.Unmarshal([]byte(answer[i:end+1]), v) == nil {
 			return true
 		}
