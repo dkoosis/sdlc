@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -20,5 +21,20 @@ func TestTitleFault(t *testing.T) {
 		if got := titleFault(title); (got != "") != bad {
 			t.Errorf("titleFault(%q) = %q, want a fault: %v", title, got, bad)
 		}
+	}
+}
+
+func TestDecodeJSONArrayFindsTheArrayAfterProse(t *testing.T) {
+	var got []struct{ Epic string }
+	answer := "On [mn-41re.18](http://x/?bead=mn-41re.18), [closed] holds:\n```json\n[{\"epic\": \"mn-41re\"}]\n```"
+	if !decodeJSONArray(answer, &got) || len(got) != 1 || got[0].Epic != "mn-41re" {
+		t.Fatalf("decodeJSONArray = %v", got)
+	}
+	var stands []int
+	if !decodeJSONArray("Ask [1] is carried by a bead, so it does not stand. [] none else.\n[2, 3]", &stands) || !slices.Equal(stands, []int{2, 3}) {
+		t.Fatalf("decodeJSONArray took prose for the answer: %v", stands)
+	}
+	if decodeJSONArray("Bash\n{\"command\": \"grep '[a]'\"}", &got) {
+		t.Fatal("decodeJSONArray took a tool call for an answer")
 	}
 }

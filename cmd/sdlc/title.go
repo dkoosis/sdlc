@@ -222,17 +222,40 @@ func askJSON(ctx context.Context, model, prompt string, v any) (float64, error) 
 	}
 	// a cold read uses no nugs: mnemd's hooks show it none (sdlc-c1g7)
 	argv = slices.Concat([]string{"env", "MNEMD_SHOW=off"}, argv, []string{"--tools", ""})
-	_, answer, cost, err := headless(ctx, "", argv, prompt, io.Discard, io.Discard)
-	switch {
-	case errors.Is(err, context.DeadlineExceeded):
-		return 0, fmt.Errorf("claude took longer than %s", coldReadLimit)
-	case err != nil:
-		return 0, fmt.Errorf("claude: %w", err)
+	var cost float64
+	var answer string
+	// a model with no tools sometimes writes a tool call as its answer: it is
+	// asked once more, told it has none (sdlc health 2026-12-13)
+	for _, p := range []string{prompt, prompt + "\n\n" + noToolsRetry} {
+		var spent float64
+		_, answer, spent, err = headless(ctx, "", argv, p, io.Discard, io.Discard)
+		cost += spent
+		switch {
+		case errors.Is(err, context.DeadlineExceeded):
+			return cost, fmt.Errorf("claude took longer than %s", coldReadLimit)
+		case err != nil:
+			return cost, fmt.Errorf("claude: %w", err)
+		case decodeJSONArray(answer, v):
+			return cost, nil
+		}
 	}
-	if i, j := strings.Index(answer, "["), strings.LastIndex(answer, "]"); i < 0 || j < i || json.Unmarshal([]byte(answer[i:j+1]), v) != nil {
-		return cost, fmt.Errorf("its answer is not the JSON asked for: %q", answer)
+	return cost, fmt.Errorf("its answer is not the JSON asked for: %q", answer)
+}
+
+// noToolsRetry follows a prompt whose first answer held no JSON array.
+const noToolsRetry = "You have no tools: you cannot run a command or read a file. Judge from the text above alone, and answer with the JSON array alone."
+
+// decodeJSONArray decodes into v the JSON array that ends at answer's last
+// ']', starting at the first '[' that makes one, so prose before it, such as
+// a Markdown link's [text] or a bracketed [1], is never taken for it.
+func decodeJSONArray(answer string, v any) bool {
+	end := strings.LastIndexByte(answer, ']')
+	for i := range max(end, 0) {
+		if answer[i] == '[' && json.Unmarshal([]byte(answer[i:end+1]), v) == nil {
+			return true
+		}
 	}
-	return cost, nil
+	return false
 }
 
 // sdlc title is one of the commands; its place orders --help.
