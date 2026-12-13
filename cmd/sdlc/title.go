@@ -229,10 +229,27 @@ func askJSON(ctx context.Context, model, prompt string, v any) (float64, error) 
 	case err != nil:
 		return 0, fmt.Errorf("claude: %w", err)
 	}
-	if i, j := strings.Index(answer, "["), strings.LastIndex(answer, "]"); i < 0 || j < i || json.Unmarshal([]byte(answer[i:j+1]), v) != nil {
+	if !decodeJSONArray(answer, v) {
 		return cost, fmt.Errorf("its answer is not the JSON asked for: %q", answer)
 	}
 	return cost, nil
+}
+
+// decodeJSONArray decodes into v the first JSON array in answer that fits v,
+// so prose before it, such as a Markdown link's [text], does not hide it.
+func decodeJSONArray(answer string, v any) bool {
+	for i := strings.IndexByte(answer, '['); i >= 0; {
+		var raw json.RawMessage
+		if json.NewDecoder(strings.NewReader(answer[i:])).Decode(&raw) == nil && json.Unmarshal(raw, v) == nil {
+			return true
+		}
+		next := strings.IndexByte(answer[i+1:], '[')
+		if next < 0 {
+			return false
+		}
+		i += 1 + next
+	}
+	return false
 }
 
 // sdlc title is one of the commands; its place orders --help.

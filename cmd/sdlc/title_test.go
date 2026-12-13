@@ -22,3 +22,14 @@ func TestTitleFault(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeJSONArrayFindsTheArrayAfterProse(t *testing.T) {
+	var got []struct{ Epic string }
+	answer := "On [mn-41re.18](http://x/?bead=mn-41re.18), [closed] holds:\n```json\n[{\"epic\": \"mn-41re\"}]\n```"
+	if !decodeJSONArray(answer, &got) || len(got) != 1 || got[0].Epic != "mn-41re" {
+		t.Fatalf("decodeJSONArray = %v", got)
+	}
+	if decodeJSONArray("Bash\n{\"command\": \"grep '[a]'\"}", &got) {
+		t.Fatal("decodeJSONArray took a tool call for an answer")
+	}
+}
