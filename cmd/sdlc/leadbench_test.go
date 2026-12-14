@@ -31,7 +31,7 @@ func TestLeadBench(t *testing.T) {
 	}
 	fast := score(costSetup(w, "fast", fixA+"\n"+charge))
 	slow := score(costSetup(w, "slow", "sleep 3\n"+fixA+"\n"+charge))
-	if slow-fast < 3.0/3600 {
+	if slow-fast < 2.5/3600 { // each score is rounded to 0.0001 hours, 0.36s, so 3s a bead can read as 2.64s
 		t.Errorf("a setup three seconds slower a bead scores %v hours, the fast one %v", slow, fast)
 	}
 	if held := score(costSetup(w, "heldfast", fixA+"\n"+charge), "HELD=1"); held >= slow {
