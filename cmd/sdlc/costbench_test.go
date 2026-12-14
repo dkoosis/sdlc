@@ -53,9 +53,14 @@ func costWorld(t *testing.T) *world {
 // writeCostCases writes a case for each bead id into the world's cases
 // folder, or held with held, on base, checked by TestA in lib/a_test.go.
 func writeCostCases(w *world, held bool, base string, ids ...string) {
-	dir := "state/sdlc/bench/cost/cases"
+	writeBenchCases(w, "cost", held, base, ids...)
+}
+
+// writeBenchCases is writeCostCases for the rebuild bench named bench.
+func writeBenchCases(w *world, bench string, held bool, base string, ids ...string) {
+	dir := "state/sdlc/bench/" + bench + "/cases"
 	if held {
-		dir = "state/sdlc/bench/cost/held"
+		dir = "state/sdlc/bench/" + bench + "/held"
 	}
 	for i, id := range ids {
 		data, err := json.Marshal(costCase{Repo: w.work, Bead: id, Title: "A returns 1", Body: "## Goal\n\nA returns 1.", PR: i + 1, At: time.Now().Add(-time.Duration(i) * time.Hour), Base: base,
@@ -69,7 +74,12 @@ func writeCostCases(w *world, held bool, base string, ids ...string) {
 // costRun runs sdlc cost-bench in the work repo with env, a "--" entry
 // being a flag, and is what it printed and its exit code.
 func costRun(w *world, env ...string) (string, int) {
-	args := []string{"cost-bench"}
+	return benchCmd(w, "cost-bench", env...)
+}
+
+// benchCmd is costRun for the bench command name.
+func benchCmd(w *world, name string, env ...string) (string, int) {
+	args := []string{name}
 	env = slices.DeleteFunc(slices.Clone(env), func(e string) bool {
 		if strings.HasPrefix(e, "--") {
 			args = append(args, e)
