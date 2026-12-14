@@ -530,7 +530,7 @@ func merges(ctx context.Context, now time.Time) ([]merge, error) {
 func deliveryMeasure(ms []merge, earlier []ledgerReading, now time.Time) measure {
 	m := measure{name: "deployment frequency and lead time for changes", readings: [3]starReading{
 		{name: "deployment frequency", direction: dirFlat, source: "gh merged PRs and their files"},
-		{name: "lead time for changes (hours)", direction: dirDown, source: "gh merged PRs and their first commits"},
+		{name: "lead time for changes (hours)", direction: dirDown, source: "gh merged PRs and their first commits", bench: "bin/sdlc lead-bench"},
 	}}
 	m.monthAgo(earlier, now, "deployment frequency %s", "%s hours lead time")
 	var leads []float64

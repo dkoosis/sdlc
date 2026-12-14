@@ -52,8 +52,23 @@ type costCase struct {
 	Checks []string          `json:"checks"` // the Test functions in Tests
 }
 
-func costCasesDir() string { return filepath.Join(stateDir(), "bench", "cost", "cases") }
-func costHeldDir() string  { return filepath.Join(stateDir(), "bench", "cost", "held") }
+// rebuildBench is a test bench that scores a builder setup by rebuilding
+// closed beads (rebuild): the cost bench, by the dollars each rebuild
+// spent, and the lead time bench, by the time each took. Each keeps its own
+// cases under the state folder, in a folder by its name.
+type rebuildBench struct {
+	name   string                // its folder under bench/, and how its lines name it
+	source string                // the file of its own command, which BENCH_PATHS names
+	value  func(rebuilt) float64 // what a rebuild adds to the score, passed or not
+	say    func(float64) string  // a value as its lines print it
+	digits int                   // the score's decimals
+}
+
+var costBench = rebuildBench{name: "cost", source: "cmd/sdlc/costbench.go", digits: 2,
+	value: func(r rebuilt) float64 { return r.dollars },
+	say:   func(v float64) string { return fmt.Sprintf("$%.2f", v) }}
+
+func (k rebuildBench) dir(sub string) string { return filepath.Join(stateDir(), "bench", k.name, sub) }
 
 // heldBead says whether bead id's case is held back from builders: by a hash
 // of its id, so a bead's half never changes.
@@ -64,28 +79,36 @@ func heldBead(id string) bool {
 }
 
 func (c CostBench) run(ctx context.Context, out io.Writer) int {
+	return costBench.run(ctx, out, c.Add)
+}
+
+// run is a rebuild bench's command: the paths it is asked for, --add with
+// add, else the score of the setup health names.
+func (k rebuildBench) run(ctx context.Context, out io.Writer, add bool) int {
 	switch {
 	case os.Getenv("CASES_PATH") != "":
-		return exitOf(write(out, costCasesDir()+"\n"))
+		return exitOf(write(out, k.dir("cases")+"\n"))
 	case os.Getenv("HELD_PATH") != "":
-		return exitOf(write(out, costHeldDir()+"\n"))
+		return exitOf(write(out, k.dir("held")+"\n"))
 	case os.Getenv("BENCH_PATHS") != "":
-		return exitOf(write(out, strings.Join([]string{costCasesDir(), costHeldDir(), "cmd/sdlc/costbench.go"}, "\n")+"\n"))
-	case c.Add:
+		// the rebuild and its scorer live in costbench.go, whichever bench this is
+		paths := slices.Compact([]string{k.dir("cases"), k.dir("held"), k.source, costBench.source})
+		return exitOf(write(out, strings.Join(paths, "\n")+"\n"))
+	case add:
 		// the main checkout, which outlives the worktree --add may run in
 		common, err := commonDir(ctx)
 		if err != nil {
-			_ = write(out, "cost bench: "+err.Error()+"\n")
+			_ = write(out, k.name+" bench: "+err.Error()+"\n")
 			return 1
 		}
-		said, err := addCostCases(ctx, realDir(filepath.Dir(common)))
+		said, err := k.addCases(ctx, realDir(filepath.Dir(common)))
 		if err != nil {
-			_ = write(out, "cost bench: "+err.Error()+"\n")
+			_ = write(out, k.name+" bench: "+err.Error()+"\n")
 			return 1
 		}
 		return exitOf(write(out, said))
 	}
-	setup, dir, limit := benchInputs(costCasesDir(), costHeldDir())
+	setup, dir, limit := benchInputs(k.dir("cases"), k.dir("held"))
 	// every rebuild ends before health's limit kills the bench unscored
 	end, cancel := context.WithTimeout(ctx, limit-min(time.Minute, limit/10))
 	defer cancel()
@@ -93,7 +116,7 @@ func (c CostBench) run(ctx context.Context, out io.Writer) int {
 	for _, v := range []string{"HELD", "STATE", "BENCH_LIMIT", "BENCH_SPENT"} {
 		_ = os.Unsetenv(v) // the bench's own, not the builder's or the case's tests'
 	}
-	said, ok := scoreCost(end, dir, setup, spent)
+	said, ok := k.score(end, dir, setup, spent)
 	if write(out, said) != nil || !ok {
 		return 1
 	}
@@ -101,19 +124,21 @@ func (c CostBench) run(ctx context.Context, out io.Writer) int {
 }
 
 // rebuilt is what one rebuild did: whether the merged PR's tests passed on
-// it, what its builder cost, and why it was skipped.
+// it, what its builder cost, how long it took from its clone to its tests'
+// end, and why it was skipped.
 type rebuilt struct {
 	passed  bool
 	dollars float64
+	took    time.Duration
 	skipped string
 }
 
-// scoreCost rebuilds the cases in dir under the setup and is a line for each
-// case, a summary and the score, the last line, alone: dollars over beads
-// passed. With fewer than four cases, or passes under half of them, it is
+// score rebuilds the cases in dir under the setup and is a line for each
+// case, a summary and the score, the last line, alone: the bench's value
+// summed over every rebuild, over beads passed. With fewer than four cases, or passes under half of them, it is
 // "not read:" and the reason in place of a score, and false. Each rebuild's
 // dollars are added to spent as it ends, for health's count (R61).
-func scoreCost(ctx context.Context, dir, setup string, spent *spentFile) (string, bool) {
+func (k rebuildBench) score(ctx context.Context, dir, setup string, spent *spentFile) (string, bool) {
 	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
 	var cases []costCase
 	var unread []string
@@ -129,7 +154,9 @@ func scoreCost(ctx context.Context, dir, setup string, spent *spentFile) (string
 	cases = cases[:min(len(cases), costCases)]
 	rs := make([]rebuilt, len(cases))
 	_ = inParallel(len(cases), func(i int) error {
-		rs[i] = rebuild(ctx, cases[i], setup)
+		began := time.Now()
+		rs[i] = rebuild(ctx, cases[i], setup, k.dir("runs"))
+		rs[i].took = time.Since(began)
 		spent.add(rs[i].dollars)
 		return nil
 	})
@@ -137,22 +164,23 @@ func scoreCost(ctx context.Context, dir, setup string, spent *spentFile) (string
 	for _, u := range unread {
 		fmt.Fprintf(&b, "case %s: skipped: it cannot be read\n", u)
 	}
-	passed, skipped, dollars := 0, len(unread), 0.0
+	passed, skipped, sum := 0, len(unread), 0.0
 	for i, r := range rs {
-		dollars += r.dollars // a failed or stopped rebuild was still paid for
+		v := k.value(r)
+		sum += v // a failed or stopped rebuild was still paid for, and took its time
 		switch {
 		case r.skipped != "":
 			skipped++
-			fmt.Fprintf(&b, "case %s: skipped: %s, $%.2f\n", cases[i].Bead, r.skipped, r.dollars)
+			fmt.Fprintf(&b, "case %s: skipped: %s, %s\n", cases[i].Bead, r.skipped, k.say(v))
 		case r.passed:
 			passed++
-			fmt.Fprintf(&b, "case %s: passed, $%.2f\n", cases[i].Bead, r.dollars)
+			fmt.Fprintf(&b, "case %s: passed, %s\n", cases[i].Bead, k.say(v))
 		default:
-			fmt.Fprintf(&b, "case %s: not passed: its merged PR's tests fail, $%.2f\n", cases[i].Bead, r.dollars)
+			fmt.Fprintf(&b, "case %s: not passed: its merged PR's tests fail, %s\n", cases[i].Bead, k.say(v))
 		}
 	}
 	n := len(cases) + len(unread)
-	fmt.Fprintf(&b, "cost bench: %d cases, %d passed, %d skipped; $%.2f spent\n", n, passed, skipped, dollars)
+	fmt.Fprintf(&b, "%s bench: %d cases, %d passed, %d skipped; %s spent\n", k.name, n, passed, skipped, k.say(sum))
 	switch {
 	case n < costCases:
 		fmt.Fprintf(&b, "not read: %d cases, and a score needs %d\n", n, costCases)
@@ -161,7 +189,7 @@ func scoreCost(ctx context.Context, dir, setup string, spent *spentFile) (string
 		fmt.Fprintf(&b, "not read: passes %d of %d\n", passed, n)
 		return b.String(), false
 	}
-	b.WriteString(strconv.FormatFloat(dollars/float64(passed), 'f', 2, 64) + "\n")
+	b.WriteString(strconv.FormatFloat(sum/float64(passed), 'f', k.digits, 64) + "\n")
 	return b.String(), true
 }
 
@@ -169,9 +197,9 @@ func scoreCost(ctx context.Context, dir, setup string, spent *spentFile) (string
 // no remote, so nothing it does can push or open a PR, by a builder started
 // as the sweep starts one but with the setup's skills and hooks and its
 // bin first on PATH, under one builder's cap. Then the merged PR's tests
-// are put in and run. The clone is removed; the build's log is kept under the
-// state folder, to read why a rebuild failed.
-func rebuild(ctx context.Context, c costCase, setup string) rebuilt {
+// are put in and run. The clone is removed; the build's log is kept in runs,
+// under the state folder, to read why a rebuild failed.
+func rebuild(ctx context.Context, c costCase, setup, runs string) rebuilt {
 	tmp, err := os.MkdirTemp("", "cost-case-")
 	if err != nil {
 		return rebuilt{skipped: err.Error()}
@@ -196,7 +224,7 @@ func rebuild(ctx context.Context, c costCase, setup string) rebuilt {
 	argv := claudeArgv(settings, reviewDefault, builderDollars, append(slices.Clone(bypass), "--plugin-dir", setup)...)
 	// the setup's bin/sdlc is the one the builder runs
 	argv = slices.Concat([]string{"env", "PATH=" + filepath.Join(setup, "bin") + ":" + os.Getenv("PATH")}, argv)
-	r, err := runLogged(run, tree, filepath.Join(stateDir(), "bench", "cost", "runs", c.Bead+".log"), argv, costPrompt(c), io.Discard, nil)
+	r, err := runLogged(run, tree, filepath.Join(runs, c.Bead+".log"), argv, costPrompt(c), io.Discard, nil)
 	if err == nil {
 		err = r.err
 	}
@@ -229,7 +257,7 @@ func rebuild(ctx context.Context, c costCase, setup string) rebuilt {
 	cmd := exec.CommandContext(run, "go", slices.Concat([]string{"test", "-count=1", "-run", "^(" + strings.Join(c.Checks, "|") + ")$"}, dirs)...) // #nosec G204 -- go, with argv never given to a shell
 	cmd.Dir, cmd.WaitDelay = tree, time.Second
 	said, err := cmd.CombinedOutput()
-	if f, ferr := os.OpenFile(filepath.Join(stateDir(), "bench", "cost", "runs", c.Bead+".log"), os.O_APPEND|os.O_WRONLY, 0o600); ferr == nil {
+	if f, ferr := os.OpenFile(filepath.Join(runs, c.Bead+".log"), os.O_APPEND|os.O_WRONLY, 0o600); ferr == nil {
 		_, _ = f.Write(append([]byte("\n"), said...))
 		_ = f.Close()
 	}
@@ -313,10 +341,10 @@ type mergedCase struct {
 // func, or a hunk inside it, which git's header names.
 var touchedTest = regexp.MustCompile(`(?m)^(?:\+|@@ .* @@ )func (Test\w+)\(`)
 
-// addCostCases rebuilds the set from the newest closed beads of the repo
+// addCases rebuilds the bench's set from the newest closed beads of the repo
 // this runs in, at dir, whose merged PR added a test and changed under caseLines lines:
 // costCases in each half, by heldBead; it removes the cases they replace.
-func addCostCases(ctx context.Context, dir string) (string, error) {
+func (k rebuildBench) addCases(ctx context.Context, dir string) (string, error) {
 	var prs []mergedCase
 	gh, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
@@ -368,7 +396,7 @@ func addCostCases(ctx context.Context, dir string) (string, error) {
 	if len(sets[false]) < costCases || len(sets[true]) < costCases {
 		return "", fmt.Errorf("%d open and %d held cases qualify, and a set needs %d of each, so the set is kept", len(sets[false]), len(sets[true]), costCases)
 	}
-	for held, to := range map[bool]string{false: costCasesDir(), true: costHeldDir()} {
+	for held, to := range map[bool]string{false: k.dir("cases"), true: k.dir("held")} {
 		if err := os.RemoveAll(to); err != nil { // the newest replace the set
 			return "", err
 		}
@@ -386,7 +414,7 @@ func addCostCases(ctx context.Context, dir string) (string, error) {
 			}
 		}
 	}
-	return fmt.Sprintf("cost bench: %d cases, %d of them held back\n", len(sets[false])+len(sets[true]), len(sets[true])), nil
+	return fmt.Sprintf("%s bench: %d cases, %d of them held back\n", k.name, len(sets[false])+len(sets[true]), len(sets[true])), nil
 }
 
 // sdlc cost-bench is one of the commands; its place orders --help.

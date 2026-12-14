@@ -51,6 +51,7 @@ A bead is written for Claude and a PR for dk; the title serves both, within the 
 - `sdlc --outcomes` reports whether changes hold and review pays (SPEC.md R30, R36); `sdlc --help` names each part.
 - `bin/sdlc rework-bench` is the rework measure's test bench (R72): it replays past PRs with a known escape through the review setup in `$STATE`, at most 30, and prints the share of escapes its findings miss, plus 0.02 a finding beyond three a case, so lower is better, as rework is; `HELD=1` scores the held-back third. `--add` adds the escapes found since the last run. The cases live under `~/.local/state/sdlc/bench/rework/`, never in a repo.
 - `bin/sdlc cost-bench` is the cost measure's test bench (R73): it rebuilds four closed beads of sdlc's own repo, each in a scratch copy at its PR's parent, by a builder with the skills and hooks of the setup in `$STATE`, and prints the dollars spent over the beads whose merged PR's tests pass, so lower is better; `HELD=1` scores the four held back. A score costs real dollars, up to $5 a build. `--add` swaps in the newest beads that qualify. The cases live under `~/.local/state/sdlc/bench/cost/`.
+- `bin/sdlc lead-bench` is the lead time measure's test bench (R80): the same rebuild on cases of its own, scored by the hours the rebuilds took over the beads whose merged PR's tests pass, so lower is better. A score costs what the cost bench's does. Its cases live under `~/.local/state/sdlc/bench/lead/`.
 
 ## Where things are
 
