@@ -37,7 +37,7 @@ type nightCheck struct {
 // escapeStep is what to do about each review escape (R33).
 // It names R33's rework gate by the line sdlc --outcomes prints (prLines),
 // so two builders do not read it from different counts.
-const escapeStep = "For each bug, give the answer that R33 in sdlc's spec/alignment.md names for a review escape. R33's rework gate reads the line 'reworked within 30 days: N of the last 50' that sdlc --outcomes prints, not the North Star's 30-day DORA rework count over all merged PRs. Make the change in a new worktree of sdlc off origin/main, not sdlc's own checkout, and open the PR with sdlc ship --closes <this bead>, which its merge closes in this repo."
+const escapeStep = "For each bug, give the answer that R33 in sdlc's spec/alignment.md names for a review escape. R33's rework gate reads the line 'reworked within 30 days: N of the last 50' that sdlc --outcomes prints, not the North Star's DORA rework count, which reads the PRs merged in the last 30 days. Make the change in a new worktree of sdlc off origin/main, not sdlc's own checkout, and open the PR with sdlc ship --closes <this bead>, which its merge closes in this repo."
 
 // nightly runs the nightly checks in each repo h.Tournaments names. mergedEscapes
 // reads the repo it runs in, so it moves into each and back.
