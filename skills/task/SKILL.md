@@ -146,6 +146,10 @@ the words review the sweep files before an epic closes in a repo with
          --acceptance "…" --body-file -
        bd lint <id>
 
+   An agent that will build the bead itself claims it as soon as it is
+   filed, with `bd update <id> --claim`, so a running sweep leaves it alone
+   (`heldElsewhere`, `cmd/sdlc/next.go`, skips a claimed bead).
+
 8. If it must wait for another bead: `bd dep add <this> <the one it waits for>`.
    A piece with an unanswered question is not a task yet: file the question
    (`/mnemd:decision`, step 3).
