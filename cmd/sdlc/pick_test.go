@@ -153,11 +153,19 @@ func TestPickBeadEpicHeldBy(t *testing.T) {
 			t.Errorf("got %v %+v, want %+v", ok, skipped, want)
 		}
 	}
-	// A ready child that waits only on its sibling's PR names that sibling.
+	// A child of a deferred bead names it and its date, not a bare
+	// "blocked" (sdlc-algy).
 	e := bead{ID: "q", Title: "goal", Type: "epic", Status: "open"}
+	p, c := bead{ID: "q.4", Parent: "q", Status: "deferred", DeferUntil: "2026-11-30T12:00:00"}, bead{ID: "q.4.1", Parent: "q.4", Status: "open"}
+	_, ok, skipped := pickBead(state{}, []bead{e, c}, nil, nil, []bead{e, p, c})
+	want := []item{{Kind: "bead", ID: "q", Title: "goal", Outcome: "left", Why: "nothing to build: q.4 deferred to 2026-11-30; q.4.1 its parent q.4 is deferred to 2026-11-30"}, {Kind: "bead", ID: "q.4.1", Outcome: "left", Why: "its parent q.4 is deferred to 2026-11-30"}}
+	if ok || !slices.Equal(skipped, want) {
+		t.Errorf("got %v %+v, want %+v", ok, skipped, want)
+	}
+	// A ready child that waits only on its sibling's PR names that sibling.
 	q1, q2 := bead{ID: "q.1", Parent: "q", Status: "open"}, bead{ID: "q.2", Parent: "q", Status: "open"}
-	_, ok, skipped := pickBead(state{}, []bead{e}, []pr{{Number: 9, Title: "q.1 done"}}, nil, []bead{e, q1, q2})
-	want := []item{{Kind: "bead", ID: "q", Title: "goal", Outcome: "left", Why: "nothing to build: q.1 in PR #9; q.2 waits on q.1"}}
+	_, ok, skipped = pickBead(state{}, []bead{e}, []pr{{Number: 9, Title: "q.1 done"}}, nil, []bead{e, q1, q2})
+	want = []item{{Kind: "bead", ID: "q", Title: "goal", Outcome: "left", Why: "nothing to build: q.1 in PR #9; q.2 waits on q.1"}}
 	if ok || !slices.Equal(skipped, want) {
 		t.Errorf("got %v %+v, want %+v", ok, skipped, want)
 	}

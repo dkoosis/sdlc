@@ -428,9 +428,12 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 		if why, _ := sibling(*b); why != "" || prFor(prs, b.ID) != nil || st.heldElsewhere(*b) || slices.Contains(b.Labels, stoppedTwice) || holdOf(known, *b) != "" {
 			skip[b.ID] = true
 		}
+		if _, parked := deferredAbove(known, *b); parked {
+			skip[b.ID] = true
+		}
 	}
-	for k := range all { // an ended sweep's bead, or a done epic, dk holds
-		if holdOf(known, all[k]) != "" {
+	for k := range all { // an ended sweep's bead, or a done epic, dk holds or has parked
+		if _, parked := deferredAbove(known, all[k]); parked || holdOf(known, all[k]) != "" {
 			skip[all[k].ID] = true
 		}
 	}
@@ -474,6 +477,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	why = func(b bead, inEpic bool) (string, int) {
 		sib, sibPR := sibling(b)
 		blocked, blockedPR := blockedByPR(b, prs, known)
+		above, parked := deferredAbove(known, b)
 		switch bp := prFor(prs, b.ID); {
 		case bp != nil:
 			return "in PR " + bp.ref(), localPR(bp)
@@ -497,6 +501,8 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			return "deferred to " + deferDate(b.DeferUntil), 0
 		case b.Status == statusDeferred:
 			return "deferred", 0
+		case parked:
+			return deferredWhy(b, above), 0
 		case blocked != "":
 			return blocked, blockedPR
 		case b.Status == statusInProgress && inEpic:

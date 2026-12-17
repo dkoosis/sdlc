@@ -335,6 +335,31 @@ func holdOf(byID map[string]bead, b bead) string {
 	return ""
 }
 
+// deferredAbove is b's nearest parent or higher ancestor that is deferred,
+// if any: deferring a bead parks the beads under it (sdlc-algy).
+func deferredAbove(byID map[string]bead, b bead) (bead, bool) {
+	seen := map[string]bool{b.ID: true}
+	for p, ok := byID[b.Parent]; ok && !seen[p.ID]; p, ok = byID[p.Parent] {
+		seen[p.ID] = true
+		if p.Status == statusDeferred {
+			return p, true
+		}
+	}
+	return bead{}, false
+}
+
+// deferredWhy is why the sweep leaves a bead that p, deferred, is above.
+func deferredWhy(b, p bead) string {
+	who := "its parent "
+	if b.Parent != p.ID {
+		who = "its ancestor "
+	}
+	if p.DeferUntil == "" {
+		return who + p.ID + " is deferred"
+	}
+	return who + p.ID + " is deferred to " + deferDate(p.DeferUntil)
+}
+
 // holdOf is the bead s holds b by (holdOf), read from every bead of the
 // repo, the epic and its open beads.
 func (s state) holdOf(b bead) string {
