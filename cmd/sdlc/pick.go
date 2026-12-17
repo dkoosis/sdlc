@@ -441,7 +441,8 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	st.due = slices.DeleteFunc(slices.Clone(st.due), func(o owed) bool { return o.merged != nil })
 	if o, ok := st.dueBead(func(b bead) bool {
 		why, _ := sibling(b)
-		return tried[b.ID] || why != "" || prFor(prs, b.ID) != nil || slices.Contains(b.Labels, stoppedTwice) || holdOf(known, b) != ""
+		_, parked := deferredAbove(known, b)
+		return tried[b.ID] || why != "" || parked || prFor(prs, b.ID) != nil || slices.Contains(b.Labels, stoppedTwice) || holdOf(known, b) != ""
 	}); ok {
 		return o.b, true, nil
 	}

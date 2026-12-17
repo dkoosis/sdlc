@@ -36,6 +36,12 @@ func TestPickBeadMergedNotResumed(t *testing.T) {
 	if got, ok, _ := pickBead(st, []bead{ready}, nil, nil, nil); !ok || got.ID != "s-1" {
 		t.Errorf("a merged and a stalled bead due: got %q %v, want s-1", got.ID, ok)
 	}
+	// a stalled bead under a deferred parent is parked with it (sdlc-algy)
+	parent, child := bead{ID: "s-4", Status: statusDeferred}, bead{ID: "s-4.1", Parent: "s-4", Status: statusInProgress}
+	st = state{due: []owed{{at: at, past: true, b: child}}}
+	if got, ok, _ := pickBead(st, []bead{ready}, nil, nil, []bead{parent, child, ready}); !ok || got.ID != "s-3" {
+		t.Errorf("a stalled bead under a deferred parent due: got %q %v, want s-3", got.ID, ok)
+	}
 }
 
 // A sweep builds a ready bead with no epic once the epic's path is blocked,
