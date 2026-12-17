@@ -421,7 +421,7 @@ func mergedPRs(ctx context.Context) ([]pr, string) {
 	var prs []pr
 	since := "merged:>=" + time.Now().Add(-14*24*time.Hour).UTC().Format(time.DateOnly)
 	// 1000 is the most a GitHub search returns
-	if err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--search", since, "--limit", "1000", "--json", "number,body,baseRefName,mergedAt"); err != nil {
+	if err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--search", since, "--limit", "1000", "--json", "number,body,baseRefName,mergedAt,headRefName,headRefOid"); err != nil {
 		return nil, "merged PRs unavailable, so a bead they closed may still show open: " + why(gh, err)
 	}
 	// a bead of this repo shipped from another closes when that PR merges

@@ -305,17 +305,31 @@ func TestScenarioBannerNamesUnansweredFinding(t *testing.T) {
 }
 
 // A worktree holding a commit not on GitHub is named in the banner as not
-// shipped, with its branch; one with nothing to ship is not.
+// shipped, with its branch; one with nothing to ship is not, nor one whose
+// tip is the head of a merged PR, though its squash merge left its commits
+// on no remote (sdlc-h079). One with a commit past its merged PR's head is
+// still named.
 func TestScenarioBannerStranded(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
 	w.git("worktree", "add", "-q", w.dir+"/held", "-b", "held", "main")
 	w.git("worktree", "add", "-q", w.dir+"/clean", "-b", "clean", "main")
+	w.git("worktree", "add", "-q", w.dir+"/squashed", "-b", "squashed", "main")
+	w.git("worktree", "add", "-q", w.dir+"/reworked", "-b", "reworked", "main")
 	w.must(w.dir+"/held", "git", "commit", "-q", "--allow-empty", "-m", "built, not shipped")
 	w.write("held/dirty.txt", "x\n")
+	w.must(w.dir+"/squashed", "git", "commit", "-q", "--allow-empty", "-m", "built, squash-merged")
+	w.must(w.dir+"/reworked", "git", "commit", "-q", "--allow-empty", "-m", "built, squash-merged")
+	merged := strings.TrimSpace(w.git("rev-parse", "reworked"))
+	w.must(w.dir+"/reworked", "git", "commit", "-q", "--allow-empty", "-m", "built after the merge")
+	w.write("gh/pr-list-merged", `[{"number":692,"title":"feat: x","baseRefName":"main","headRefName":"squashed","headRefOid":"`+
+		strings.TrimSpace(w.git("rev-parse", "squashed"))+`","body":""},{"number":694,"title":"feat: y","baseRefName":"main","headRefName":"reworked","headRefOid":"`+merged+`","body":""}]`)
 	report, err := w.sdlc("")
 	want := "Not shipped: " + w.dir + "/held on held: commits not on GitHub: 1, files changed: 1, last commit"
-	if err != nil || !strings.Contains(report, want) || strings.Contains(report, w.dir+"/clean on") {
-		t.Errorf("a stranded worktree: %v\n%s\nwant %q, and no word of the clean one", err, report, want)
+	if err != nil || !strings.Contains(report, want) || strings.Contains(report, w.dir+"/clean on") || strings.Contains(report, w.dir+"/squashed on") {
+		t.Errorf("a stranded worktree: %v\n%s\nwant %q, and no word of the clean one or the squash-merged one", err, report, want)
+	}
+	if want := w.dir + "/reworked on reworked: commits not on GitHub: 2"; !strings.Contains(report, want) {
+		t.Errorf("a worktree with a commit no merged PR holds: want %q in\n%s", want, report)
 	}
 }

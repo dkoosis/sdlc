@@ -339,7 +339,7 @@ func report(ctx context.Context, star link) (view, error) {
 		readThreads(ctx, s.prs, s.benched)
 	}
 	v.notes = append(v.notes, <-g.findings...)
-	if n := leftovers(ctx, ".", w.branch); n != "" {
+	if n := leftovers(ctx, ".", w.branch, g.merged); n != "" {
 		v.aside = append(v.aside, n)
 	}
 	if found {
