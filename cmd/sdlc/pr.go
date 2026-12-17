@@ -252,9 +252,12 @@ func searchPRsIn[T any](ctx context.Context, dir, q, fields string) ([]T, error)
 
 // elsewherePRs reads the open PRs in the owner's other repos whose body has
 // a Closes line: a bead of this repo can ship from another, as a mnemd bead
-// ships in cc-plugins, and prFor finds it by that line (sdlc-qzd0).
-func elsewherePRs(ctx context.Context) ([]pr, error) {
-	gh, cancel := context.WithTimeout(ctx, sourceWait)
+// ships in cc-plugins, and prFor finds it by that line (sdlc-qzd0). It
+// waits up to wait: the banner's sourceWait, or the sweep's mergedWait,
+// since GitHub's search across repos took over 3s all night and the sweep
+// built beads already in review elsewhere (sdlc-khxw).
+func elsewherePRs(ctx context.Context, wait time.Duration) ([]pr, error) {
+	gh, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	prs, err := searchElsewhereIn(gh, "", "is:open")
 	if err != nil {

@@ -85,6 +85,27 @@ bd close `+bead+` >/dev/null`)
 	}
 }
 
+// A search of the PRs in other repos that GitHub answers in 2s, past the
+// banner's sourceWait, still reaches the sweep: it waits mergedWait, sees the
+// bead's PR there and does not build the bead, where it once timed out every
+// try and built from this repo's PRs alone (sdlc-khxw).
+func TestScenarioSweepWaitsForSlowElsewhereSearch(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.env = append(w.env, "SDLC_SOURCE_WAIT=1s")
+	w.write("gh/pr-list-open", `[]`)
+	w.write("gh/elsewhere", `[{"data":{"search":{"nodes":[{"number":12,"title":"fix: x","url":"https://github.com/o/plugins/pull/12","headRefName":"fix","baseRefName":"main","body":"Closes: `+bead+`\n"}]}}}]`)
+	w.write("gh/elsewhere-2s", "")
+	w.script("claude", noPlugins+`touch "$WORLD/built"`)
+	got, _ := w.sdlc("", "sweep")
+	if exists(w.dir + "/built") {
+		t.Errorf("the sweep built %s, whose PR is open in another repo:\n%s", bead, got)
+	}
+	if strings.Contains(got, "PRs in other repos unavailable") {
+		t.Errorf("the sweep gave up on a search that answers in 2s:\n%s", got)
+	}
+}
+
 // Each builder run leaves one line in the runs file, which a later run of its
 // bead does not overwrite as it does the log: a run the limit stopped, priced
 // from the usage its stream shows, the rebuild of its bead, a silence stop,
