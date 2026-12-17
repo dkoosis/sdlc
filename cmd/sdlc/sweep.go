@@ -1197,7 +1197,7 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 // it merged any and why each other one is not merged. A failed read of the
 // other repos merges none, and is named.
 func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string]string) (landed bool, stuck []string, err error) {
-	prs, rerr := elsewherePRs(ctx)
+	prs, rerr := elsewherePRs(ctx, mergedWait)
 	if rerr != nil { // none to merge; a later pass or sweep reads them again
 		stuck = append(stuck, rerr.Error())
 		if _, said := seen[rerr.Error()]; !said { // once, not each pass
@@ -1524,7 +1524,7 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	}
 	// shipped from another repo, the PR is merged there once nothing is
 	// left to build here (landElsewhere)
-	elsewhere, err := elsewherePRs(ctx)
+	elsewhere, err := elsewherePRs(ctx, mergedWait)
 	if p := prFor(elsewhere, b.ID); p != nil {
 		return "shipped as " + p.ref() + took, 0, true
 	}
