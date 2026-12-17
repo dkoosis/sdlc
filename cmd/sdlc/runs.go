@@ -130,7 +130,7 @@ func reviewCost(log string) float64 {
 	var sum float64
 	for line := range strings.Lines(string(data)) {
 		var e event
-		if json.Unmarshal([]byte(line), &e) != nil || e.Type != "user" { // a tool's result comes back as the user's
+		if json.Unmarshal([]byte(line), &e) != nil || e.Type != lineUser { // a tool's result comes back as the user's
 			continue
 		}
 		for i := range e.Message.Content {
