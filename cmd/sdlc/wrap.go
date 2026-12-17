@@ -213,12 +213,13 @@ func claudeStart(home, id string) (since, transcript string, err error) {
 	found, _ := filepath.Glob(filepath.Join(home, ".claude", "projects", "*", id+".jsonl"))
 	ok := false
 	if len(found) > 0 {
-		since, ok = sessionStart(found[0])
+		transcript = found[0]
+		since, ok = sessionStart(transcript)
 	}
 	if id == "" || !ok {
 		return "", "", fmt.Errorf("wrap reads when the session started from its transcript, and found none for session %q", id)
 	}
-	return since, found[0], nil
+	return since, transcript, nil
 }
 
 // codexStart is when the Codex session id started: the time its session_meta
