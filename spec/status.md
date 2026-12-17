@@ -4,10 +4,10 @@
 
 So that: "dk's attention": anyone learns where an epic stands from one command.
 
-**R59c.** The banner MUST print, in every session, each line of each file `~/.local/state/sdlc/health/notes/<repo>.txt`, "! " before it, after the failing jobs of R59b (source: a job that runs and does nothing should not wait for dk to find it; sdlc-jiyn):
+**R59c.** The banner MUST print the lines of each file `~/.local/state/sdlc/health/notes/<repo>.txt`, "! " before each: every line in a session in that repo or a worktree of it, and only the first line in any other repo (source: one repo's 14 notes filled every other repo's banner; sdlc-2mgb), after the failing jobs of R59b (source: a job that runs and does nothing should not wait for dk to find it; sdlc-jiyn):
 
-- Each repo's own nightly check writes its file whole, one plain line a note; an empty file means healthy and prints nothing. sdlc judges nothing in it.
-- A file not written in 36 hours prints, in place of its lines, "<repo>'s nightly check last ran on <date>, <n> days ago, so these notes may be out of date. Ask Claude to look into it."
+- Each repo's own nightly check writes its file whole, one plain line a note, opening with a line that counts them when there are two or more; an empty file means healthy and prints nothing. sdlc judges nothing in it.
+- A file not written in 36 hours prints, in every repo and in place of its lines, "<repo>'s nightly check last ran on <date>, <n> days ago, so these notes may be out of date. Ask Claude to look into it."
 - A notes directory or file it cannot read prints no note, and the banner's other lines still print.
 
 So that: "dk's attention": a job that ran and did nothing reaches dk where he already looks.

@@ -9,7 +9,8 @@ import (
 )
 
 // repoNotesDir holds one file a repo, <repo>.txt, that the repo's own
-// nightly check writes whole: one plain line a note, empty when healthy.
+// nightly check writes whole: one plain line a note, the first a count when
+// there are two or more, empty when healthy.
 func repoNotesDir() string { return filepath.Join(stateDir(), "health", "notes") }
 
 // repoNotesStale is how long a notes file stands unwritten before the
@@ -17,12 +18,13 @@ func repoNotesDir() string { return filepath.Join(stateDir(), "health", "notes")
 const repoNotesStale = 36 * time.Hour
 
 // repoNotes is the banner's lines from each repo's notes file, in the order
-// of the files' names, every session whatever the repo: each line of a
-// fresh file, or for a file unwritten in repoNotesStale, "mnemd's nightly
+// of the files' names: each line of a fresh file when dir, the session's
+// main checkout, is the repo it is named for, else its first line alone; or,
+// in every repo, for a file unwritten in repoNotesStale, "mnemd's nightly
 // check last ran on 2026-11-25, two days ago, so these notes may be out of
 // date. Ask Claude to look into it." A directory or file it cannot read
 // says nothing, so the banner's other lines still print.
-func repoNotes(now time.Time) [][2]string {
+func repoNotes(dir string, now time.Time) [][2]string {
 	entries, err := os.ReadDir(repoNotesDir())
 	if err != nil {
 		return nil
@@ -49,6 +51,9 @@ func repoNotes(now time.Time) [][2]string {
 		for l := range strings.SplitSeq(string(body), "\n") {
 			if l = strings.TrimSpace(l); l != "" {
 				notes = append(notes, [2]string{l})
+				if filepath.Base(dir) != repo {
+					break
+				}
 			}
 		}
 	}
