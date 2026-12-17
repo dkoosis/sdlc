@@ -1114,7 +1114,7 @@ const healthMore = " (all of it: sdlc status)"
 // clips it to one line and points to the whole.
 func healthNotes(dir string, all []bead, now time.Time) [][2]string {
 	notes := jobNotes() // a failing job first: dk learns of it nowhere else
-	notes = append(notes, repoNotes(now)...)
+	notes = append(notes, repoNotes(dir, now)...)
 	if loops := loopNote(now); loops != "" {
 		notes = append(notes, [2]string{loops})
 	}

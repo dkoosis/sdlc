@@ -78,7 +78,7 @@ esac
 		t.Errorf("pulled in %q, want %q", got, want)
 	}
 	line := "beads not synced in 5 repos, so a bead filed or closed on trixi or this Mac may not show on the other: denied: push: failed to push: 403 Forbidden: /Volumes/no remote/beads; offline: fetch from origin/main: dial tcp: lookup github.com: no such host; rejected, stomp, stomp2: push: failed to push: non-fast-forward. Ask Claude to look into it."
-	if notes := repoNotes(time.Now()); !slices.Equal(notes, [][2]string{{line}}) {
+	if notes := repoNotes(root, time.Now()); !slices.Equal(notes, [][2]string{{line}}) {
 		t.Errorf("banner notes %q, want %q", notes, line)
 	}
 

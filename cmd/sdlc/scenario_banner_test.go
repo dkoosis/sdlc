@@ -137,6 +137,17 @@ func TestScenarioBanner(t *testing.T) {
 		t.Errorf("a notes line: want %q whole after %q in both banners, and nothing for an empty file:\n%s", note, job, got)
 	}
 	notes := filepath.Join(w.dir, "state", "sdlc", "health", "notes")
+	// another repo's file gives its first line alone, the repo's own gives
+	// each (sdlc-2mgb)
+	count := "mnemd: 2 health notes, 1 of them failures. A session in the mnemd repo lists them."
+	w.write("state/sdlc/health/notes/mnemd.txt", count+"\nmnemd loops: a job failed.\nmnemd loops: a playbook has no tag.\n")
+	own := filepath.Join(notes, filepath.Base(w.work)+".txt")
+	must(t, os.WriteFile(own, []byte("own: 2 health notes\nown: a job failed\n"), 0o644))
+	if got := both(); strings.Count(got, "! "+count+"\n") != 2 || strings.Contains(got, "mnemd loops") || strings.Count(got, "! own: 2 health notes\n! own: a job failed\n") != 2 {
+		t.Errorf("want another repo's first line alone and each of this repo's own:\n%s", got)
+	}
+	must(t, os.Remove(own))
+	w.write("state/sdlc/health/notes/mnemd.txt", line+"\n")
 	old := now.Add(-49 * time.Hour)
 	must(t, os.Chtimes(filepath.Join(notes, "mnemd.txt"), old, old))
 	stale := "! mnemd's nightly check last ran on " + old.Format(time.DateOnly) + ", two days ago, so these notes may be out of date. Ask Claude to look into it.\n"
