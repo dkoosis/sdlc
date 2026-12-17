@@ -37,9 +37,10 @@ Then read the "how the session went" block: context size and what filled
 it, failed calls, hook refusals and repeated calls. Add dk's corrections in
 this session, and name the one cause that cost the most. Fix it at the
 cause, removing or shortening something before adding a rule. When it is
-too big for this session, search the open beads (`bd search <words> --status
-open`) and file one only if none covers it. Tell dk in one line. When nothing
-cost much, say so and change nothing.
+too big for this session, search the beads not closed (`bd search <words>
+--status open,in_progress,blocked,deferred`) and file one only if none
+covers it. Tell dk in one line. When nothing cost much, say so and change
+nothing.
 
 An epic you propose that waits on dk's yes goes in bd before the reply:
 the epic, with its goal, and one `needs-dk` child asking him to open it.
