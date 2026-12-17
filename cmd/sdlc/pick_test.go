@@ -73,7 +73,9 @@ func TestPickBeadStandalone(t *testing.T) {
 	// a second blocker, open and in no PR, holds it past s-2's PR
 	open2 := bead{ID: "s-8", Status: "open"}
 	both := bead{ID: "s-9", Status: "open", Deps: []dep{{On: "s-2", Type: "blocks"}, {On: "s-8", Type: "blocks"}}}
-	all := []bead{inPR, after, later, twice, theirs, open2, both}
+	// nor one under a deferred parent, which stays parked (sdlc-algy)
+	parked, under := bead{ID: "s-10", Status: statusDeferred}, bead{ID: "s-10.1", Parent: "s-10", Status: "open", Deps: after.Deps}
+	all := []bead{inPR, after, later, twice, theirs, open2, both, parked, under}
 	got2 := waitOnPRs(all, prs, nil, nil, indexBeads(all), "sweep-me")
 	want = []item{{Kind: "bead", ID: "s-4", Title: "next", Outcome: "left", Why: "waits on s-2 in PR #7", PR: 7}}
 	if !slices.Equal(got2, want) {
@@ -223,6 +225,12 @@ func TestPickBeadOnePerEpic(t *testing.T) {
 		if got, ok, _ := pickBead(state{}, []bead{e1}, nil, c.tried, all); !ok || got.ID != "e.1" {
 			t.Errorf("%+v tried %v: got %q %v, want e.1", c.busy, c.tried, got.ID, ok)
 		}
+	}
+	// Nor does a bead in progress under a deferred parent, which the sweep
+	// has parked (sdlc-algy).
+	parked := []bead{{ID: "e", Type: "epic"}, {ID: "e.9", Parent: "e", Status: statusDeferred}, {ID: "e.9.1", Parent: "e.9", Status: "in_progress"}, e1}
+	if got, ok, _ := pickBead(state{}, []bead{e1}, nil, nil, parked); !ok || got.ID != "e.1" {
+		t.Errorf("a parked bead in progress: got %q %v, want e.1", got.ID, ok)
 	}
 	// A gap the epic's checker filed after bd list was read, so bd ready
 	// alone shows it, is held by the epic being checked.

@@ -348,6 +348,12 @@ func deferredAbove(byID map[string]bead, b bead) (bead, bool) {
 	return bead{}, false
 }
 
+// parkedBy says whether a bead above b is deferred (deferredAbove).
+func parkedBy(byID map[string]bead, b bead) bool {
+	_, ok := deferredAbove(byID, b)
+	return ok
+}
+
 // deferredWhy is why the sweep leaves a bead that p, deferred, is above.
 func deferredWhy(b, p bead) string {
 	who := "its parent "
