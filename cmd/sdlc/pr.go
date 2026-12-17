@@ -257,7 +257,7 @@ func searchPRsIn[T any](ctx context.Context, dir, q, fields string) ([]T, error)
 // since GitHub's search across repos took over 3s all night and the sweep
 // built beads already in review elsewhere (sdlc-khxw).
 func elsewherePRs(ctx context.Context, wait time.Duration) ([]pr, error) {
-	gh, cancel := context.WithTimeout(ctx, wait)
+	gh, cancel := context.WithTimeoutCause(ctx, wait, errors.New("no answer in "+wait.String()))
 	defer cancel()
 	prs, err := searchElsewhereIn(gh, "", "is:open")
 	if err != nil {
