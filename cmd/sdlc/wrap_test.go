@@ -93,7 +93,7 @@ func TestHowItWent(t *testing.T) {
 		`{"type":"assistant","message":{"id":"r1","model":"m","usage":{"input_tokens":2,"cache_read_input_tokens":20000,"cache_creation_input_tokens":30000},"content":[{"type":"text","text":"hi"}]}}`,
 		`{"type":"attachment","attachment":{"type":"mcp_instructions_delta","addedBlocks":["` + big + big + `"]}}`,
 		call("a", "Run the tests"), result("a", big, false), result("a", big, false), call("a", "Run the tests"), result("a", "FAIL", true),
-		call("b", "Run the tests"), result("b", "FAIL", true),
+		call("b", "Run the tests"), result("b", "FAIL: got PreToolUse:Bash hook error: Blocked", true),
 		call("c", "Run the tests"), result("c", `PreToolUse:Bash hook error: [python3 "/home/x/hooks/guard.py" 2>/dev/null]: Blocked`, true),
 		call("d", "Wait"), result("d", `PreToolUse:Bash hook error: [\"/p/bin/sdlc\" --hook delegate]: Blocked`, true),
 		call("e", "Look"), result("e", `PreToolUse:Bash hook error: [\"/p/bin/sdlc\" --hook wip]: Blocked`, true),

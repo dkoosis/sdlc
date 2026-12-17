@@ -170,10 +170,11 @@ func (w *went) returned(parts []part) {
 	}
 }
 
-// hookRefusal is how Claude Code words a tool result a hook refused:
+// hookRefusal is how Claude Code opens a tool result a hook refused:
 // "PreToolUse:Bash hook error: [<command>]: <its message>", or with no
-// command, "PreToolUse:Bash hook error: <its message>".
-var hookRefusal = regexp.MustCompile(`(\S+) hook error: (?:\[([^\]]*)\])?`)
+// command, "PreToolUse:Bash hook error: <its message>". A failed call whose
+// output quotes those words later is no refusal.
+var hookRefusal = regexp.MustCompile(`\A\s*(\S+) hook error: (?:\[([^\]]*)\])?`)
 
 // refusedBy is the hook that refused a call: its command, up to any
 // redirect, with each path cut to its file name and no interpreter before a
