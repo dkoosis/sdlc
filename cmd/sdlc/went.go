@@ -24,8 +24,8 @@ var startItems = map[string]string{
 }
 
 // attachment is the text an attachment line puts in the model's context:
-// its content (a string or strings), the lines or blocks it adds, the tool
-// definitions it surfaces and the instruction files it loads.
+// its content (a string or strings), the lines or blocks it adds, the
+// definition of each tool it surfaces and the instruction files it loads.
 type attachment struct {
 	Type                    string
 	Content                 json.RawMessage
@@ -36,7 +36,14 @@ type attachment struct {
 
 // size is the bytes of text a reaches the model with.
 func (a *attachment) size() int {
-	n := len(a.SurfacedDefinitions)
+	var surfaced []struct {
+		Definition json.RawMessage `json:"definition"`
+	}
+	_ = json.Unmarshal(a.SurfacedDefinitions, &surfaced) // another shape adds nothing
+	n := 0
+	for _, d := range surfaced {
+		n += len(d.Definition)
+	}
 	var one string
 	var many []string
 	if json.Unmarshal(a.Content, &one) != nil {
@@ -57,7 +64,8 @@ func (a *attachment) size() int {
 // each identical call was made.
 type went struct {
 	start, failed, refused, calls map[string]int
-	label                         map[string]string // a call's tool and description, by its id
+	label                         map[string]string // a call's tool and description, by its id, until its result
+	seen                          map[string]bool   // each call's id: the transcript can write a call again
 	results                       []sized
 }
 
@@ -81,7 +89,7 @@ func howItWent(f string) string {
 	if err != nil || rerr != nil {
 		return ""
 	}
-	w := went{start: map[string]int{}, failed: map[string]int{}, refused: map[string]int{}, calls: map[string]int{}, label: map[string]string{}}
+	w := went{start: map[string]int{}, failed: map[string]int{}, refused: map[string]int{}, calls: map[string]int{}, label: map[string]string{}, seen: map[string]bool{}}
 	replied := false
 	for line := range strings.Lines(string(src)) {
 		var e struct {
@@ -112,13 +120,14 @@ func howItWent(f string) string {
 	return w.block(t.replies)
 }
 
-// called counts each tool call in parts and keeps its label.
+// called counts each tool call in parts once, by its id, and keeps its label.
 func (w *went) called(parts []part) {
 	for k := range parts {
 		p := &parts[k]
-		if p.Type != "tool_use" || p.ID == "" {
+		if p.Type != "tool_use" || p.ID == "" || w.seen[p.ID] {
 			continue
 		}
+		w.seen[p.ID] = true
 		var in struct {
 			Description string `json:"description"`
 			Path        string `json:"file_path"`
@@ -162,23 +171,36 @@ func (w *went) returned(parts []part) {
 }
 
 // hookRefusal is how Claude Code words a tool result a hook refused:
-// "PreToolUse:Bash hook error: [<command>]: <its message>".
-var hookRefusal = regexp.MustCompile(`hook error: \[([^\]]*)\]`)
+// "PreToolUse:Bash hook error: [<command>]: <its message>", or with no
+// command, "PreToolUse:Bash hook error: <its message>".
+var hookRefusal = regexp.MustCompile(`(\S+) hook error: (?:\[([^\]]*)\])?`)
 
-// refusedBy is the hook that refused a call, by its script's file name, or
-// its command when it names no file.
+// refusedBy is the hook that refused a call: its command, up to any
+// redirect, with each path cut to its file name and no interpreter before a
+// script, as "guard.py" or "sdlc --hook delegate"; or, when the text names
+// no command, its event, as "PreToolUse:Bash hook".
 func refusedBy(text string) (string, bool) {
 	m := hookRefusal.FindStringSubmatch(text)
 	if m == nil {
 		return "", false
 	}
-	name := m[1]
-	for f := range strings.FieldsSeq(m[1]) {
-		if f = strings.Trim(f, `"'\`); strings.Contains(f, "/") {
-			name = filepath.Base(f)
+	var name []string
+	for f := range strings.FieldsSeq(m[2]) {
+		if strings.ContainsAny(f, "<>|&;") {
+			break
 		}
+		if f = strings.Trim(f, `"'\`); strings.Contains(f, "/") {
+			f = filepath.Base(f)
+		}
+		name = append(name, f)
 	}
-	return name, true
+	if len(name) > 1 && slices.Contains([]string{"python3", "python", "bash", "sh", "node", "uv"}, name[0]) {
+		name = name[1:]
+	}
+	if len(name) == 0 {
+		return m[1] + " hook", true
+	}
+	return strings.Join(name, " "), true
 }
 
 // block prints what w measured and the context size of replies, a line for
@@ -214,7 +236,7 @@ func (w *went) block(replies []reply) string {
 	}
 	var repeated []string
 	for _, call := range ranked(w.calls) {
-		if n := w.calls[call]; n >= 3 && len(repeated) < 3 {
+		if n := w.calls[call]; n >= 3 {
 			label, _, _ := strings.Cut(call, "\x00")
 			repeated = append(repeated, fmt.Sprintf("%d times %s", n, label))
 		}
