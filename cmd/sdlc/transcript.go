@@ -113,7 +113,7 @@ func readTranscript(f string) (transcript, error) {
 				Content   []part
 			}
 		}
-		if decode(line, &e) != nil || e.Type != "assistant" || e.Message.Model == "<synthetic>" { // Claude Code's own note, no model's reply
+		if decode(line, &e) != nil || e.Type != lineAssistant || e.Message.Model == "<synthetic>" { // Claude Code's own note, no model's reply
 			continue
 		}
 		at, _ = time.Parse(time.RFC3339, e.Timestamp)
@@ -167,7 +167,8 @@ type part struct {
 	ID        string          `json:"id"`
 	Input     json.RawMessage `json:"input"` // decoded only for Skill and Read, as another tool's may not fit
 	ToolUseID string          `json:"tool_use_id"`
-	Content   json.RawMessage `json:"content"` // a tool result's: a string or text blocks
+	IsError   bool            `json:"is_error"` // a tool result's: the call failed, or a hook refused it
+	Content   json.RawMessage `json:"content"`  // a tool result's: a string or text blocks
 }
 
 // asked is what the assistant said since dk's turn: its latest text, and
@@ -190,7 +191,7 @@ func (t *transcript) readTurn(line string, pending map[string]bool, last *asked)
 		IsCompactSummary bool
 		Message          struct{ Content json.RawMessage }
 	}
-	if decode(line, &e) != nil || e.Type != "user" {
+	if decode(line, &e) != nil || e.Type != lineUser {
 		return false // an assistant reply that quotes a user line
 	}
 	at, _ := time.Parse(time.RFC3339, e.Timestamp)
@@ -274,3 +275,10 @@ func confirmOnly(said string) bool {
 
 // blockText is the type of a transcript block that holds text.
 const blockText = "text"
+
+// lineUser and lineAssistant are the types of a transcript's user and
+// assistant lines; a tool's result comes back on a user line.
+const (
+	lineUser      = "user"
+	lineAssistant = "assistant"
+)

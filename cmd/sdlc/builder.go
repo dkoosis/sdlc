@@ -138,7 +138,7 @@ func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64
 		for i := range e.Message.Content {
 			c := &e.Message.Content[i]
 			line, _, _ := strings.Cut(strings.TrimSpace(c.Text), "\n") // whole: a clipped line hides what the builder decided
-			if e.Type == "assistant" && c.Type == blockText && line != "" {
+			if e.Type == lineAssistant && c.Type == blockText && line != "" {
 				_ = write(out, "  "+bannerStyle().dim(line)+"\n") // the closing line still prints
 			}
 		}
@@ -572,7 +572,7 @@ func lastSaid(path string) string {
 	said := ""
 	for line := range strings.Lines(string(data)) {
 		var e event
-		if json.Unmarshal([]byte(line), &e) != nil || e.Type != "assistant" {
+		if json.Unmarshal([]byte(line), &e) != nil || e.Type != lineAssistant {
 			continue
 		}
 		for i := range e.Message.Content {

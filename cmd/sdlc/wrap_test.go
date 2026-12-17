@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,5 +62,69 @@ func TestDoctorRemoved(t *testing.T) {
 	}
 	if got := doctorRemoved("⚠ stale_worktree_stamp old=/tmp/old locks=1 claims=0 owners=abc\n✓ repaired\n"); len(got) != 0 {
 		t.Errorf("a stamp doctor did not repair is not removed; got %q", got)
+	}
+}
+
+// howItWent measures a transcript of Claude Code's shape: context at the
+// first reply and at most, a reply written over two lines counting once; the
+// start-up text before the first reply, the text and not its JSON, with no
+// copy or hook echo; the largest results, a repeated call or result counting
+// once; failed calls by tool, a hook's refusal not also a failure, each hook
+// by its command or, with none, its event; and every call made three times
+// or more. A missing, unreadable or foreign transcript
+// prints nothing, and so does one with nothing to report.
+func TestHowItWent(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "s.jsonl")
+	big := strings.Repeat("x", 3000)
+	call := func(id, desc string) string {
+		return `{"type":"assistant","message":{"id":"m-` + id + `","model":"m","content":[{"type":"tool_use","id":"` + id + `","name":"Bash","input":{"command":"go test","description":"` + desc + `"}}]}}`
+	}
+	result := func(id, text string, isErr bool) string {
+		return fmt.Sprintf(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":%q,"content":%q,"is_error":%v}]}}`, id, text, isErr)
+	}
+	lines := []string{
+		`{"type":"attachment","attachment":{"type":"skill_listing","content":"` + strings.Repeat("s", 4000) + `","contentWithoutServedSkills":"` + strings.Repeat("s", 4000) + `"}}`,
+		`{"type":"attachment","attachment":{"type":"deferred_tools_delta","addedNames":["a"],"addedLines":["` + strings.Repeat("t", 1500) + `","` + strings.Repeat("t", 1400) + `"],"surfacedDefinitions":[{"name":"x","listing":"` + strings.Repeat("l", 2000) + `","definition":{"d":"` + strings.Repeat("d", 92) + `"}}]}}`,
+		`{"type":"attachment","attachment":{"type":"hook_additional_context","content":["` + strings.Repeat("h", 1000) + `"]}}`,
+		`{"type":"attachment","attachment":{"type":"instructions","files":[{"path":"AGENTS.md","content":"` + strings.Repeat("i", 2000) + `"}]}}`,
+		`{"type":"attachment","attachment":{"type":"prompt_snapshot","systemPrompt":"` + big + big + `"}}`,
+		`{"type":"attachment","attachment":{"type":"hook_success","content":"` + big + big + `"}}`,
+		`{"type":"assistant","message":{"id":"r1","model":"m","usage":{"input_tokens":2,"cache_read_input_tokens":20000,"cache_creation_input_tokens":30000},"content":[{"type":"text","text":"hi"}]}}`,
+		`{"type":"attachment","attachment":{"type":"mcp_instructions_delta","addedBlocks":["` + big + big + `"]}}`,
+		call("a", "Run the tests"), result("a", big, false), result("a", big, false), call("a", "Run the tests"), result("a", "FAIL", true),
+		call("b", "Run the tests"), result("b", "FAIL: got PreToolUse:Bash hook error: Blocked", true),
+		call("c", "Run the tests"), result("c", `PreToolUse:Bash hook error: [python3 "/home/x/hooks/guard.py" 2>/dev/null]: Blocked`, true),
+		call("d", "Wait"), result("d", `PreToolUse:Bash hook error: [\"/p/bin/sdlc\" --hook delegate]: Blocked`, true),
+		call("e", "Look"), result("e", `PreToolUse:Bash hook error: [\"/p/bin/sdlc\" --hook wip]: Blocked`, true),
+		call("f", "Look"), result("f", "PreToolUse:Bash hook error: Blocked without a command", true),
+		call("g", "Look"), call("h", "Wait"), call("i", "Wait"), call("j", "Step"), call("k", "Step"), call("l", "Step"),
+		call("m", "List"), call("n", "List"), call("o", "List"),
+		`{"type":"assistant","message":{"id":"r2","model":"m","usage":{"input_tokens":1,"cache_read_input_tokens":90000,"cache_creation_input_tokens":0}}}`,
+		`{"type":"assistant","message":{"id":"r2","model":"m","usage":{"input_tokens":1,"cache_read_input_tokens":99000,"cache_creation_input_tokens":0}}}`,
+	}
+	must(t, os.WriteFile(f, []byte(strings.Join(lines, "\n")+"\n"), 0o644))
+	want := "how the session went:\n" +
+		"  context: 50k tokens at the first reply, 99k at most\n" +
+		"  largest at start: skill list 4 KB, tool list 3 KB, instruction files 2 KB\n" +
+		"  largest results: 3 KB Bash: Run the tests\n" +
+		"  failed calls: 1 Bash\n" +
+		"  hook refusals: 1 PreToolUse:Bash hook, 1 guard.py, 1 sdlc --hook delegate, 1 sdlc --hook wip\n" +
+		"  repeated calls: 3 times Bash: List, 3 times Bash: Look, 3 times Bash: Run the tests, 3 times Bash: Step, 3 times Bash: Wait\n"
+	if got := howItWent(f); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	for name, content := range map[string]string{
+		"other shape":       "not json\n{\"type\":\"assistant\",\"message\":\"x\"}\n{\"type\":\"attachment\",\"attachment\":{\"type\":\"skill_listing\",\"content\":7}}\n",
+		"nothing to report": `{"type":"assistant","message":{"id":"r1","model":"m","content":[{"type":"text","text":"hi"}]}}` + "\n",
+	} {
+		must(t, os.WriteFile(f, []byte(content), 0o644))
+		if got := howItWent(f); got != "" {
+			t.Errorf("%s: got\n%s", name, got)
+		}
+	}
+	must(t, os.Chmod(f, 0))
+	if got := howItWent(f) + howItWent(filepath.Join(dir, "none.jsonl")) + howItWent(""); got != "" {
+		t.Errorf("unreadable, missing or no transcript: got\n%s", got)
 	}
 }

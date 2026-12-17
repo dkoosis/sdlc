@@ -114,7 +114,7 @@ func sessionTurns(file string, since time.Time) []dkTurn {
 		if l.Entrypoint == "sdk-cli" {
 			return nil // headless: no one typed in it
 		}
-		if l.Type != "user" || l.Sidechain || l.Meta || l.Compact || l.Timestamp.Before(since) {
+		if l.Type != lineUser || l.Sidechain || l.Meta || l.Compact || l.Timestamp.Before(since) {
 			continue
 		}
 		var texts []string
