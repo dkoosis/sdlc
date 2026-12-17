@@ -15,8 +15,8 @@ import (
 )
 
 // Wrap is the end-of-session review (skills/wrap/SKILL.md): it prints what
-// the session changed, for the session to judge. --tidy-only only tidies the
-// checkout; no hook runs it.
+// the session changed and how it went, for the session to judge. --tidy-only
+// only tidies the checkout; no hook runs it.
 type Wrap struct {
 	TidyOnly bool `help:"Only tidy the checkout and say what changed, and whether each worktree and branch it removes landed on main. Tidy keeps worktrees locked by a running process, the one it runs in, each whose branch has an open PR, and every worktree while loto shows another session holding the repo."`
 	NoFetch  bool `help:"Tidy against origin as last fetched."`
@@ -108,7 +108,7 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 		}
 		return err
 	}
-	since, err := sessionSince()
+	since, claude, err := sessionSince()
 	if err != nil {
 		return err
 	}
@@ -117,7 +117,7 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	root, _ := repoRoot(ctx)
-	return write(out, "wrap, since "+since+"\n"+code+tracked(ctx, since)+stillRunning(ctx, root))
+	return write(out, "wrap, since "+since+"\n"+code+tracked(ctx, since)+stillRunning(ctx, root)+howItWent(claude))
 }
 
 // stillRunning names what a wrap would leave running: the repo's sweep, if
@@ -188,36 +188,37 @@ func elapsed(ctx context.Context, pid int) time.Duration {
 // CLAUDE_CODE_SESSION_ID, a Codex session's in CODEX_THREAD_ID. A session
 // started from the other kind's shell inherits that one's id too, so with both
 // set the later start is this session's. A Codex transcript that cannot be
-// read is an error; wrap never falls back to the Claude session.
-func sessionSince() (string, error) {
+// read is an error; wrap never falls back to the Claude session. The second
+// result is the Claude session's transcript when wrap runs in that session,
+// and empty in a Codex session.
+func sessionSince() (since, transcript string, err error) {
 	home := os.Getenv("HOME")
 	claude, codex := os.Getenv("CLAUDE_CODE_SESSION_ID"), os.Getenv("CODEX_THREAD_ID")
 	if codex == "" {
 		return claudeStart(home, claude)
 	}
-	since, err := codexStart(home, codex)
-	if err != nil {
-		return "", err
+	if since, err = codexStart(home, codex); err != nil {
+		return "", "", err
 	}
-	if outer, err := claudeStart(home, claude); err == nil && outer > since {
-		return outer, nil
+	if outer, f, err := claudeStart(home, claude); err == nil && outer > since {
+		return outer, f, nil
 	}
-	return since, nil
+	return since, "", nil
 }
 
-// claudeStart is when the Claude Code session id started. The session's
-// folder is where it opened, not where wrap runs, so wrap finds the transcript
-// by its id in any project's folder.
-func claudeStart(home, id string) (string, error) {
+// claudeStart is when the Claude Code session id started, and its
+// transcript. The session's folder is where it opened, not where wrap runs,
+// so wrap finds the transcript by its id in any project's folder.
+func claudeStart(home, id string) (since, transcript string, err error) {
 	found, _ := filepath.Glob(filepath.Join(home, ".claude", "projects", "*", id+".jsonl"))
-	since, ok := "", false
+	ok := false
 	if len(found) > 0 {
 		since, ok = sessionStart(found[0])
 	}
 	if id == "" || !ok {
-		return "", fmt.Errorf("wrap reads when the session started from its transcript, and found none for session %q", id)
+		return "", "", fmt.Errorf("wrap reads when the session started from its transcript, and found none for session %q", id)
 	}
-	return since, nil
+	return since, found[0], nil
 }
 
 // codexStart is when the Codex session id started: the time its session_meta
@@ -289,7 +290,7 @@ func sessionChanges(ctx context.Context, since string) (string, error) {
 }
 
 // sdlc wrap is one of the commands; its place orders --help.
-var _ = addCommand(10, "wrap", "Show what this session changed, for its review; --tidy-only tidies the checkout.", func() cmd { return &Wrap{} })
+var _ = addCommand(10, "wrap", "Show what this session changed and how it went, for its review; --tidy-only tidies the checkout.", func() cmd { return &Wrap{} })
 
 func (w Wrap) do(ctx context.Context, e env) int {
 	return fail(e, w.run(ctx, e.out))

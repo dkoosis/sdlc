@@ -1,11 +1,12 @@
 ---
 name: wrap
 disable-model-invocation: true
-description: Reviews what a session changed, through five lenses, and writes the recap the next banner shows. Use when dk asks to wrap a session.
+description: Reviews what a session changed, through five lenses, fixes the costliest cause of how it went, and writes the recap the next banner shows. Use when dk asks to wrap a session.
 ---
 
 Run `sdlc wrap`. It prints what this session changed, from commands and
-not memory, counted from the session's start in its transcript. Review
+not memory, counted from the session's start in its transcript, and ends
+with how the session went, measured from that transcript. Review
 escapes, `bd lint`, `mnemd lint` on the whole vault and the epic check need
 no session: the nightly `sdlc health` run does them and files what it finds
 as beads.
@@ -31,6 +32,14 @@ is listed, not refused. dk reads an `AGENTS.md` line after merge, in the
 weekly digest of rule changes in his review queue (R12); that digest skips
 `CLAUDE.md` and `.claude/rules`, so name each line added there in the reply.
 Then tell dk, in a few lines, what was added, and what was removed or refused.
+
+Then read the "how the session went" block: context size and what filled
+it, failed calls, hook refusals and repeated calls. Add dk's corrections in
+this session, and name the one cause that cost the most. Fix it at the
+cause, removing or shortening something before adding a rule. When it is
+too big for this session, search the open beads (`bd search --status open`)
+and file one only if none covers it. Tell dk in one line. When nothing
+cost much, say so and change nothing.
 
 An epic you propose that waits on dk's yes goes in bd before the reply:
 the epic, with its goal, and one `needs-dk` child asking him to open it.

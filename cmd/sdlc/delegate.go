@@ -96,9 +96,9 @@ func delegateCount(r io.Reader, current string) (int, error) {
 			}
 			switch {
 			case e.Sidechain, e.Compact: // a compaction's summary goes on with the turn
-			case e.Type == "user" && dkPrompt(e.Meta, e.Origin != nil, e.Origin != nil && e.Origin.Kind == "human", e.Message.Content):
+			case e.Type == lineUser && dkPrompt(e.Meta, e.Origin != nil, e.Origin != nil && e.Origin.Kind == "human", e.Message.Content):
 				calls, agent, told = 0, false, false
-			case e.Type == "assistant":
+			case e.Type == lineAssistant:
 				if e.Message.Model != "" && e.Message.Model != "<synthetic>" {
 					model = e.Message.Model
 				}

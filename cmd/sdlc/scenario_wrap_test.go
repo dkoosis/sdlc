@@ -13,21 +13,27 @@ import (
 
 // wrap lists what the session changed since its transcript's first entry,
 // with or without an epic in progress, and from a folder below where the
-// session opened, and writes nothing to bd. Without a transcript it refuses,
-// and it takes no handoff answers.
+// session opened, and writes nothing to bd. It ends with how the session
+// went, which --tidy-only leaves out. Without a transcript it refuses, and it
+// takes no handoff answers.
 func TestScenarioWrap(t *testing.T) {
 	w := newWorld(t)
 	w.env = append(w.env, "CLAUDE_CODE_SESSION_ID=s1")
 	if got, err := w.sdlc("", "wrap"); err == nil || !strings.Contains(got, `found none for session "s1"`) {
 		t.Fatalf("no transcript: got %v\n%s", err, got)
 	}
-	w.write(strings.TrimPrefix(transcripts(w.dir, w.work), w.dir+"/")+"/s1.jsonl", `{"type":"summary"}`+"\n"+`{"type":"user","timestamp":"2026-01-02T03:04:05.000Z"}`+"\n")
+	w.write(strings.TrimPrefix(transcripts(w.dir, w.work), w.dir+"/")+"/s1.jsonl", `{"type":"summary"}`+"\n"+`{"type":"user","timestamp":"2026-01-02T03:04:05.000Z"}`+"\n"+
+		`{"type":"assistant","timestamp":"2026-01-02T03:04:06.000Z","message":{"id":"r1","model":"m","usage":{"input_tokens":1,"cache_read_input_tokens":40000,"cache_creation_input_tokens":1000}}}`+"\n")
 	w.write("work/added.go", "package main\n\nfunc Added() {}\n")
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "added")
 	got, err := w.sdlc("", "wrap")
-	if err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z\n") || !strings.Contains(got, "added.go: Added") {
+	if err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z\n") || !strings.Contains(got, "added.go: Added") ||
+		!strings.HasSuffix(got, "how the session went:\n  context: 41k tokens at the first reply, 41k at most") {
 		t.Fatalf("no epic: got %v\n%s", err, got)
+	}
+	if got, err := w.sdlc("", "wrap", "--tidy-only"); err != nil || strings.Contains(got, "how the session went") {
+		t.Errorf("--tidy-only: got %v\n%s", err, got)
 	}
 	w.write("work/sub/.keep", "")
 	if got, err := w.run(w.work+"/sub", "", sdlcBin, "wrap"); err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z") {
@@ -108,7 +114,7 @@ func TestScenarioWrapCodex(t *testing.T) {
 	must(t, os.Chmod(w.dir+"/"+rollout, 0o644))
 
 	got, err := w.sdlc("", "wrap")
-	if err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z") || !strings.Contains(got, "during.go: During") || strings.Contains(got, "before.go: Before") {
+	if err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z") || !strings.Contains(got, "during.go: During") || strings.Contains(got, "before.go: Before") || strings.Contains(got, "how the session went") {
 		t.Fatalf("Codex session: got %v\n%s", err, got)
 	}
 
