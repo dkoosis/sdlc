@@ -1170,6 +1170,45 @@ func TestScenarioSweepLeavesBranchCheckedOutElsewhere(t *testing.T) {
 	if b, _ := os.ReadFile(w.dir + "/ran"); len(b) > 0 {
 		t.Errorf("a builder ran in %s", b)
 	}
+	// an agent's worktree outside .claude/worktrees, clean and quiet an
+	// hour, is taken over as one inside it is: #1348 and #1359 were left
+	// for dk until it was removed by hand (sdlc-10su)
+	outside := w.dir + "/session"
+	outGit := w.must(outside, "git", "rev-parse", "--absolute-git-dir")
+	aged := time.Now().Add(-2 * time.Hour)
+	for _, f := range []string{outside, outGit + "/HEAD", outGit + "/index", outGit + "/logs/HEAD"} {
+		if err := os.Chtimes(f, aged, aged); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	if got, _ = w.sdlc("", "sweep", "-t", "0"); !strings.Contains(got, "#5 feat: x: answering its review") {
+		t.Errorf("a sweep did not take over a worktree outside .claude/worktrees quiet two hours:\n%s", got)
+	}
+	if b, _ := os.ReadFile(w.dir + "/ran"); !strings.Contains(string(b), outside) {
+		t.Errorf("the builder ran in %q, want %s\n%s", b, outside, got)
+	}
+	if err := os.Remove(w.dir + "/ran"); err != nil {
+		t.Fatal(err)
+	}
+
+	// the main checkout is never taken, however quiet
+	w.git("worktree", "remove", outside)
+	w.git("switch", "-q", "feat")
+	mainGit := w.must(w.work, "git", "rev-parse", "--absolute-git-dir")
+	for _, f := range []string{w.work, mainGit + "/HEAD", mainGit + "/index", mainGit + "/logs/HEAD"} {
+		if err := os.Chtimes(f, aged, aged); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	got, _ = w.sdlc("", "sweep", "-t", "0")
+	if !strings.Contains(got, "its branch is checked out in "+w.work+", the main checkout") {
+		t.Errorf("a sweep did not name the main checkout as never taken:\n%s", got)
+	}
+	if b, _ := os.ReadFile(w.dir + "/ran"); len(b) > 0 {
+		t.Errorf("a builder ran in the main checkout, %s\n%s", b, got)
+	}
+	w.git("switch", "-q", "main")
+	w.git("worktree", "add", "-q", outside, "feat")
 
 	// a session's worktree among .claude/worktrees is left while the
 	// session may work in it, and taken over once it has been quiet an

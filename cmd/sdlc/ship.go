@@ -467,11 +467,16 @@ func linesDkReads(b bead) string {
 }
 
 // acceptance is b's acceptance clauses, one a line, each without its list
-// mark.
+// mark or check box, so a body's ticked '- [x]' matches a stored '- [ ]'
+// (sdlc-bdhh).
 func acceptance(b bead) []string {
 	var cs []string
 	for c := range strings.SplitSeq(b.Acceptance, "\n") {
-		if c = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(c), "- ")); c != "" {
+		c = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(c), "- "))
+		for _, box := range []string{"[ ] ", "[x] ", "[X] "} {
+			c = strings.TrimSpace(strings.TrimPrefix(c, box))
+		}
+		if c != "" {
 			cs = append(cs, c)
 		}
 	}

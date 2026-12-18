@@ -116,6 +116,11 @@ exec `+bdPath+` "$@"`)
 	if n := strings.Count(filed, "Review escape: fix #3"); n != 1 {
 		t.Errorf("fix #3, blaming #1 and #6, filed %d beads, not one:\n%s", n, filed)
 	}
+	escape := w.bd("list", "--title-contains", "Review escape: fix #3", "--json")
+	printed, _, _ := strings.Cut(prLines(nil, nil), "0 of the last 0") // what sdlc --outcomes prints
+	if printed != "reworked within 30 days: " || !strings.Contains(escape, "'"+printed+"N of the last 50'") || !strings.Contains(escape, "not the North Star's DORA rework count") {
+		t.Errorf("the escape bead does not name R33's rework gate by the line sdlc --outcomes prints:\n%s", escape)
+	}
 	for _, want := range []string{"Review escape: fix #3 blames #1, #6", "bd lint: " + epic, iced + " under", epic + "'s beads do not add up", "The vault passes mnemd lint"} {
 		if !strings.Contains(filed, want) {
 			t.Errorf("no bead %q filed:\n%s", want, filed)

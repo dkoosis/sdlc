@@ -111,7 +111,7 @@ func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bo
 	}
 	// a bead shipped from another repo is in review there, not to build again
 	readElsewhere := func() (elsewhere []pr, note string) {
-		elsewhere, err := elsewherePRs(ctx)
+		elsewhere, err := elsewherePRs(ctx, mergedWait)
 		if err != nil {
 			return nil, err.Error()
 		}

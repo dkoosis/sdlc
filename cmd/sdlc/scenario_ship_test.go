@@ -1194,6 +1194,11 @@ func TestScenarioShipRefusesBadBodyBeforePushing(t *testing.T) {
 	if rev != "" && !strings.Contains(rev, "fatal") {
 		t.Error("the branch should not be on origin after a refused body")
 	}
+	// a clause the bead stores as a '- [ ]' box matches the body's ticked box (sdlc-bdhh)
+	w.bd("update", bead, "--acceptance", "- [ ] the body is checked.")
+	if got, _ := w.sdlc("Ship checks the body.\n\nMeets R1.\n\n- [x] the body is checked.\n", "ship", "--closes", bead, "--title", "feat(x): bad body"); strings.Contains(got, "lacks an acceptance clause") || !strings.Contains(got, "scope in brackets") {
+		t.Errorf("a ticked '- [x]' clause was refused against the bead's '- [ ]' box: %s", got)
+	}
 	w.write("gh/pr-list-open", `[{"number":99,"isDraft":false}]`)
 	w.write("gh/pr-view-"+bead+"-bad", strings.Replace(pull(99, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 	goodGot, goodErr := w.sdlc("", "ship", "--closes", "none", "--title", "feat: already open")
