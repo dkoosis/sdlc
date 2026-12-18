@@ -71,7 +71,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 	head, _ := command(ctx, "git", "rev-parse", "HEAD") // "" gets the next read a whole one
 	rd, err := r.review(ctx)
 	if err != nil { // an outage refuses nothing, but the section shows each clause unjudged
-		judged, _ := s.judged(clauses, nil, -1)
+		judged, _ := s.judged(clauses, nil, cmp.Or(rd.unread, -1)) // a read that printed only unreadable verdicts says so
 		return "review did not run: " + err.Error() + "\n" + rd.rated() + dkLines(st.DK) + judged, "not reviewed: " + err.Error() + "\n", false
 	}
 	if rd.model == "" {

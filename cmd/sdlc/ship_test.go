@@ -62,6 +62,14 @@ func TestScenarioShipJudgesClauseWithoutTestName(t *testing.T) {
 			t.Fatalf("an unreadable verdict did not stop the push, or vanished from its reason: %v\n%s", err, got)
 		}
 	})
+	t.Run("only an unreadable verdict", func(t *testing.T) { // no findings line: the read did not run, refuses nothing, and still counts it
+		w, bead := setup(t)
+		w.write("answer", `{"type":"result","total_cost_usd":0.12,"result":"{\"clause\":\"ship reviews first.\",\"met\":true}"}`+"\n")
+		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", title)
+		if err != nil || !pushed(w, bead) || !strings.Contains(w.calls(), "\n- not judged: ship reviews first. `TestShip` (1 verdict was printed, 1 of them unreadable; no readable one is on these words)\n") {
+			t.Fatalf("a read of only an unreadable verdict stopped the push, or dropped its count: %v\n%s\ncalls:\n%s", err, got, w.calls())
+		}
+	})
 }
 
 // A bead's clause may end in the test that proves it, and a pre-push review may

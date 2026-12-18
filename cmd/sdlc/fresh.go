@@ -464,8 +464,8 @@ func (r Review) readBy(ctx context.Context, rd reader) (reading, error) {
 		return reading{model: model, cost: cost}, fmt.Errorf("%s failed (%w), see %s", rd.name, err, log)
 	}
 	fs, vs, unread, ok := findings(result)
-	if !ok {
-		return reading{model: model, cost: cost}, errors.New(rd.name + " printed no findings to read, see " + log)
+	if !ok { // its unread verdicts still give each clause its reason (Ship.judged)
+		return reading{model: model, cost: cost, unread: unread}, errors.New(rd.name + " printed no findings to read, see " + log)
 	}
 	return reading{findings: fs, verdicts: vs, unread: unread, model: model, mark: rd.mark, cost: cost, took: time.Since(start).Round(time.Second)}, nil
 }
