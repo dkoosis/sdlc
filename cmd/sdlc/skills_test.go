@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -160,66 +161,64 @@ func readRepoFile(t *testing.T, name string) string {
 	return string(b)
 }
 
-// Bruce is listed, so dk can address him by name, states his goal first, takes an epic or the whole
-// backlog, and runs intake, status, close and report in that order; an
-// approved plan becomes a build task, and status is one line (sdlc-02xg); his two messages to dk name no requirement (R49).
+// Bruce is listed, so dk can address him by name, help names him, his skill
+// runs intake, status, close and report in that order, and his two messages
+// to dk name no requirement (R49). The checks read the skill's structure, not
+// its sentences: the skill is a prompt, and rewording one leaves this green.
 func TestSkillsCarryBruce(t *testing.T) {
 	skill := readRepoFile(t, "skills/bruce/SKILL.md")
-	text := strings.Join(strings.Fields(skill), " ")
 	if strings.Contains(skill, "\ndisable-model-invocation: true\n") {
 		t.Error("skills/bruce/SKILL.md is unlisted: dk cannot address Bruce by name")
 	}
 	if help := readRepoFile(t, "skills/help/SKILL.md"); !strings.Contains(help, "(bruce)") || !strings.Contains(help, "`/sdlc:bruce`") {
 		t.Error("skills/help/SKILL.md does not name bruce")
 	}
-	_, body, _ := strings.Cut(strings.TrimPrefix(skill, "---\n"), "\n---\n")
-	first, _, _ := strings.Cut(strings.TrimSpace(body), "\n\n")
-	if first = strings.Join(strings.Fields(first), " "); !strings.Contains(first, "dk hands Bruce an epic, or the backlog, sees the sweep's progress in a session, and hears at the end that it landed") || !strings.Contains(first, "or a question that is his") {
-		t.Errorf("the first paragraph is not the goal: %s", first)
+	for _, f := range bruceSkillFaults(skill) {
+		t.Error(f)
 	}
-	if !strings.Contains(text, "`/sdlc:bruce` with no epic, or \"Bruce, clear the backlog\", takes the whole repo") {
-		t.Error("Bruce takes no backlog: /sdlc:bruce with no epic is not the whole repo")
+	reworded := strings.Replace(skill, "1. Intake. Read the epic", "1. Intake. First read the epic", 1)
+	if reworded == skill {
+		t.Fatal("step 1 no longer opens with the sentence this test rewords")
 	}
-	step := func(from, to string) string {
-		i, j := strings.Index(text, from), strings.Index(text, to)
-		if i < 0 || j < i {
-			t.Fatalf("%q is not before %q", from, to)
-		}
-		return text[i:j]
+	if f := bruceSkillFaults(reworded); len(f) > 0 {
+		t.Errorf("a reworded sentence in step 1 fails the check: %v", f)
 	}
-	for part, wants := range map[string][]string{
-		step("1. Intake.", "2. Status."):   {"every question that is dk's at once", "--labels needs-dk", "sdlc sweep <epic>", "in the background", "Any other stop (a PR held for dk, say): file the line that stopped it as a needs-dk bead, under the bead it holds and under each other open bead of the epic it leaves unbuilt, a bead that waits on the held one among them", "File one question for each held PR, titled with that PR's part of the line as the sweep printed it, which opens with the held PR's number", "when dk answers, close the copies with the one he answered", "When the hold ends without his answer (the held PR merged or closed on GitHub), close the question and every copy", "each time you start, close those first", "`sdlc health` starts Bruce again only on work that waits on no open needs-dk bead", "relay each milestone and each status line the watch prints", "in the sweep skill's form", "and nothing between", "When dk approves a plan on a needs-dk bead, record his words on it", "the approved plan as its acceptance"},
-		step("2. Status.", "3. Close."):    {"sdlc status <epic>", "`sdlc status` for the backlog", "never the sweep's output file", "in one line", "Say nothing of the beads still waiting unless dk asks"},
-		step("3. Close.", "4. Report."):    {"every bead is merged", "its acceptance holds on main", "`sdlc status <epic>` shows no work not on GitHub"},
-		step("4. Report.", "I merged #11"): {"relay each milestone and each status line in a session (step 1), not each event", "Mail Trixi only the closing message below, never a milestone", "that closing question, filed as a needs-dk bead first", "257f1a518473"},
-	} {
-		for _, want := range wants {
-			if !strings.Contains(part, want) {
-				t.Errorf("%.12s lacks %q", part, want)
-			}
-		}
+	i, j := strings.Index(skill, "\n3. Close."), strings.Index(skill, "\n4. Report.")
+	if f := bruceSkillFaults(skill[:i] + skill[j:]); len(f) == 0 {
+		t.Error("the skill without step 3 passes the check")
 	}
-	// a recommended cut survives a skeptic who read its evidence at the
-	// source before it reaches dk, in Bruce and in triage alike
-	for _, f := range []string{"skills/bruce/SKILL.md", "skills/triage/SKILL.md"} {
-		body := strings.Join(strings.Fields(readRepoFile(t, f)), " ")
-		for _, want := range []string{"Give a fresh agent only the claim and where its evidence lives", "not your reasoning", "`Skeptic: stood | fell, <what it read>, confidence <n>%`", "about 75%", "`Skeptic: fell, read garden.jsonl: every failure is one expired login, confidence 90%`"} {
-			if !strings.Contains(body, want) {
-				t.Errorf("%s lacks %q", f, want)
-			}
-		}
+}
+
+var (
+	bruceStep    = regexp.MustCompile(`(?m)^([0-9])\. ([A-Z][a-z]+)\.`)
+	bruceMessage = regexp.MustCompile("(?m)^\\s*- when [^:]+: `([^`]+)`$")
+)
+
+// bruceSkillFaults returns what is missing from the structure of Bruce's
+// skill: steps 1 to 4 (intake, status, close, report) in order, and two
+// messages to dk in step 4, neither naming a requirement.
+func bruceSkillFaults(skill string) []string {
+	var faults []string
+	wantSteps := []string{"1. Intake", "2. Status", "3. Close", "4. Report"}
+	steps := bruceStep.FindAllStringSubmatch(skill, -1)
+	got := make([]string, 0, len(steps))
+	for _, m := range steps {
+		got = append(got, m[1]+". "+m[2])
 	}
-	if spec := strings.Join(strings.Fields(readSpec(t)), " "); !strings.Contains(spec, "relay each line the watch prints to dk, one line each as it comes and not each sweep event: a PR held, a bead stopped or failed, the sweep's end and the status line every 30 minutes, but not a bead building, shipped or merged, which the board above the prompt and `sdlc status` show") {
-		t.Error("SPEC.md R49 does not say Bruce relays each milestone and status line, not each event")
+	if strings.Join(got, ", ") != strings.Join(wantSteps, ", ") {
+		return append(faults, fmt.Sprintf("the skill's steps are %v, not %v", got, wantSteps))
 	}
-	for _, m := range []string{"ex-e landed: notes save and list. I merged #11, #12, #13.", "dk, ex-e waits on one call from you. ex-e.11: sync notes on save or on a timer? I recommend on save; nothing is lost if the app dies."} {
-		if !strings.Contains(text, "`"+m+"`") {
-			t.Errorf("the skill lacks the message %q", m)
-		}
-		if r := regexp.MustCompile(`\bR[0-9]+\b`).FindString(m); r != "" {
-			t.Errorf("the message %q names %s", m, r)
+	report := skill[bruceStep.FindAllStringIndex(skill, -1)[3][0]:]
+	msgs := bruceMessage.FindAllStringSubmatch(report, -1)
+	if len(msgs) != 2 {
+		faults = append(faults, fmt.Sprintf("step 4 gives %d messages to dk, not 2", len(msgs)))
+	}
+	for _, m := range msgs {
+		if r := regexp.MustCompile(`\bR[0-9]+\b`).FindString(m[1]); r != "" {
+			faults = append(faults, fmt.Sprintf("the message %q names %s", m[1], r))
 		}
 	}
+	return faults
 }
 
 // The writer of a line a client's user reads writes it from docs/voice.md,
