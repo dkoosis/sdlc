@@ -118,6 +118,15 @@ echo "{\"type\":\"result\",\"result\":\"done\",\"total_cost_usd\":$c}"`
 	if out, code := costRun(w, "STATE="+good, "HELD=1"); code != 0 || finalLine(out) != "1.00" {
 		t.Errorf("HELD=1, $1.00 a case: exit %d\n%s", code, out)
 	}
+	// the builder is told the time the bench stops it at, BENCH_LIMIT less a
+	// minute, not the 45 minutes a rebuild has unbounded (sdlc-sxwz.5)
+	told := costSetup(w, "told", "echo \"$p\"\n"+fixA+"\n"+charge)
+	if out, code := costRun(w, "STATE="+told, "BENCH_LIMIT=10m"); code != 0 {
+		t.Errorf("BENCH_LIMIT=10m: exit %d\n%s", code, out)
+	}
+	if log, _ := os.ReadFile(w.dir + "/state/sdlc/bench/cost/runs/work-1.log"); !strings.Contains(string(log), "stops at 9 minutes") {
+		t.Errorf("BENCH_LIMIT=10m, yet work-1's builder was not told it stops at 9 minutes:\n%s", log)
+	}
 	// it passes beads 1 and 2 only; the two that fail still cost
 	half := costSetup(w, "half", `case "$p" in *work-[12]*) `+fixA+`;; esac
 `+charge)
@@ -267,7 +276,7 @@ func TestCostBenchAdd(t *testing.T) {
 // nothing; the limits it is told are its own (sdlc-ho10).
 func TestCostPrompt(t *testing.T) {
 	c := costCase{Bead: "e.7", Title: "t", Body: "the bead's body"}
-	p := costPrompt(c)
+	p := costPrompt(c, costWait)
 	for _, gone := range []string{"sdlc start e.7", "sdlc ship --commit", shipStep("e.7"), faultStep("e.7")} {
 		if strings.Contains(p, gone) {
 			t.Errorf("the prompt still holds %q:\n%s", gone, p)
