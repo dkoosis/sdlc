@@ -72,9 +72,9 @@ func workNext(w work, prOpen bool) (step, bool) {
 
 // leftovers is a note naming the local branches in dir besides main and
 // current, counting its other worktrees, and naming each that holds work not
-// on GitHub: what sdlc wrap --tidy-only would keep. "" when
-// there are none.
-func leftovers(ctx context.Context, dir, current string) string {
+// on GitHub: what sdlc wrap --tidy-only would keep. merged is the repo's
+// merged PRs the banner has already read. "" when there are none.
+func leftovers(ctx context.Context, dir, current string, merged []pr) string {
 	refs, _ := command(ctx, "git", "-C", dir, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads")
 	var parts []string
 	if branches := slices.DeleteFunc(strings.Fields(refs), func(b string) bool { return b == "main" || b == current }); len(branches) > 0 {
@@ -88,7 +88,7 @@ func leftovers(ctx context.Context, dir, current string) string {
 		return ""
 	}
 	note := "besides main: " + strings.Join(parts, "; ") + "."
-	if held := stranded(ctx, list, current); len(held) > 0 {
+	if held := stranded(ctx, list, current, merged); len(held) > 0 {
 		note += " Not shipped: " + strings.Join(held, "; ") + "."
 	}
 	return note + " sdlc wrap --tidy-only clears what shipped and names why the rest stays"
@@ -96,14 +96,16 @@ func leftovers(ctx context.Context, dir, current string) string {
 
 // stranded is a line for each worktree in list, git worktree list --porcelain,
 // but the main checkout and the one on current, that holds commits not on GitHub or changed files:
-// a session that ended before it shipped leaves them where no one looks.
-func stranded(ctx context.Context, list, current string) []string {
+// a session that ended before it shipped leaves them where no one looks. A
+// branch whose tip a PR in merged holds has shipped, though its squash merge
+// left its commits on no remote.
+func stranded(ctx context.Context, list, current string, merged []pr) []string {
 	var out []string
 	for i, wt := range worktrees(list) {
 		if i == 0 || wt.branch == current {
 			continue
 		}
-		if held := unshipped(ctx, wt.path); held != "" {
+		if held := unshipped(ctx, wt.path, wt.branch, merged); held != "" {
 			out = append(out, wt.path+" on "+cmp.Or(wt.branch, "detached")+": "+held)
 		}
 	}
@@ -145,8 +147,8 @@ func worktrees(list string) []wtEntry {
 
 // unshipped says what the worktree at path holds that is not on GitHub or on
 // main, and how old its last commit is; "" when it holds nothing.
-func unshipped(ctx context.Context, path string) string {
-	commits, changed, err := notOnGitHub(ctx, path)
+func unshipped(ctx context.Context, path, branch string, merged []pr) string {
+	commits, changed, err := notOnGitHub(ctx, path, branch, merged)
 	if err != nil || commits == 0 && changed == 0 {
 		return ""
 	}
@@ -155,13 +157,23 @@ func unshipped(ctx context.Context, path string) string {
 }
 
 // notOnGitHub counts what the worktree at path holds that is not on GitHub
-// or on main: its commits, and its files changed and not committed.
-func notOnGitHub(ctx context.Context, path string) (commits, changed int, err error) {
+// or on main: its commits, and its files changed and not committed. Its
+// commits count none when branch has a PR in merged and its tip is that PR's
+// head (tidy's shipped check), or that head was never fetched and origin/main
+// holds the branch's changes: a squash merge leaves them on no remote, though
+// they shipped (sdlc-h079).
+func notOnGitHub(ctx context.Context, path, branch string, merged []pr) (commits, changed int, err error) {
 	ahead, err := command(ctx, "git", "-C", path, "rev-list", "--count", "HEAD", "--not", "--remotes", "refs/heads/main")
 	if err != nil {
 		return 0, 0, err
 	}
 	commits, _ = strconv.Atoi(strings.TrimSpace(ahead))
+	if commits > 0 && branch != "" {
+		t := &tidier{ctx: ctx, dir: path}
+		if heads := mergedHeads(merged, branch); len(heads) > 0 && (t.shipped(branch, heads) || t.landedUnfetched(branch, heads)) {
+			commits = 0
+		}
+	}
 	status, err := command(ctx, "git", "-C", path, "status", "--porcelain")
 	if err != nil {
 		return 0, 0, err
@@ -170,4 +182,31 @@ func notOnGitHub(ctx context.Context, path string) (commits, changed int, err er
 		changed = strings.Count(status, "\n") + 1
 	}
 	return commits, changed, nil
+}
+
+// mergedHeads is the head commit of each PR in merged, of this repo, from branch.
+func mergedHeads(merged []pr, branch string) []string {
+	var heads []string
+	for i := range merged {
+		if p := &merged[i]; p.Branch == branch && !p.Elsewhere && p.Head != "" {
+			heads = append(heads, p.Head)
+		}
+	}
+	return heads
+}
+
+// landedUnfetched reports whether one of heads, a merged PR's head, is a
+// commit this repo never fetched, as one GitHub made when it brought the PR
+// up to main, and origin/main holds branch's changes (inMain). A head this
+// repo has is judged by shipped alone, so a commit after the merge that
+// undoes part of the branch is still named.
+func (t *tidier) landedUnfetched(branch string, heads []string) bool {
+	if !slices.ContainsFunc(heads, func(h string) bool {
+		_, err := t.git("cat-file", "-e", h+"^{commit}")
+		return err != nil
+	}) {
+		return false
+	}
+	main, err := t.git("rev-parse", "origin/main^{tree}")
+	return err == nil && t.inMain(branch, main)
 }

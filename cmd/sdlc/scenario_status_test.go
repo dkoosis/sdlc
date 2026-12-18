@@ -106,6 +106,15 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	if got, err := w.sdlc("", "status", "ex-e"); err != nil || !strings.Contains(got, "\nnot on GitHub: ex-e.8-note-tags-show: 1 commit") {
 		t.Errorf("the main checkout's bead branch is not named:\n%v\n%s", err, got)
 	}
+	// once a merged PR's head is its tip, it has shipped, though its squash
+	// merge left the commit on no remote (sdlc-h079)
+	before, err := os.ReadFile(w.dir + "/gh/pr-list-merged")
+	must(t, err)
+	w.write("gh/pr-list-merged", `[{"number":11,"title":"feat: note saves to disk","baseRefName":"main","body":"Closes: ex-e.1\n"},{"number":694,"title":"feat: tags","baseRefName":"main","headRefName":"ex-e.8-note-tags-show","headRefOid":"`+strings.TrimSpace(w.git("rev-parse", "HEAD"))+`","body":""}]`)
+	if got, err := w.sdlc("", "status", "ex-e"); err != nil || strings.Contains(got, "not on GitHub: ex-e.8-note-tags-show: 1 commit") {
+		t.Errorf("a bead branch whose merged PR holds its tip is named as not on GitHub:\n%v\n%s", err, got)
+	}
+	w.write("gh/pr-list-merged", string(before))
 	// with no id, the repo: the sweep's bead, step and time in one line, the
 	// ready beads with no PR and not waiting on dk, nor on a question under
 	// them, and the open PRs
