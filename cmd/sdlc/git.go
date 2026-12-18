@@ -158,9 +158,10 @@ func unshipped(ctx context.Context, path, branch string, merged []pr) string {
 
 // notOnGitHub counts what the worktree at path holds that is not on GitHub
 // or on main: its commits, and its files changed and not committed. Its
-// commits count none when branch's tip is the head of a PR in merged, as
-// tidy's shipped check finds: a squash merge leaves them on no remote, though
-// they shipped (sdlc-h079).
+// commits count none when branch has a PR in merged and its tip is that PR's
+// head, or origin/main already holds its changes, as tidy's shipped and
+// inMain checks find: a squash merge leaves them on no remote, though they
+// shipped (sdlc-h079).
 func notOnGitHub(ctx context.Context, path, branch string, merged []pr) (commits, changed int, err error) {
 	ahead, err := command(ctx, "git", "-C", path, "rev-list", "--count", "HEAD", "--not", "--remotes", "refs/heads/main")
 	if err != nil {
@@ -168,8 +169,13 @@ func notOnGitHub(ctx context.Context, path, branch string, merged []pr) (commits
 	}
 	commits, _ = strconv.Atoi(strings.TrimSpace(ahead))
 	if commits > 0 && branch != "" {
-		if heads := mergedHeads(merged, branch); len(heads) > 0 && (&tidier{ctx: ctx, dir: path}).shipped(branch, heads) {
-			commits = 0
+		// a head GitHub made, as update-branch does, was never fetched: then
+		// origin/main holding its changes says it landed, as tidy finds
+		t := &tidier{ctx: ctx, dir: path}
+		if heads := mergedHeads(merged, branch); len(heads) > 0 {
+			if main, err := t.git("rev-parse", "origin/main^{tree}"); t.shipped(branch, heads) || err == nil && t.inMain(branch, main) {
+				commits = 0
+			}
 		}
 	}
 	status, err := command(ctx, "git", "-C", path, "status", "--porcelain")

@@ -307,27 +307,44 @@ func TestScenarioBannerNamesUnansweredFinding(t *testing.T) {
 // A worktree holding a commit not on GitHub is named in the banner as not
 // shipped, with its branch; one with nothing to ship is not, nor one whose
 // tip is the head of a merged PR, though its squash merge left its commits
-// on no remote (sdlc-h079). One with a commit past its merged PR's head is
-// still named.
+// on no remote, nor one whose changes origin/main has though its merged
+// PR's head was made on GitHub and never fetched (sdlc-h079). One with a
+// commit past its merged PR's head is still named.
 func TestScenarioBannerStranded(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	w.git("worktree", "add", "-q", w.dir+"/held", "-b", "held", "main")
-	w.git("worktree", "add", "-q", w.dir+"/clean", "-b", "clean", "main")
-	w.git("worktree", "add", "-q", w.dir+"/squashed", "-b", "squashed", "main")
-	w.git("worktree", "add", "-q", w.dir+"/reworked", "-b", "reworked", "main")
-	w.must(w.dir+"/held", "git", "commit", "-q", "--allow-empty", "-m", "built, not shipped")
+	commit := func(wt, file string) string {
+		w.git("worktree", "add", "-q", w.dir+"/"+wt, "-B", wt, "main")
+		w.write(wt+"/"+file, file+"\n")
+		w.must(w.dir+"/"+wt, "git", "add", file)
+		w.must(w.dir+"/"+wt, "git", "commit", "-q", "-m", "built "+file)
+		return strings.TrimSpace(w.git("rev-parse", wt))
+	}
+	commit("held", "held.txt")
 	w.write("held/dirty.txt", "x\n")
-	w.must(w.dir+"/squashed", "git", "commit", "-q", "--allow-empty", "-m", "built, squash-merged")
-	w.must(w.dir+"/reworked", "git", "commit", "-q", "--allow-empty", "-m", "built, squash-merged")
-	merged := strings.TrimSpace(w.git("rev-parse", "reworked"))
-	w.must(w.dir+"/reworked", "git", "commit", "-q", "--allow-empty", "-m", "built after the merge")
-	w.write("gh/pr-list-merged", `[{"number":692,"title":"feat: x","baseRefName":"main","headRefName":"squashed","headRefOid":"`+
-		strings.TrimSpace(w.git("rev-parse", "squashed"))+`","body":""},{"number":694,"title":"feat: y","baseRefName":"main","headRefName":"reworked","headRefOid":"`+merged+`","body":""}]`)
+	w.git("worktree", "add", "-q", w.dir+"/clean", "-b", "clean", "main")
+	squashed := commit("squashed", "squashed.txt")
+	merged := commit("reworked", "reworked.txt")
+	w.write("reworked/after.txt", "after\n")
+	w.must(w.dir+"/reworked", "git", "add", "after.txt")
+	w.must(w.dir+"/reworked", "git", "commit", "-q", "-m", "built after the merge")
+	commit("updated", "updated.txt")
+	commit("squash", "updated.txt") // the squash of updated's PR, on origin/main
+	w.must(w.dir+"/squash", "git", "push", "-q", "origin", "HEAD:main")
+	w.git("worktree", "remove", w.dir+"/squash")
+	w.git("branch", "-D", "squash")
+	w.write("gh/pr-list-merged", `[{"number":692,"title":"feat: x","baseRefName":"main","headRefName":"squashed","headRefOid":"`+squashed+`","body":""},`+
+		`{"number":694,"title":"feat: y","baseRefName":"main","headRefName":"reworked","headRefOid":"`+merged+`","body":""},`+
+		`{"number":695,"title":"feat: z","baseRefName":"main","headRefName":"updated","headRefOid":"1111111111111111111111111111111111111111","body":""}]`)
 	report, err := w.sdlc("")
 	want := "Not shipped: " + w.dir + "/held on held: commits not on GitHub: 1, files changed: 1, last commit"
-	if err != nil || !strings.Contains(report, want) || strings.Contains(report, w.dir+"/clean on") || strings.Contains(report, w.dir+"/squashed on") {
-		t.Errorf("a stranded worktree: %v\n%s\nwant %q, and no word of the clean one or the squash-merged one", err, report, want)
+	for _, gone := range []string{"clean", "squashed", "updated"} {
+		if strings.Contains(report, w.dir+"/"+gone+" on") {
+			t.Errorf("%s is named as not shipped:\n%s", gone, report)
+		}
+	}
+	if err != nil || !strings.Contains(report, want) {
+		t.Errorf("a stranded worktree: %v\n%s\nwant %q", err, report, want)
 	}
 	if want := w.dir + "/reworked on reworked: commits not on GitHub: 2"; !strings.Contains(report, want) {
 		t.Errorf("a worktree with a commit no merged PR holds: want %q in\n%s", want, report)
