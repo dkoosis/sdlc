@@ -26,6 +26,7 @@ type state struct {
 	building    map[string]bool // the beads this sweep's builders are on, each holding its epic (pickBead)
 	due         []owed          // the repo's bets due and stalled beads, in an epic or not, oldest first (dueStep)
 	all         []bead          // every bead of the repo, for what a due bead waits on (dueStep)
+	leftDK      map[int]bool    // this repo's PRs this sweep left for dk, which hold no epic (busyEpics)
 }
 
 // counts is the epic's beads by where they stand: merged (closed), in
@@ -130,12 +131,7 @@ func (s state) dueStep() (step, bool) {
 func (s state) dueBead(pass func(bead) bool) (owed, bool) {
 	byID, now := indexBeads(s.all), time.Now()
 	waitsOnDK := func(b bead) bool {
-		return needsDK(b) || s.holdOf(b) != "" || slices.ContainsFunc(b.Deps, func(d dep) bool {
-			on, ok := byID[d.On]
-			return d.Type == "blocks" && ok && on.Status != statusClosed && needsDK(on)
-		}) || slices.ContainsFunc(s.all, func(c bead) bool {
-			return c.Parent == b.ID && c.Status != statusClosed && needsDK(c)
-		})
+		return s.holdOf(b) != "" || asksDK(s.all, byID, b)
 	}
 	var stalled *owed
 	for i := range s.due {
@@ -333,6 +329,17 @@ func holdOf(byID map[string]bead, b bead) string {
 		}
 	}
 	return ""
+}
+
+// asksDK says whether b waits on a question to dk: it is a needs-dk bead,
+// an open one blocks it, or an open one is under it.
+func asksDK(all []bead, byID map[string]bead, b bead) bool {
+	return needsDK(b) || slices.ContainsFunc(b.Deps, func(d dep) bool {
+		on, ok := byID[d.On]
+		return d.Type == "blocks" && ok && on.Status != statusClosed && needsDK(on)
+	}) || slices.ContainsFunc(all, func(c bead) bool {
+		return c.Parent == b.ID && c.Status != statusClosed && needsDK(c)
+	})
 }
 
 // deferredAbove is b's nearest parent or higher ancestor that is deferred,
