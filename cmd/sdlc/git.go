@@ -158,10 +158,12 @@ func unshipped(ctx context.Context, path, branch string, merged []pr) string {
 
 // notOnGitHub counts what the worktree at path holds that is not on GitHub
 // or on main: its commits, and its files changed and not committed. Its
-// commits count none when branch has a PR in merged and its tip is that PR's
-// head (tidy's shipped check), or that head was never fetched and origin/main
-// holds the branch's changes: a squash merge leaves them on no remote, though
-// they shipped (sdlc-h079).
+// commits count none when a PR in merged that was merged into main names
+// branch and they landed on main (tidier.landing): its tip is that PR's
+// head, though a squash merge left its commits on no remote, or origin/main
+// has its changes and a head was never fetched (sdlc-h079). A PR merged into another base, as a stacked
+// PR into its parent, has not landed; with no such PR, commits whose net
+// change is nothing, as a revert, are still counted.
 func notOnGitHub(ctx context.Context, path, branch string, merged []pr) (commits, changed int, err error) {
 	ahead, err := command(ctx, "git", "-C", path, "rev-list", "--count", "HEAD", "--not", "--remotes", "refs/heads/main")
 	if err != nil {
@@ -169,9 +171,25 @@ func notOnGitHub(ctx context.Context, path, branch string, merged []pr) (commits
 	}
 	commits, _ = strconv.Atoi(strings.TrimSpace(ahead))
 	if commits > 0 && branch != "" {
-		t := &tidier{ctx: ctx, dir: path}
-		if heads := mergedHeads(merged, branch); len(heads) > 0 && (t.shipped(branch, heads) || t.landedUnfetched(branch, heads)) {
-			commits = 0
+		var heads []string
+		for i := range merged {
+			if p := &merged[i]; p.Branch == branch && p.Base == branchMain && !p.Elsewhere && p.Head != "" {
+				heads = append(heads, p.Head)
+			}
+		}
+		// with no merged PR, landing's verdict would go unused; skip its git
+		// calls and the trees merge-tree writes
+		if len(heads) > 0 {
+			t := &tidier{ctx: ctx, dir: path, intoMain: func(string) ([]string, error) { return heads, nil }}
+			// past a merged head this repo has, a commit may undo part of what
+			// merged, which origin/main's tree cannot show
+			landed := t.landing(branch, "HEAD")
+			if strings.HasPrefix(landed, "landed") && (landed != landedTree || slices.ContainsFunc(heads, func(h string) bool {
+				_, err := t.git("cat-file", "-e", h+"^{commit}")
+				return err != nil
+			})) {
+				commits = 0
+			}
 		}
 	}
 	status, err := command(ctx, "git", "-C", path, "status", "--porcelain")
@@ -182,31 +200,4 @@ func notOnGitHub(ctx context.Context, path, branch string, merged []pr) (commits
 		changed = strings.Count(status, "\n") + 1
 	}
 	return commits, changed, nil
-}
-
-// mergedHeads is the head commit of each PR in merged, of this repo, from branch.
-func mergedHeads(merged []pr, branch string) []string {
-	var heads []string
-	for i := range merged {
-		if p := &merged[i]; p.Branch == branch && !p.Elsewhere && p.Head != "" {
-			heads = append(heads, p.Head)
-		}
-	}
-	return heads
-}
-
-// landedUnfetched reports whether one of heads, a merged PR's head, is a
-// commit this repo never fetched, as one GitHub made when it brought the PR
-// up to main, and origin/main holds branch's changes (inMain). A head this
-// repo has is judged by shipped alone, so a commit after the merge that
-// undoes part of the branch is still named.
-func (t *tidier) landedUnfetched(branch string, heads []string) bool {
-	if !slices.ContainsFunc(heads, func(h string) bool {
-		_, err := t.git("cat-file", "-e", h+"^{commit}")
-		return err != nil
-	}) {
-		return false
-	}
-	main, err := t.git("rev-parse", "origin/main^{tree}")
-	return err == nil && t.inMain(branch, main)
 }

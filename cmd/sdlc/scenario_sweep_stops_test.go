@@ -371,7 +371,8 @@ func TestScenarioSweepStopsOnceOutdated(t *testing.T) {
 // bead or epic labelled hold with the question that holds it, or how to
 // lift the hold when no question is open, and nothing under a held epic
 // (sdlc-gx5b). A needs-dk question that took hold from its parent is the
-// question, not a hold (sdlc-6ioa).
+// question, not a hold (sdlc-6ioa), and any other bead that took it is
+// under its parent's line (sdlc-yq5p).
 func TestScenarioSweepStatus(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -384,7 +385,8 @@ func TestScenarioSweepStatus(t *testing.T) {
 	w.bd("label", "add", other, "hold") // after its bead, which bd gave no label
 	vendor := strings.TrimSpace(w.bd("create", "Vendor access", "-t", "epic", "--labels", "hold", "--silent"))
 	which := strings.TrimSpace(w.bd("create", "Which vendor seat?", "--parent", vendor, "--labels", "needs-dk", "--silent"))
-	w.bd("label", "add", which, "hold") // as bd create --parent copies it from a held parent
+	w.bd("label", "add", which, "hold")                                                                           // as bd create --parent copies it from a held parent
+	seat := strings.TrimSpace(w.bd("create", "Buy the seat", "--parent", vendor, "--labels", "hold", "--silent")) // as bd copies it, no question
 	w.branch()
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
@@ -432,6 +434,9 @@ echo '{"type":"result","duration_ms":1000,"total_cost_usd":'$c'}'`)
 		if !slices.Contains(strings.Split(st, "\n"), l) {
 			t.Errorf("want %q in status:\n%s", l, st)
 		}
+	}
+	if strings.Contains(st, "held: "+seat) {
+		t.Errorf("status reports a bead under a held parent as held, though its parent's line stands for it:\n%s", st)
 	}
 	if strings.Contains(st, "held: "+which) {
 		t.Errorf("status reports a needs-dk question as held, though it is the question that holds its parent (sdlc-6ioa):\n%s", st)

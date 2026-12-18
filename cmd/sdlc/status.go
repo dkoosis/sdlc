@@ -243,7 +243,7 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer, verbose bool) erro
 		if !ok {
 			b = bs.ready[i]
 		}
-		if b.Type == typeEpic || needsDK(b) || dkChild[b.ID] || holdOf(byID, b) != "" || parkedBy(byID, b) || prFor(open, b.ID) != nil {
+		if b.Type == typeEpic || needsDK(b) || dkChild[b.ID] || parkedWhy(byID, b) != "" || prFor(open, b.ID) != nil {
 			continue
 		}
 		lines = append(lines, "to build: "+b.ID+" "+b.Title)
@@ -276,31 +276,47 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer, verbose bool) erro
 
 // heldLines is a line for each open bead or epic labelled hold, naming the
 // open needs-dk bead under it that holds it, or, with none, how to lift it.
-// A bead under a held epic gets none: its epic's line stands for it.
-// Nor does a needs-dk question under a held parent: it is the question.
+// A bead under an open held parent gets none, though bd create --parent copies
+// hold onto it: its parent's line stands for it, or it is the question
+// (sdlc-6ioa). So a parent's line also names a question filed under such a
+// held child, whose own line it stands for.
 func heldLines(all []bead) []string {
+	held := func(b bead) bool { return b.Status != statusClosed && slices.Contains(b.Labels, hold) }
 	var out []string
 	for i := range all {
 		b := all[i]
-		if b.Status == statusClosed || !slices.Contains(b.Labels, hold) {
-			continue
-		}
-		// bd create --parent copies hold onto the question filed under a
-		// held parent; that bead is the question, not a hold (sdlc-6ioa)
-		if needsDK(b) && slices.ContainsFunc(all, func(p bead) bool {
-			return p.ID == b.Parent && slices.Contains(p.Labels, hold)
-		}) {
+		if !held(b) || slices.ContainsFunc(all, func(p bead) bool { return p.ID == b.Parent && held(p) }) {
 			continue
 		}
 		line := "held: " + b.ID + " " + b.Title + ": labelled " + hold + ", with no open question for dk under it; remove the label: bd label remove " + b.ID + " " + hold
-		if q := slices.IndexFunc(all, func(q bead) bool {
-			return q.Parent == b.ID && needsDK(q) && q.Status != statusClosed
-		}); q >= 0 {
+		if q := heldQuestion(all, b.ID, held, map[string]bool{}); q >= 0 {
 			line = "held: " + b.ID + " " + b.Title + ": labelled " + hold + " until dk closes " + all[q].ID + " " + all[q].Title
 		}
 		out = append(out, line)
 	}
 	return out
+}
+
+// heldQuestion is the index of an open needs-dk bead under id, directly or
+// under a held child whose line id's stands for, or -1.
+func heldQuestion(all []bead, id string, held func(bead) bool, seen map[string]bool) int {
+	if seen[id] {
+		return -1
+	}
+	seen[id] = true
+	if q := slices.IndexFunc(all, func(q bead) bool {
+		return q.Parent == id && needsDK(q) && q.Status != statusClosed
+	}); q >= 0 {
+		return q
+	}
+	for i := range all {
+		if c := all[i]; c.Parent == id && held(c) {
+			if q := heldQuestion(all, c.ID, held, seen); q >= 0 {
+				return q
+			}
+		}
+	}
+	return -1
 }
 
 // cutWord is a recommendation to stop, cut or remove something.

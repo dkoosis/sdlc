@@ -106,9 +106,8 @@ func TestShipMatchesVerdictWithoutTestName(t *testing.T) {
 		{"an unreadable verdict beside one on other words", clause, "- not judged: ship refuses. `TestA` (2 verdicts were printed, 1 of them unreadable; no readable one is on these words)\n", "not judged: ship refuses. `TestA` (2 verdicts were printed, 1 of them unreadable; no readable one is on these words)\n", verdictOn("ship", &met), nil, 1},
 		{"an unreadable verdict beside a match", clause, "- met: ship refuses. `TestA`: p; tests: fit\n", "", verdictOn(clause, &met), nil, 1},
 		{"no verdict printed, declined", clause, "- declined, not judged: ship refuses. `TestA` (no verdict was printed): dk tests it\n", "", nil, []string{clause + ": dk tests it"}, 0},
-		{"no answer to read", clause, "- not judged: ship refuses. `TestA`\n", "not judged: ship refuses. `TestA`\n", nil, nil, -1},
 	} {
-		section, unmet := Ship{Despite: tt.despite}.judged([]string{tt.clause}, tt.vs, tt.unread)
+		section, unmet := Ship{Despite: tt.despite}.judged([]string{tt.clause}, tt.vs, unjudged(tt.vs, tt.unread))
 		if section != tt.section || unmet != tt.unmet {
 			t.Errorf("%s: got section %q, unmet %q; want %q, %q", tt.name, section, unmet, tt.section, tt.unmet)
 		}

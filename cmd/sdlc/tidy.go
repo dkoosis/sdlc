@@ -414,9 +414,9 @@ func (t *tidier) landing(branch, rev string) string {
 		}
 	}
 	if main, err := t.git("rev-parse", "origin/main^{tree}"); err == nil && t.inMain(rev, main) {
-		return "landed on main: origin/main has its changes"
+		return landedTree
 	}
-	if branch != "" {
+	if branch != "" && t.prs != nil {
 		if heads, err := t.prs(branch, "closed"); err == nil && t.shipped(branch, heads) {
 			return "not on main: a PR not merged into main keeps its " + commits + " on GitHub"
 		}
@@ -426,6 +426,9 @@ func (t *tidier) landing(branch, rev string) string {
 	}
 	return "not on main: its " + commits + " are on no remote branch"
 }
+
+// landedTree is landing's word for a tip whose changes origin/main has.
+const landedTree = "landed on main: origin/main has its changes"
 
 // shipped reports whether branch's tip, under any empty wip commits
 // (underWIP), is in one of the merged PR heads, which a squash merge leaves

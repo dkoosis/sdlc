@@ -310,7 +310,7 @@ func TestScenarioBannerNamesUnansweredFinding(t *testing.T) {
 // on no remote, nor one whose changes origin/main has though its merged
 // PR's head was made on GitHub and never fetched (sdlc-h079). One with a
 // commit past its merged PR's head is still named, even one that undoes the
-// branch's work.
+// branch's work, and one whose PR merged into its stacked parent, not main.
 func TestScenarioBannerStranded(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -329,12 +329,15 @@ func TestScenarioBannerStranded(t *testing.T) {
 	w.must(w.dir+"/reworked", "git", "revert", "--no-edit", "HEAD") // after the merge, undoing it
 	commit("updated", "updated.txt")
 	commit("squash", "updated.txt") // the squash of updated's PR, on origin/main
+	stacked := commit("stacked", "stacked.txt")
 	w.must(w.dir+"/squash", "git", "push", "-q", "origin", "HEAD:main")
 	w.git("worktree", "remove", w.dir+"/squash")
 	w.git("branch", "-D", "squash")
 	w.write("gh/pr-list-merged", `[{"number":692,"title":"feat: x","baseRefName":"main","headRefName":"squashed","headRefOid":"`+squashed+`","body":""},`+
 		`{"number":694,"title":"feat: y","baseRefName":"main","headRefName":"reworked","headRefOid":"`+merged+`","body":""},`+
-		`{"number":695,"title":"feat: z","baseRefName":"main","headRefName":"updated","headRefOid":"1111111111111111111111111111111111111111","body":""}]`)
+		`{"number":695,"title":"feat: z","baseRefName":"main","headRefName":"updated","headRefOid":"1111111111111111111111111111111111111111","body":""},`+
+		`{"number":693,"title":"feat: z, first","baseRefName":"main","headRefName":"updated","headRefOid":"`+strings.TrimSpace(w.git("rev-parse", "main"))+`","body":""},`+
+		`{"number":696,"title":"feat: w","baseRefName":"squashed","headRefName":"stacked","headRefOid":"`+stacked+`","body":""}]`)
 	report, err := w.sdlc("")
 	want := "Not shipped: " + w.dir + "/held on held: commits not on GitHub: 1, files changed: 1, last commit"
 	for _, gone := range []string{"clean", "squashed", "updated"} {
@@ -347,5 +350,12 @@ func TestScenarioBannerStranded(t *testing.T) {
 	}
 	if want := w.dir + "/reworked on reworked: commits not on GitHub: 2"; !strings.Contains(report, want) {
 		t.Errorf("a worktree with a commit no merged PR holds: want %q in\n%s", want, report)
+	}
+	if want := w.dir + "/stacked on stacked: commits not on GitHub: 1"; !strings.Contains(report, want) {
+		t.Errorf("a worktree whose PR merged into its stacked parent, not main: want %q in\n%s", want, report)
+	}
+	w.write("gh/pr-list-merged", `[]`) // its PR past the merged list's window, the revert is still named
+	if report, _ := w.sdlc(""); !strings.Contains(report, w.dir+"/reworked on reworked: commits not on GitHub: 2") {
+		t.Errorf("a worktree whose commits change nothing, with no merged PR listed, is not named:\n%s", report)
 	}
 }

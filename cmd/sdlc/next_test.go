@@ -112,7 +112,8 @@ func TestScenarioNextIgnoresQuestion(t *testing.T) {
 
 // In a repo, the step names the oldest bet past its date, then the oldest
 // stalled bead, before any ready bead, whether or not either is in an epic;
-// never a bead blocked on a question for dk (R84, sdlc-jg91.5). A stalled
+// never a bead blocked on a question for dk, or one under a deferred
+// parent (R84, sdlc-jg91.5, sdlc-yq5p). A stalled
 // bead whose PR merged is owed a close, not a resumption (sdlc-e2rp).
 func TestScenarioStepNamesDue(t *testing.T) {
 	w := newWorld(t)
@@ -162,6 +163,14 @@ func TestScenarioStepNamesDue(t *testing.T) {
 		t.Errorf("a stalled bead with an open needs-dk child is the step: %s", got)
 	}
 	w.bd("close", child)
+	// nor under a deferred parent, which parks it as the sweep does (sdlc-algy)
+	parent := w.bd("create", "delegation", "--silent")
+	w.bd("update", stalled, "--parent", parent)
+	w.bd("defer", parent, "--until", now.AddDate(0, 0, 7).Format(time.DateOnly))
+	if got := step(); !strings.HasPrefix(got, "▶ build · nothing in progress, "+ready+" is ready") {
+		t.Errorf("a stalled bead under a deferred parent is the step: %s", got)
+	}
+	w.bd("update", stalled, "--parent", "")
 	// a bet past its date comes before the stalled bead, but not while another session's live claim holds it
 	bet := w.bd("create", "saves rise with the reminder", "-l", "bet", "--defer", now.AddDate(0, 0, -1).Format(time.DateOnly), "--silent",
 		"--metadata", `{"replay":"echo 1","baseline":"0 (12-01)","expected":"1"}`)

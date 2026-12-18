@@ -124,14 +124,15 @@ func (s state) dueStep() (step, bool) {
 
 // dueBead is the repo's oldest bet past its date, else its oldest stalled
 // bead, of those pass does not pass over; never one that waits on dk (a
-// needs-dk bead, one held (holdOf), one blocked by an open one or with an open one under it),
+// needs-dk bead, one parked (parkedBy), one blocked by an open one or with an open one under it),
 // is in an open PR, or another actor's live claim holds, or, for a bet, any
 // claim of another actor's but an ended sweep's. The banner and
 // the sweep both take it first (dueStep, pickBead).
 func (s state) dueBead(pass func(bead) bool) (owed, bool) {
 	byID, now := indexBeads(s.all), time.Now()
 	waitsOnDK := func(b bead) bool {
-		return s.holdOf(b) != "" || asksDK(s.all, byID, b)
+		_, parked := s.parkedBy(b)
+		return parked || asksDK(s.all, byID, b)
 	}
 	var stalled *owed
 	for i := range s.due {
@@ -242,8 +243,8 @@ func (s state) next() step {
 		}
 	}
 	for i := range s.open {
-		if by := s.holdOf(s.open[i]); by != "" {
-			return step{stage: stagePlan, do: "once dk closes the needs-dk question under " + by + ", remove its " + hold + " label: bd label remove " + by + " " + hold, why: s.open[i].ID + " is " + holdWhy(s.open[i], by) + ", no other bead can start"}
+		if by, ok := s.parkedBy(s.open[i]); ok && slices.Contains(by.Labels, hold) {
+			return step{stage: stagePlan, do: "once dk closes the needs-dk question under " + by.ID + ", remove its " + hold + " label: bd label remove " + by.ID + " " + hold, why: s.open[i].ID + " is " + holdWhy(s.open[i], by.ID) + ", no other bead can start"}
 		}
 	}
 	if len(s.open) > 0 {
@@ -259,7 +260,8 @@ func (s state) next() step {
 // sweep both build from it.
 func (s state) toBuild(skip map[string]bool) (bead, bool) {
 	can := func(b bead) bool {
-		return !needsDK(b) && !skip[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b) && s.holdOf(b) == "" && !s.parked(b)
+		_, parked := s.parkedBy(b)
+		return !parked && !needsDK(b) && !skip[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b)
 	}
 	for i := range s.open {
 		b := s.open[i]
@@ -318,17 +320,44 @@ func needsDK(b bead) bool {
 // so one hold stands in for a needs-dk question under each bead (sdlc-89da).
 const hold = "hold"
 
-// holdOf is the id of b, or of the nearest bead above it in byID, that is
-// labelled hold; "" when none is.
-func holdOf(byID map[string]bead, b bead) string {
+// parkedBy is the bead that parks b, found in one walk from b up its
+// parents in byID: b or the nearest bead above it labelled hold, else the
+// nearest bead above it that is deferred, as deferring a bead parks the
+// beads under it (sdlc-algy); ok is false when none does.
+func parkedBy(byID map[string]bead, b bead) (by bead, ok bool) {
 	seen := map[string]bool{}
-	for ok := true; ok && !seen[b.ID]; b, ok = byID[b.Parent] {
-		seen[b.ID] = true
-		if slices.Contains(b.Labels, hold) {
-			return b.ID
+	for p, up := b, true; up && !seen[p.ID]; p, up = byID[p.Parent] {
+		seen[p.ID] = true
+		switch {
+		case slices.Contains(p.Labels, hold):
+			return p, true
+		case !ok && p.ID != b.ID && p.Status == statusDeferred:
+			by, ok = p, true
 		}
 	}
+	return by, ok
+}
+
+// holdOf is the id of b, or of the nearest bead above it, that is labelled
+// hold (parkedBy); "" when none is.
+func holdOf(byID map[string]bead, b bead) string {
+	if by, ok := parkedBy(byID, b); ok && slices.Contains(by.Labels, hold) {
+		return by.ID
+	}
 	return ""
+}
+
+// parkedWhy is why b is parked (parkedBy): held (holdWhy), or under a
+// deferred bead (deferredWhy); "" when nothing parks it.
+func parkedWhy(byID map[string]bead, b bead) string {
+	by, ok := parkedBy(byID, b)
+	switch {
+	case !ok:
+		return ""
+	case slices.Contains(by.Labels, hold):
+		return holdWhy(b, by.ID)
+	}
+	return deferredWhy(b, by)
 }
 
 // asksDK says whether b waits on a question to dk: it is a needs-dk bead,
@@ -340,25 +369,6 @@ func asksDK(all []bead, byID map[string]bead, b bead) bool {
 	}) || slices.ContainsFunc(all, func(c bead) bool {
 		return c.Parent == b.ID && c.Status != statusClosed && needsDK(c)
 	})
-}
-
-// deferredAbove is b's nearest parent or higher ancestor that is deferred,
-// if any: deferring a bead parks the beads under it (sdlc-algy).
-func deferredAbove(byID map[string]bead, b bead) (bead, bool) {
-	seen := map[string]bool{b.ID: true}
-	for p, ok := byID[b.Parent]; ok && !seen[p.ID]; p, ok = byID[p.Parent] {
-		seen[p.ID] = true
-		if p.Status == statusDeferred {
-			return p, true
-		}
-	}
-	return bead{}, false
-}
-
-// parkedBy says whether a bead above b is deferred (deferredAbove).
-func parkedBy(byID map[string]bead, b bead) bool {
-	_, ok := deferredAbove(byID, b)
-	return ok
 }
 
 // deferredWhy is why the sweep leaves a bead that p, deferred, is above.
@@ -373,15 +383,9 @@ func deferredWhy(b, p bead) string {
 	return who + p.ID + " is deferred to " + deferDate(p.DeferUntil)
 }
 
-// holdOf is the bead s holds b by (holdOf), read from every bead of the
-// repo, the epic and its open beads.
-func (s state) holdOf(b bead) string {
-	byID := indexBeads(slices.Concat(s.all, []bead{s.epic}, s.open))
-	return holdOf(byID, b)
-}
-
-// parked says whether a bead above b is deferred (parkedBy), read like holdOf.
-func (s state) parked(b bead) bool {
+// parkedBy is the bead that parks b (parkedBy), read from every bead of
+// the repo, the epic and its open beads.
+func (s state) parkedBy(b bead) (bead, bool) {
 	return parkedBy(indexBeads(slices.Concat(s.all, []bead{s.epic}, s.open)), b)
 }
 
