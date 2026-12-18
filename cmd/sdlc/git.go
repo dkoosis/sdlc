@@ -177,15 +177,19 @@ func notOnGitHub(ctx context.Context, path, branch string, merged []pr) (commits
 				heads = append(heads, p.Head)
 			}
 		}
-		t := &tidier{ctx: ctx, dir: path, intoMain: func(string) ([]string, error) { return heads, nil }}
-		// past a merged head this repo has, a commit may undo part of what
-		// merged, which origin/main's tree cannot show
-		landed := t.landing(branch, "HEAD")
-		if len(heads) > 0 && strings.HasPrefix(landed, "landed") && (landed != landedTree || slices.ContainsFunc(heads, func(h string) bool {
-			_, err := t.git("cat-file", "-e", h+"^{commit}")
-			return err != nil
-		})) {
-			commits = 0
+		// with no merged PR, landing's verdict would go unused; skip its git
+		// calls and the trees merge-tree writes
+		if len(heads) > 0 {
+			t := &tidier{ctx: ctx, dir: path, intoMain: func(string) ([]string, error) { return heads, nil }}
+			// past a merged head this repo has, a commit may undo part of what
+			// merged, which origin/main's tree cannot show
+			landed := t.landing(branch, "HEAD")
+			if strings.HasPrefix(landed, "landed") && (landed != landedTree || slices.ContainsFunc(heads, func(h string) bool {
+				_, err := t.git("cat-file", "-e", h+"^{commit}")
+				return err != nil
+			})) {
+				commits = 0
+			}
 		}
 	}
 	status, err := command(ctx, "git", "-C", path, "status", "--porcelain")

@@ -278,25 +278,45 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer, verbose bool) erro
 // open needs-dk bead under it that holds it, or, with none, how to lift it.
 // A bead under an open held parent gets none, though bd create --parent copies
 // hold onto it: its parent's line stands for it, or it is the question
-// (sdlc-6ioa).
+// (sdlc-6ioa). So a parent's line also names a question filed under such a
+// held child, whose own line it stands for.
 func heldLines(all []bead) []string {
+	held := func(b bead) bool { return b.Status != statusClosed && slices.Contains(b.Labels, hold) }
 	var out []string
 	for i := range all {
 		b := all[i]
-		if b.Status == statusClosed || !slices.Contains(b.Labels, hold) || slices.ContainsFunc(all, func(p bead) bool {
-			return p.ID == b.Parent && p.Status != statusClosed && slices.Contains(p.Labels, hold)
-		}) {
+		if !held(b) || slices.ContainsFunc(all, func(p bead) bool { return p.ID == b.Parent && held(p) }) {
 			continue
 		}
 		line := "held: " + b.ID + " " + b.Title + ": labelled " + hold + ", with no open question for dk under it; remove the label: bd label remove " + b.ID + " " + hold
-		if q := slices.IndexFunc(all, func(q bead) bool {
-			return q.Parent == b.ID && needsDK(q) && q.Status != statusClosed
-		}); q >= 0 {
+		if q := heldQuestion(all, b.ID, held, map[string]bool{}); q >= 0 {
 			line = "held: " + b.ID + " " + b.Title + ": labelled " + hold + " until dk closes " + all[q].ID + " " + all[q].Title
 		}
 		out = append(out, line)
 	}
 	return out
+}
+
+// heldQuestion is the index of an open needs-dk bead under id, directly or
+// under a held child whose line id's stands for, or -1.
+func heldQuestion(all []bead, id string, held func(bead) bool, seen map[string]bool) int {
+	if seen[id] {
+		return -1
+	}
+	seen[id] = true
+	if q := slices.IndexFunc(all, func(q bead) bool {
+		return q.Parent == id && needsDK(q) && q.Status != statusClosed
+	}); q >= 0 {
+		return q
+	}
+	for i := range all {
+		if c := all[i]; c.Parent == id && held(c) {
+			if q := heldQuestion(all, c.ID, held, seen); q >= 0 {
+				return q
+			}
+		}
+	}
+	return -1
 }
 
 // cutWord is a recommendation to stop, cut or remove something.
