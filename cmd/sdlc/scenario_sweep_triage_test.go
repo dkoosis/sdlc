@@ -327,7 +327,7 @@ case "$p" in "Check epic"*) echo check >> "$WORLD/built"
 		"a bead waits on its sibling's failed CI":              {failed: true, want: "#5 feat: x: fixing its CI\n#5 feat: x: merged\n"},
 		"a bead waits on its sibling's CI, which fails":        {failed: true, late: true, want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: fixing its CI\n#5 feat: x: merged\n"},
 		"a bead's sweep leaves its sibling's PR":               {failed: true, bead: true, want: "no bead left to build: #5 feat: x: not this sweep's to see to: CI is failing: gh pr checks 5"},
-		"a bead waits on a PR left for dk":                     {failed: true, unfixed: true, want: "no bead left to build: #5 feat: x: left for dk after 2 rounds of fixes: CI is failing: gh pr checks 5"},
+		"a bead builds beside a PR left for dk":                {failed: true, unfixed: true, want: "no bead left to build: #5 feat: x: left for dk after 2 rounds of fixes: CI is failing: gh pr checks 5"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, other, epic, b := setUp(t)
@@ -411,8 +411,14 @@ case "$p" in "Fix the failing CI"*) `+fix+`;; *) id=$(echo "$p" | sed -n 's/^Bui
 				}
 				return
 			}
-			if tc.unfixed || tc.bead {
-				if err != nil || !strings.HasSuffix(got, tc.want) || built(w) != "" || tc.bead && strings.Contains(got, "fixing its CI") {
+			if tc.unfixed { // a PR left for dk holds no epic, so its sibling builds (sdlc-3lyd)
+				if err != nil || !strings.HasSuffix(got, tc.want) || built(w) != b+"\n" {
+					t.Fatalf("want #5 left for dk and %s built beside it; built %q; got %v\n%s", b, built(w), err, got)
+				}
+				return
+			}
+			if tc.bead {
+				if err != nil || !strings.HasSuffix(got, tc.want) || built(w) != "" || strings.Contains(got, "fixing its CI") {
 					t.Fatalf("want the sweep to stop naming #5 and why, nothing built; built %q; got %v\n%s", built(w), err, got)
 				}
 				return

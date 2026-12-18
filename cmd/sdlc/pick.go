@@ -86,7 +86,7 @@ func closeMergedBeads(ctx context.Context, id string) ([]string, error) {
 // PRs in other repos still get no answer, it says so on out and picks
 // from this repo's PRs alone, since few beads ship from another repo; any
 // other failure of that read stops it.
-func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bool, id string) (b bead, ok bool, skipped []item, err error) {
+func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bool, leftDK map[int]bool, id string) (b bead, ok bool, skipped []item, err error) {
 	var bs beads
 	var rerr error
 	read := make(chan struct{})
@@ -146,7 +146,7 @@ func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bo
 		cands = slices.DeleteFunc(slices.Clone(bs.all), func(b bead) bool { return !in[b.ID] })
 	}
 	tried, kept := keptEpics(ctx, bs.all, cands, prs, tried, time.Now().Format(time.DateOnly))
-	st.building, st.all = building, bs.all
+	st.building, st.all, st.leftDK = building, bs.all, leftDK
 	// a due bet or stalled bead goes first, as the banner's step names it
 	// (R84); a stalled bead is one with no PR, so only once every PR was read
 	st.due = slices.DeleteFunc(dueOf(ctx, bs.all, note == ""), func(o owed) bool { return id != "" && !in[o.b.ID] })
@@ -347,8 +347,13 @@ func epicOf(all []bead) map[string]string {
 // build failed and no one is on it. Nor does health's bead in progress,
 // a variant built on its own branch, such as a winner left to land
 // (sdlc-yzj7). Nor does a bead in progress under a deferred bead, which
-// the sweep has parked (sdlc-algy).
-func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bool) map[string]busyBy {
+// the sweep has parked (sdlc-algy). Nor does a PR that waits on dk: one
+// this sweep left for him (leftDK, a PR of this repo) or whose bead waits
+// on an open needs-dk bead (asksDK), since his answer may take days and
+// the epic's other beads need not wait for it (sdlc-3lyd). Any other open
+// PR holds its epic, since a bead built beside it conflicts on main
+// (sdlc-i5kk.2).
+func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bool, leftDK map[int]bool) map[string]busyBy {
 	busy := map[string]busyBy{}
 	byID := indexBeads(all)
 	for k := range all {
@@ -358,6 +363,9 @@ func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bo
 			continue
 		}
 		if p := prFor(prs, b.ID); p != nil {
+			if !p.Elsewhere && leftDK[p.Number] || asksDK(all, byID, *b) {
+				continue
+			}
 			busy[e] = busyBy{b.ID, "in PR " + p.ref(), localPR(p)}
 		} else if _, ok := busy[e]; !ok && b.Status == "in_progress" && !tried[b.ID] && !sweepGone(b.Assignee) && !healths(*b) && !parkedBy(byID, *b) {
 			busy[e] = busyBy{id: b.ID, why: "in progress"}
@@ -397,7 +405,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	for id := range st.building {
 		delete(idle, id)
 	}
-	done, busy := beadsClosed(all), busyEpics(all, prs, epic, idle)
+	done, busy := beadsClosed(all), busyEpics(all, prs, epic, idle, st.leftDK)
 	for k := range all { // an epic being checked holds the gaps it files
 		if e := &all[k]; e.Type == typeEpic && st.building[e.ID] {
 			busy[e.ID] = busyBy{id: e.ID, why: "being checked"}

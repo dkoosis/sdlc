@@ -97,6 +97,19 @@ func (p *progress) done(d item) {
 	p.save()
 }
 
+// leftDK is each PR this sweep left for dk, by its last line: those hold
+// no epic, so the epic's other beads build while he answers (busyEpics).
+func (p *progress) leftDK() map[int]bool {
+	defer p.hold()()
+	left := map[int]bool{}
+	for _, d := range p.Done {
+		if d.Kind == "pr" && d.PR != 0 {
+			left[d.PR] = d.Outcome == outcomeLeft && strings.Contains(d.Why, "left for dk")
+		}
+	}
+	return left
+}
+
 // building records a builder started on bead id.
 func (p *progress) building(id, title string) {
 	defer p.hold()()
