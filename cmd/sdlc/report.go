@@ -416,7 +416,7 @@ func readGitHub(ctx context.Context) <-chan github {
 		wg.Go(func() {
 			// a read that fails stops nothing, but says so: the banner may name a bead to build that is in review elsewhere
 			var err error
-			if g.elsewhere, err = elsewherePRs(ctx); err != nil {
+			if g.elsewhere, err = elsewherePRs(ctx, sourceWait); err != nil {
 				g.elsewhereNote = err.Error() + ", so a bead shipped from one may show as one to build"
 			}
 		})
