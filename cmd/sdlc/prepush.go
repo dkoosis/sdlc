@@ -30,7 +30,9 @@ import (
 // declined, in the form --outcomes reads back (prePush); the next is the
 // branch's rating (reading.rated). Once reviewRounds reads have run on the
 // branch, a rebase or not, it reads nothing and refuses nothing: the
-// section is the last read's, then each P1 and P2 still open (sdlc-kmjg.9).
+// section is the last read's, then the commit that read reached and how
+// many since were not read (readAt), then each P1 and P2 still open
+// (sdlc-kmjg.9).
 func (s Ship) review(ctx context.Context, branch string, clauses []string, words string) (section, said string, refused bool) {
 	answered := reviewPath(branch, ".answered")
 	var st struct {
@@ -57,9 +59,12 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		}
 		section = st.Section + declined.String()
 		if open.Len() > 0 { // routed as if no pre-push review ran (prePushed)
-			section += capOpen + "\n" + open.String()
+			section += capOpen + "\n" + readAt(ctx, st.Read) + open.String()
 		}
 		said = fmt.Sprintf("not reviewed: %d rounds ran on %s, so the PR lists what is open\n", st.Rounds, branch)
+		if open.Len() > 0 {
+			said += readAt(ctx, st.Read)
+		}
 		return section, said + open.String(), false
 	}
 	r := Review{Base: "origin/main", branch: branch, clauses: clauses, words: words, vault: s.vault, proving: true}
@@ -224,6 +229,31 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		said = found.String() + listed.String() + rd.String() + "\n"
 	}
 	return section, said, refused || unmet != ""
+}
+
+// readAt says which commit a capped ship's open findings were read at and
+// how many commits since were not read, since one of them may have fixed a
+// finding listed: no read means none is dropped by guesswork (sdlc-r50k).
+func readAt(ctx context.Context, read string) string {
+	read = strings.TrimSpace(read)
+	if read == "" {
+		return "last read at a commit not kept; commits since may have fixed a finding below\n"
+	}
+	short, _ := command(ctx, "git", "rev-parse", "--short=12", read)
+	at := cmp.Or(strings.TrimSpace(short), read)
+	n, err := command(ctx, "git", "rev-list", "--count", read+"..HEAD")
+	if _, anc := command(ctx, "git", "merge-base", "--is-ancestor", read, "HEAD"); anc != nil {
+		err = anc
+	}
+	switch n = strings.TrimSpace(n); {
+	case err != nil:
+		return "last read at " + at + ", not an ancestor of this head; commits since may have fixed a finding below\n"
+	case n == "0":
+		return "last read at " + at + ", this head\n"
+	case n == "1":
+		return "last read at " + at + "; 1 commit since was not read, so a finding below may be fixed already\n"
+	}
+	return "last read at " + at + "; " + n + " commits since were not read, so a finding below may be fixed already\n"
 }
 
 // reviewRounds is the pre-push reads a branch gets: a builder stops looping
