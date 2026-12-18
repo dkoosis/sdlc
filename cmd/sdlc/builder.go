@@ -171,7 +171,8 @@ func buildPrompt(b bead, stopped, terms, limits string) string {
 	}
 	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" + stopped + limits +
 		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main in the worktree whose path it prints; work there.\n" +
-		"2. Write the tests its acceptance criteria name, then the code, until they pass. While you work, run only the tests you write or touch (go test -run '^TestName$' ./<package>); sdlc ship runs make check, the one full run (R40). " +
+		"2. Before you edit, gather what the bead needs in as few turns as you can: put independent reads and searches in one command or in parallel tool calls, read a function by grep -n -A or sed -n on its lines rather than a whole file with cat, and trim test output to what failed (tail, grep FAIL). Each turn resends the whole context, so cost grows with the square of the turns (sdlc-wquq.3). " +
+		"Write the tests its acceptance criteria name, then the code, until they pass. While you work, run only the tests you write or touch (go test -run '^TestName$' ./<package>); sdlc ship runs make check, the one full run (R40). " +
 		"When a criterion's letter and the bead's Goal conflict, serve the Goal, say so in the PR body, and ship with --despite '<the clause>: <why>'. " +
 		"Test at the highest boundary that proves the behaviour: the binary's run(), else the exported API. " +
 		"Test an internal function only for a parser, an injected fault or a race. " +
