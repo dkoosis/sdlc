@@ -45,41 +45,40 @@ func TestNarrateWholeLine(t *testing.T) {
 	}
 }
 
-// The builder is told the commands that take the bead to a PR, and of a
-// replay only when the bead has one, which is the sweep's to run after the
-// build (sdlc-e5w7). The tests check commands, not the prompt's wording, so a
-// reword of its prose leaves them green (sdlc-v2y3.53).
+// The builder is told the commands that take the bead to a PR, its limits
+// and fault step when the sweep sets them, and of a replay only when the bead
+// has one, which is the sweep's to run after the build (sdlc-e5w7). The tests
+// check commands and which parts the prompt is built from, not its wording,
+// so a reword of its prose leaves them green (sdlc-v2y3.53, sdlc-sxwz.2).
 func TestBuildPrompt(t *testing.T) {
 	prompt := buildPrompt(bead{ID: "e.7"}, "", "", "")
-	for _, want := range []string{"sdlc start e.7", "go test -run", "sdlc ship --commit <file> --closes e.7", `bd comments add e.7 "`, "checked at <the source you read>", "unchecked:", "the reason that something does not exist follows step 4",
-		// it gathers its reads in few turns, by lines not whole files, and trims test output (sdlc-wquq.3)
-		"Before you edit, gather what the bead needs in as few turns as you can", "parallel tool calls", "grep -n -A or sed -n", "rather than a whole file with cat", "tail, grep FAIL"} {
+	for _, want := range []string{"sdlc start e.7", "go test -run", "sdlc ship --commit <file> --closes e.7", `bd comments add e.7 "`, "bd defer e.7 --until", faultStep("e.7"),
+		// it gathers its reads in few turns, by line range not whole files, and trims test output (sdlc-wquq.3)
+		"parallel tool calls", "grep -n -A", "sed -n", "grep FAIL"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
 	}
-	if strings.Contains(prompt, "replay") {
-		t.Errorf("a bead with no replay is told of one: %q", prompt)
+	// the limits are told whole, as limitsPrompt words them (sdlc-ho10)
+	limits := limitsPrompt(90, 5)
+	if limited := buildPrompt(bead{ID: "e.7"}, "", "", limits); !strings.Contains(limited, limits) || strings.Contains(prompt, limits) {
+		t.Errorf("the limits are not told only when set:\n%s", limited)
 	}
-	// it is told its limits are a backstop for the whole work, and a fault in
-	// its tools is reported on the bead and in its last words, apart from
-	// step 4's decision for dk (sdlc-ho10)
-	limited := buildPrompt(bead{ID: "e.7"}, "", "", limitsPrompt(90, 5))
-	for _, want := range []string{"stops at 90 minutes or $5,", "Use the time and money the acceptance criteria need", "commit what you have and say in your last message what is left",
-		"a missing file, a credential that fails, a tool that fails without saying so", `in a comment on the bead (bd comments add e.7 "…") and in your last message`, "not step 4's decision for dk"} {
-		if !strings.Contains(limited, want) {
-			t.Errorf("the prompt lacks %q:\n%s", want, limited)
-		}
+	if !strings.Contains(limits, "90 minutes") || !strings.Contains(limits, "$5,") {
+		t.Errorf("the limits do not name 90 minutes and $5: %q", limits)
 	}
-	replayed := buildPrompt(bead{ID: "e.7", Acceptance: "- [ ] recall holds.\nReplay: `make replay`"}, "", "", "")
-	if !strings.Contains(replayed, "Its replay, `make replay`, is not yours to run: after you ship, the sweep runs it on the PR") {
-		t.Errorf("the prompt does not leave the bead's replay to the sweep: %q", replayed)
+	// acceptance with no replay line adds nothing; a replay line names its command
+	if plain := buildPrompt(bead{ID: "e.7", Acceptance: "- [ ] recall holds."}, "", "", ""); plain != prompt {
+		t.Errorf("a bead with no replay is told of one:\n%s", plain)
+	}
+	if replayed := buildPrompt(bead{ID: "e.7", Acceptance: "- [ ] recall holds.\nReplay: `make replay`"}, "", "", ""); !strings.Contains(replayed, "`make replay`") {
+		t.Errorf("the prompt does not name the bead's replay: %q", replayed)
 	}
 }
 
 // The checker is told the commands that read, close or keep open the epic
-// and file its gaps; step 4 asks whether the epic's work has run before it
-// closes the epic (sdlc-qbyb); no builder's log.
+// and file its gaps; it closes the epic or keeps it open only in step 4, which
+// asks whether the epic's work has run (sdlc-qbyb); no builder's log.
 func TestCheckPrompt(t *testing.T) {
 	p := checkPrompt(bead{ID: "e", Title: "goal"})
 	for _, want := range []string{"bd show e", "bd list --parent e", "bd close e", "--parent e", "--labels needs-dk"} {
@@ -87,12 +86,11 @@ func TestCheckPrompt(t *testing.T) {
 			t.Errorf("the prompt lacks %q", want)
 		}
 	}
-	_, step4, _ := strings.Cut(p, "\n4. ")
-	if want := `bd comments add e "` + keptPrefix + "<YYYY-MM-DD>: "; !strings.Contains(step4, want) {
-		t.Errorf("step 4 lacks %q:\n%s", want, step4)
-	}
-	if ran, closes := strings.Index(step4, "If it has run"), strings.Index(step4, "bd close e"); ran < 0 || closes < ran {
-		t.Errorf("step 4 closes the epic before it asks whether its work has run:\n%s", step4)
+	before, step4, _ := strings.Cut(p, "\n4. ")
+	for _, want := range []string{"bd close e", `bd comments add e "` + keptPrefix + "<YYYY-MM-DD>: "} {
+		if !strings.Contains(step4, want) || strings.Contains(before, want) {
+			t.Errorf("%q is not in step 4 alone:\n%s", want, p)
+		}
 	}
 	if strings.Contains(p, ".log") {
 		t.Errorf("the prompt names a builder's transcript:\n%s", p)
