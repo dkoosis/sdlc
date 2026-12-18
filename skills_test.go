@@ -373,7 +373,13 @@ func TestMakeExportsConsult(t *testing.T) {
 			t.Fatal(err)
 		}
 		cmd := exec.Command("make", "-s", "--no-print-directory", "-f", wrap, "print-consult")
-		cmd.Env = append(os.Environ(), "HOME="+home)
+		// An outer make passes its command-line variables down through MAKEFLAGS, which would beat the Makefile's.
+		for _, kv := range os.Environ() {
+			if k, _, _ := strings.Cut(kv, "="); k != "MAKEFLAGS" && k != "MFLAGS" && k != "MAKEOVERRIDES" && k != "MAKELEVEL" {
+				cmd.Env = append(cmd.Env, kv)
+			}
+		}
+		cmd.Env = append(cmd.Env, "HOME="+home)
 		cmd.Env = append(cmd.Env, env...)
 		out, err := cmd.Output()
 		if err != nil {
