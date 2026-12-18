@@ -243,7 +243,7 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer, verbose bool) erro
 		if !ok {
 			b = bs.ready[i]
 		}
-		if b.Type == typeEpic || needsDK(b) || dkChild[b.ID] || holdOf(byID, b) != "" || prFor(open, b.ID) != nil {
+		if b.Type == typeEpic || needsDK(b) || dkChild[b.ID] || holdOf(byID, b) != "" || parkedBy(byID, b) || prFor(open, b.ID) != nil {
 			continue
 		}
 		lines = append(lines, "to build: "+b.ID+" "+b.Title)

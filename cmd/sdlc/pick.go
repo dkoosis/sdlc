@@ -169,8 +169,8 @@ func waitOnPRs(cands []bead, prs []pr, tried map[string]bool, skipped []item, by
 		b := &cands[k]
 		// a bead this sweep would not build however its blocker lands is
 		// not waited for: deferred, waiting on dk or held, stopped twice, health's,
-		// in its own PR or claimed by another
-		if b.Type == typeEpic || b.Status == statusClosed || b.Status == statusDeferred || needsDK(*b) || holdOf(byID, *b) != "" || tried[b.ID] || named[b.ID] ||
+		// in its own PR or claimed by another, or under a deferred bead
+		if b.Type == typeEpic || b.Status == statusClosed || b.Status == statusDeferred || parkedBy(byID, *b) || needsDK(*b) || holdOf(byID, *b) != "" || tried[b.ID] || named[b.ID] ||
 			slices.Contains(b.Labels, stoppedTwice) || healths(*b) ||
 			prFor(prs, b.ID) != nil || (state{me: me}).heldElsewhere(*b) {
 			continue
@@ -346,9 +346,11 @@ func epicOf(all []bead) map[string]string {
 // this sweep, or claimed by a sweep that has ended, holds nothing: its
 // build failed and no one is on it. Nor does health's bead in progress,
 // a variant built on its own branch, such as a winner left to land
-// (sdlc-yzj7).
+// (sdlc-yzj7). Nor does a bead in progress under a deferred bead, which
+// the sweep has parked (sdlc-algy).
 func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bool) map[string]busyBy {
 	busy := map[string]busyBy{}
+	byID := indexBeads(all)
 	for k := range all {
 		b := &all[k]
 		e := epic[b.ID]
@@ -357,7 +359,7 @@ func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bo
 		}
 		if p := prFor(prs, b.ID); p != nil {
 			busy[e] = busyBy{b.ID, "in PR " + p.ref(), localPR(p)}
-		} else if _, ok := busy[e]; !ok && b.Status == "in_progress" && !tried[b.ID] && !sweepGone(b.Assignee) && !healths(*b) {
+		} else if _, ok := busy[e]; !ok && b.Status == "in_progress" && !tried[b.ID] && !sweepGone(b.Assignee) && !healths(*b) && !parkedBy(byID, *b) {
 			busy[e] = busyBy{id: b.ID, why: "in progress"}
 		}
 	}
@@ -428,9 +430,12 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 		if why, _ := sibling(*b); why != "" || prFor(prs, b.ID) != nil || st.heldElsewhere(*b) || slices.Contains(b.Labels, stoppedTwice) || holdOf(known, *b) != "" {
 			skip[b.ID] = true
 		}
+		if parkedBy(known, *b) {
+			skip[b.ID] = true
+		}
 	}
-	for k := range all { // an ended sweep's bead, or a done epic, dk holds
-		if holdOf(known, all[k]) != "" {
+	for k := range all { // an ended sweep's bead, or a done epic, dk holds or has parked
+		if parkedBy(known, all[k]) || holdOf(known, all[k]) != "" {
 			skip[all[k].ID] = true
 		}
 	}
@@ -438,7 +443,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	st.due = slices.DeleteFunc(slices.Clone(st.due), func(o owed) bool { return o.merged != nil })
 	if o, ok := st.dueBead(func(b bead) bool {
 		why, _ := sibling(b)
-		return tried[b.ID] || why != "" || prFor(prs, b.ID) != nil || slices.Contains(b.Labels, stoppedTwice) || holdOf(known, b) != ""
+		return tried[b.ID] || why != "" || parkedBy(known, b) || prFor(prs, b.ID) != nil || slices.Contains(b.Labels, stoppedTwice) || holdOf(known, b) != ""
 	}); ok {
 		return o.b, true, nil
 	}
@@ -474,6 +479,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	why = func(b bead, inEpic bool) (string, int) {
 		sib, sibPR := sibling(b)
 		blocked, blockedPR := blockedByPR(b, prs, known)
+		above, parked := deferredAbove(known, b)
 		switch bp := prFor(prs, b.ID); {
 		case bp != nil:
 			return "in PR " + bp.ref(), localPR(bp)
@@ -497,6 +503,8 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			return "deferred to " + deferDate(b.DeferUntil), 0
 		case b.Status == statusDeferred:
 			return "deferred", 0
+		case parked:
+			return deferredWhy(b, above), 0
 		case blocked != "":
 			return blocked, blockedPR
 		case b.Status == statusInProgress && inEpic:

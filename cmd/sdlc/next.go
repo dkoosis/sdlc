@@ -263,7 +263,7 @@ func (s state) next() step {
 // sweep both build from it.
 func (s state) toBuild(skip map[string]bool) (bead, bool) {
 	can := func(b bead) bool {
-		return !needsDK(b) && !skip[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b) && s.holdOf(b) == ""
+		return !needsDK(b) && !skip[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b) && s.holdOf(b) == "" && !s.parked(b)
 	}
 	for i := range s.open {
 		b := s.open[i]
@@ -335,11 +335,47 @@ func holdOf(byID map[string]bead, b bead) string {
 	return ""
 }
 
+// deferredAbove is b's nearest parent or higher ancestor that is deferred,
+// if any: deferring a bead parks the beads under it (sdlc-algy).
+func deferredAbove(byID map[string]bead, b bead) (bead, bool) {
+	seen := map[string]bool{b.ID: true}
+	for p, ok := byID[b.Parent]; ok && !seen[p.ID]; p, ok = byID[p.Parent] {
+		seen[p.ID] = true
+		if p.Status == statusDeferred {
+			return p, true
+		}
+	}
+	return bead{}, false
+}
+
+// parkedBy says whether a bead above b is deferred (deferredAbove).
+func parkedBy(byID map[string]bead, b bead) bool {
+	_, ok := deferredAbove(byID, b)
+	return ok
+}
+
+// deferredWhy is why the sweep leaves a bead that p, deferred, is above.
+func deferredWhy(b, p bead) string {
+	who := "its parent "
+	if b.Parent != p.ID {
+		who = "its ancestor "
+	}
+	if p.DeferUntil == "" {
+		return who + p.ID + " is deferred"
+	}
+	return who + p.ID + " is deferred to " + deferDate(p.DeferUntil)
+}
+
 // holdOf is the bead s holds b by (holdOf), read from every bead of the
 // repo, the epic and its open beads.
 func (s state) holdOf(b bead) string {
 	byID := indexBeads(slices.Concat(s.all, []bead{s.epic}, s.open))
 	return holdOf(byID, b)
+}
+
+// parked says whether a bead above b is deferred (parkedBy), read like holdOf.
+func (s state) parked(b bead) bool {
+	return parkedBy(indexBeads(slices.Concat(s.all, []bead{s.epic}, s.open)), b)
 }
 
 // holdWhy is why the sweep leaves b, which by holds: its own label or its epic's.

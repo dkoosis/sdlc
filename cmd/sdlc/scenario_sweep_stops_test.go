@@ -510,3 +510,42 @@ func TestScenarioSweepEndedKeepsLine(t *testing.T) {
 		t.Errorf("ended %q, the sweep printed %q", *p.Ended, last)
 	}
 }
+
+// A ready bead whose parent, or a higher ancestor, is deferred is not
+// built, and the sweep's line for it names that ancestor and its date,
+// not a bare "blocked" (sdlc-algy).
+func TestScenarioSweepSaysDeferredParent(t *testing.T) {
+	w := newWorld(t)
+	epic, first := w.epic()
+	parent := w.bd("create", "Parent", "--parent", epic, "--silent")
+	child := w.bd("create", "Child", "--parent", parent, "--silent")
+	grandchild := w.bd("create", "Grandchild", "--parent", child, "--silent")
+	leaf := w.bd("create", "Leaf", "--parent", parent, "--silent")
+	w.bd("defer", parent, "--until", "2099-12-15")
+	w.script("claude", noPlugins+`sed -n 's/^Build bead \([^ ]*\).*/\1/p' >> "$WORLD/built"`)
+	got, err := w.sdlc("", "sweep")
+	if err != nil {
+		t.Fatalf("the sweep failed: %v\n%s", err, got)
+	}
+	if b, _ := os.ReadFile(w.dir + "/built"); string(b) != first+"\n" {
+		t.Errorf("the sweep built %q, want %s alone, not %s or %s", b, first, leaf, grandchild)
+	}
+	// bd ready leaves out the leaf, so only its epic's line names it
+	// (TestPickBeadEpicHeldBy); bd ready offers the grandchild.
+	for _, want := range []string{
+		parent + " Parent: skipped, deferred to 2099-12-15\n",
+		grandchild + " Grandchild: skipped, its ancestor " + parent + " is deferred to 2099-12-15\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the sweep did not say %q:\n%s", want, got)
+		}
+	}
+	// status offers neither the grandchild nor the leaf to build
+	st, err := w.sdlc("", "status")
+	if err != nil {
+		t.Fatalf("status failed: %v\n%s", err, st)
+	}
+	if strings.Contains(st, "to build: "+grandchild) || strings.Contains(st, "to build: "+leaf) {
+		t.Errorf("status offers a bead under deferred %s to build:\n%s", parent, st)
+	}
+}
