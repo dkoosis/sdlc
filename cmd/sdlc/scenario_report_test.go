@@ -336,6 +336,7 @@ func TestScenarioBannerStranded(t *testing.T) {
 	w.write("gh/pr-list-merged", `[{"number":692,"title":"feat: x","baseRefName":"main","headRefName":"squashed","headRefOid":"`+squashed+`","body":""},`+
 		`{"number":694,"title":"feat: y","baseRefName":"main","headRefName":"reworked","headRefOid":"`+merged+`","body":""},`+
 		`{"number":695,"title":"feat: z","baseRefName":"main","headRefName":"updated","headRefOid":"1111111111111111111111111111111111111111","body":""},`+
+		`{"number":693,"title":"feat: z, first","baseRefName":"main","headRefName":"updated","headRefOid":"`+strings.TrimSpace(w.git("rev-parse", "main"))+`","body":""},`+
 		`{"number":696,"title":"feat: w","baseRefName":"squashed","headRefName":"stacked","headRefOid":"`+stacked+`","body":""}]`)
 	report, err := w.sdlc("")
 	want := "Not shipped: " + w.dir + "/held on held: commits not on GitHub: 1, files changed: 1, last commit"

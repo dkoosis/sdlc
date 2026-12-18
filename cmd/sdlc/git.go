@@ -161,7 +161,7 @@ func unshipped(ctx context.Context, path, branch string, merged []pr) string {
 // commits count none when a PR in merged that was merged into main names
 // branch and they landed on main (tidier.landing): its tip is that PR's
 // head, though a squash merge left its commits on no remote, or origin/main
-// has its changes (sdlc-h079). A PR merged into another base, as a stacked
+// has its changes and a head was never fetched (sdlc-h079). A PR merged into another base, as a stacked
 // PR into its parent, has not landed; with no such PR, commits whose net
 // change is nothing, as a revert, are still counted.
 func notOnGitHub(ctx context.Context, path, branch string, merged []pr) (commits, changed int, err error) {
@@ -178,7 +178,13 @@ func notOnGitHub(ctx context.Context, path, branch string, merged []pr) (commits
 			}
 		}
 		t := &tidier{ctx: ctx, dir: path, intoMain: func(string) ([]string, error) { return heads, nil }}
-		if len(heads) > 0 && strings.HasPrefix(t.landing(branch, "HEAD"), "landed") {
+		// past a merged head this repo has, a commit may undo part of what
+		// merged, which origin/main's tree cannot show
+		landed := t.landing(branch, "HEAD")
+		if len(heads) > 0 && strings.HasPrefix(landed, "landed") && (landed != landedTree || slices.ContainsFunc(heads, func(h string) bool {
+			_, err := t.git("cat-file", "-e", h+"^{commit}")
+			return err != nil
+		})) {
 			commits = 0
 		}
 	}

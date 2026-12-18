@@ -391,8 +391,7 @@ func (t *tidier) land(what, branch, rev string) {
 // or else where its commits stay. A squash merge leaves a branch's commits
 // out of origin/main, as git cherry shows, so its merged PR holding the tip
 // is what says it landed; a PR merged into another base, as a stacked PR
-// into its parent, does not. A tip past a merged PR's head has not landed
-// by origin/main's tree alone.
+// into its parent, does not.
 func (t *tidier) landing(branch, rev string) string {
 	n, err := t.git("rev-list", "--count", rev, "--not", "origin/main", "--")
 	commits := n + " commits"
@@ -405,7 +404,6 @@ func (t *tidier) landing(branch, rev string) string {
 	case n == "0":
 		return "landed on main"
 	}
-	after := false
 	if branch != "" && t.intoMain != nil {
 		heads, err := t.intoMain(branch)
 		if err != nil {
@@ -414,15 +412,9 @@ func (t *tidier) landing(branch, rev string) string {
 		if t.shipped(branch, heads) {
 			return "landed on main: a merged PR holds its tip"
 		}
-		// past a merged head this repo has, a commit may undo part of what
-		// merged, which origin/main's tree cannot show
-		after = slices.ContainsFunc(heads, func(h string) bool {
-			_, err := t.git("cat-file", "-e", h+"^{commit}")
-			return err == nil
-		})
 	}
-	if main, err := t.git("rev-parse", "origin/main^{tree}"); err == nil && !after && t.inMain(rev, main) {
-		return "landed on main: origin/main has its changes"
+	if main, err := t.git("rev-parse", "origin/main^{tree}"); err == nil && t.inMain(rev, main) {
+		return landedTree
 	}
 	if branch != "" && t.prs != nil {
 		if heads, err := t.prs(branch, "closed"); err == nil && t.shipped(branch, heads) {
@@ -434,6 +426,9 @@ func (t *tidier) landing(branch, rev string) string {
 	}
 	return "not on main: its " + commits + " are on no remote branch"
 }
+
+// landedTree is landing's word for a tip whose changes origin/main has.
+const landedTree = "landed on main: origin/main has its changes"
 
 // shipped reports whether branch's tip, under any empty wip commits
 // (underWIP), is in one of the merged PR heads, which a squash merge leaves

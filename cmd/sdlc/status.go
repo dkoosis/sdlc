@@ -276,7 +276,7 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer, verbose bool) erro
 
 // heldLines is a line for each open bead or epic labelled hold, naming the
 // open needs-dk bead under it that holds it, or, with none, how to lift it.
-// A bead under a held parent gets none, though bd create --parent copies
+// A bead under an open held parent gets none, though bd create --parent copies
 // hold onto it: its parent's line stands for it, or it is the question
 // (sdlc-6ioa).
 func heldLines(all []bead) []string {
@@ -284,7 +284,7 @@ func heldLines(all []bead) []string {
 	for i := range all {
 		b := all[i]
 		if b.Status == statusClosed || !slices.Contains(b.Labels, hold) || slices.ContainsFunc(all, func(p bead) bool {
-			return p.ID == b.Parent && slices.Contains(p.Labels, hold)
+			return p.ID == b.Parent && p.Status != statusClosed && slices.Contains(p.Labels, hold)
 		}) {
 			continue
 		}
