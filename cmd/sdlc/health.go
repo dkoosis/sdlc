@@ -354,7 +354,7 @@ func (h Health) builders(spent float64) float64 { return h.Dollars - spent - h.B
 
 // startBruce starts Bruce in the repo at wk.dir on its health epic, when the
 // epic holds an open bead that does not wait on dk, no sweep already runs
-// there and his cap is left under --dollars; it says what it did, or "" when
+// there and his cap and one builder's are left under --dollars; it says what it did, or "" when
 // there is nothing for him to build.
 func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, spent *float64) string {
 	epic, work, err := healthWork(ctx, wk.dir, false)
@@ -367,11 +367,12 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	if err := sweepBusy(ctx, wk.dir); err != nil {
 		return "Bruce not started on " + epic + ": " + err.Error()
 	}
-	// at exactly his cap left, his sweep could start no builder, and a
-	// whole-run cap of 0 is none. Reviews keep his cap and one builder's, so a
-	// review that overshoots its budget by up to a builder's cap does not stop him.
-	if left := h.Dollars - *spent; left <= h.Bruce {
-		return fmt.Sprintf("Bruce not started on %s: $%.2f left under --dollars, no more than his $%.2f cap", epic, left, h.Bruce)
+	// with less than his cap and one builder's left, his sweep starts no
+	// builder, and his run costs money and files nothing; spent is shared
+	// across repos, so an earlier repo's Bruce can use up the reserve the
+	// reviews kept (sdlc-sxwz.7).
+	if left := h.Dollars - *spent; left < h.Bruce+builderDollars {
+		return fmt.Sprintf("Bruce not started on %s: $%.2f left under --dollars, less than his $%.2f cap plus one builder's $%.2f", epic, left, h.Bruce, float64(builderDollars))
 	}
 	cost, log, err := h.runBruce(ctx, wk.dir, filepath.Base(filepath.Dir(wk.dir))+"-"+wk.name+"-bruce", epic, h.builders(*spent), start)
 	*spent += cost

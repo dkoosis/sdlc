@@ -384,13 +384,26 @@ stopped: $1.00 of the $1.50 review cap spent (--dollars less Bruce's cap and one
 		t.Errorf("run beside a sweep:\n%s", got)
 	}
 	must(t, os.Remove(sweep))
+	// Bruce starts only when his cap and one builder's are left, so his sweep
+	// can build a bead (sdlc-sxwz.7); the review cap is spent before a
+	// review, so the repo stays due and nothing is spent before him
+	land()
+	if got := health("--dollars", "11.4"); !strings.Contains(got, "\ndk/app: Bruce not started on "+epic+": $11.40 left under --dollars, less than his $10.00 cap plus one builder's $5.00\n") || bruces() != 3 {
+		t.Errorf("run with less than Bruce's cap and a builder's left:\n%s", got)
+	}
+	if got := health("--dollars", "15"); !strings.Contains(got, "\ndk/app: Bruce started on "+epic+" ($3.00)\n") || bruces() != 4 {
+		t.Errorf("run with Bruce's cap and a builder's left:\n%s", got)
+	}
+	if c, _ := os.ReadFile(w.dir + "/bruce.cap"); !strings.HasSuffix(string(c), "\n5\n") {
+		t.Errorf("Bruce's sweep was handed whole-run caps of %q, want 5 last", c)
+	}
 	// with only dk's questions left and nothing filed, Bruce is not started
 	land()
 	w.must(app, "bd", "close", plain)
 	for _, r := range []string{"altitude", "effectiveness", "pass1"} {
 		must(t, os.Remove(w.dir+"/answers/"+r))
 	}
-	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, no findings to file ($3.00)"; got != want || bruces() != 3 {
+	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, no findings to file ($3.00)"; got != want || bruces() != 4 {
 		t.Errorf("run with nothing to build:\n%s\nwant:\n%s", got, want)
 	}
 	// test-altitude runs to its own cap, longer than another review's: its
@@ -411,7 +424,7 @@ stopped: $1.00 of the $1.50 review cap spent (--dollars less Bruce's cap and one
 		land()
 		health()
 	}
-	if mail, _ := os.ReadFile(w.dir + "/trixi.mail"); bruces() != 4 || string(mail) != "asked\n" {
+	if mail, _ := os.ReadFile(w.dir + "/trixi.mail"); bruces() != 5 || string(mail) != "asked\n" {
 		t.Errorf("two passes with one open question started Bruce %d times in all and mailed Trixi %q", bruces(), mail)
 	}
 	// dk merges the held PR without answering: the next pass closes the
@@ -423,7 +436,7 @@ stopped: $1.00 of the $1.50 review cap spent (--dollars less Bruce's cap and one
 	w.write("gh/pr-12", `{"state":"MERGED"}`)
 	must(t, os.Remove(w.dir+"/bruce.asks"))
 	land()
-	if got := health(); !strings.HasSuffix(got, "\ndk/app: Bruce started on "+epic+" ($3.00)") || bruces() != 5 {
+	if got := health(); !strings.HasSuffix(got, "\ndk/app: Bruce started on "+epic+" ($3.00)") || bruces() != 6 {
 		t.Errorf("a pass after the held PR merged started Bruce %d times in all:\n%s", bruces(), got)
 	}
 	var qs []bead
