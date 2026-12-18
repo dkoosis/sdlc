@@ -1680,10 +1680,13 @@ func TestScenarioSweepBuildsBesideAPRForDK(t *testing.T) {
 	for _, tc := range []struct {
 		name, body, checks string
 		question, build    bool
+		ends               bool
 	}{
 		{name: "left for dk", body: "Do not merge: dk picks the note's name.\n", checks: green, build: true},
 		{name: "a question for dk", checks: running, question: true, build: true},
 		{name: "waits on CI", checks: running},
+		// its CI ends after the opening pass reads it, and then it waits on dk
+		{name: "left for dk after its CI", body: "Do not merge: dk picks the note's name.\n", checks: running, ends: true, build: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t)
@@ -1696,6 +1699,9 @@ func TestScenarioSweepBuildsBesideAPRForDK(t *testing.T) {
 			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false,"title":"feat: x","headRefName":"`+a+`-lists"}]`)
 			p := strings.Replace(pull(5, tc.body), `"feat"`, `"`+a+`-lists"`, 1)
 			w.write("gh/pr-view-5", strings.Replace(p, green, tc.checks, 1))
+			if tc.ends { // the opening pass reads it running, the next read green
+				w.write("gh/pr-view-5.next", p)
+			}
 			w.script("claude", noPlugins+`p=$(cat); id=$(echo "$p" | sed -n 's/^Build bead \([^ ]*\).*/\1/p' | head -1)
 [ -n "$id" ] && echo "$id" >> "$WORLD/built" && bd close "$id" >/dev/null; exit 0
 `)

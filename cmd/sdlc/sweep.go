@@ -1142,6 +1142,18 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 		case mine != nil && !mine[n]:
 			stuck = append(stuck, head+"not this sweep's to see to: "+why)
 			continue
+		case w == onDK:
+			// a PR that came to wait on dk since the opening pass is left
+			// for him here, so it frees its epic's other beads (busyEpics)
+			// and the next pass builds them; once a head, as seen says
+			left := "left for dk: " + why
+			seen[key] = left
+			if err := write(out, head+left+"\n"); err != nil {
+				return acted, stuck, err
+			}
+			s.status.done(item{Kind: "pr", ID: strconv.Itoa(n), Title: p.Title, Outcome: outcomeLeft, Why: left, PR: n})
+			acted = true
+			continue
 		case !ci && do != "fix" && do != pluginUpdate && do != sweepMerge && do != "ask":
 			stuck = append(stuck, head+why)
 			continue
