@@ -22,8 +22,8 @@ func shorten(t *testing.T, v *time.Duration, d time.Duration) {
 
 // Ship pushes when the pre-push review judges a bead's clause met in its words
 // without its trailing test name, and lists the verdict under the bead's
-// words; a verdict on any other text leaves the clause not judged and stops
-// the push (sdlc-6pf2).
+// words; a verdict on any other text, or one it cannot read, leaves the clause
+// not judged and stops the push, saying which (sdlc-6pf2, sdlc-il72).
 func TestScenarioShipJudgesClauseWithoutTestName(t *testing.T) {
 	const title = "feat: ship gates the push"
 	setup := func(t *testing.T) (*world, string) {
@@ -50,8 +50,16 @@ func TestScenarioShipJudgesClauseWithoutTestName(t *testing.T) {
 		w, bead := setup(t)
 		w.write("answer", `{"type":"result","total_cost_usd":0.12,"result":"{\"clause\":\"ship reviews\",\"met\":true,\"proof\":\"p\",\"tests\":\"fit\"}\n{\"findings\":0}"}`+"\n")
 		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", title)
-		if err == nil || pushed(w, bead) || !strings.Contains(got, "not judged: ship reviews first. `TestShip`") {
-			t.Fatalf("a verdict on other text did not stop the push: %v\n%s", err, got)
+		if err == nil || pushed(w, bead) || !strings.Contains(got, "not judged: ship reviews first. `TestShip` (1 verdict was printed, none on these words)") {
+			t.Fatalf("a verdict on other text did not stop the push, or not with its reason: %v\n%s", err, got)
+		}
+	})
+	t.Run("unreadable verdict", func(t *testing.T) {
+		w, bead := setup(t)
+		w.write("answer", `{"type":"result","total_cost_usd":0.12,"result":"{\"clause\":\"ship reviews first.\",\"met\":true}\n{\"findings\":0}"}`+"\n")
+		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", title)
+		if err == nil || pushed(w, bead) || !strings.Contains(got, "not judged: ship reviews first. `TestShip` (1 verdict was printed, 1 of them unreadable; no readable one is on these words)") {
+			t.Fatalf("an unreadable verdict did not stop the push, or vanished from its reason: %v\n%s", err, got)
 		}
 	})
 }
@@ -59,7 +67,8 @@ func TestScenarioShipJudgesClauseWithoutTestName(t *testing.T) {
 // A bead's clause may end in the test that proves it, and a pre-push review may
 // judge the clause without that name: its verdict still counts, printed with
 // the bead's words so a --despite can name them. A verdict on any other text
-// leaves the clause not judged (sdlc-6pf2).
+// leaves the clause not judged, and the line says why: no verdict, or how
+// many, unreadable ones counted, and none on its words (sdlc-6pf2, sdlc-il72).
 func TestShipMatchesVerdictWithoutTestName(t *testing.T) {
 	met, notMet := true, false
 	verdictOn := func(clause string, m *bool) []verdict {
@@ -70,20 +79,28 @@ func TestShipMatchesVerdictWithoutTestName(t *testing.T) {
 		name, clause, section, unmet string
 		vs                           []verdict
 		despite                      []string
+		unread                       int
 	}{
-		{"word for word", clause, "- met: ship refuses. `TestA`: p; tests: fit\n", "", verdictOn(clause, &met), nil},
-		{"test name dropped", clause, "- met: ship refuses. `TestA`: p; tests: fit\n", "", verdictOn("ship refuses.", &met), nil},
-		{"several test names dropped", "ship refuses. `TestA`, `TestB` `TestC`", "- met: ship refuses. `TestA`, `TestB` `TestC`: p; tests: fit\n", "", verdictOn("ship refuses.", &met), nil},
-		{"dropped, not met", clause, "- not met: ship refuses. `TestA`: p; tests: fit\n", "not met: ship refuses. `TestA`: p; tests: fit\n", verdictOn("ship refuses.", &notMet), nil},
-		{"dropped, not met, declined by the bead's words", clause, "- declined, not met: ship refuses. `TestA`: p; tests: fit: dk tests it\n", "", verdictOn("ship refuses.", &notMet), []string{clause + ": dk tests it"}},
-		{"not met on the bare clause after met on the bead's words", clause, "- not met: ship refuses. `TestA`: p; tests: fit\n", "not met: ship refuses. `TestA`: p; tests: fit\n", append(verdictOn(clause, &met), verdictOn("ship refuses.", &notMet)...), nil},
-		{"not met on the bead's words after met on the bare clause", clause, "- not met: ship refuses. `TestA`: p; tests: fit\n", "not met: ship refuses. `TestA`: p; tests: fit\n", append(verdictOn("ship refuses.", &met), verdictOn(clause, &notMet)...), nil},
-		{"other text", clause, "- not judged: ship refuses. `TestA`\n", "not judged: ship refuses. `TestA`\n", verdictOn("ship refuses", &met), nil},
-		{"another test named", clause, "- not judged: ship refuses. `TestA`\n", "not judged: ship refuses. `TestA`\n", verdictOn("ship refuses. `TestB`", &met), nil},
-		{"a name mid-clause stays", "`TestA` fails first.", "- not judged: `TestA` fails first.\n", "not judged: `TestA` fails first.\n", verdictOn("fails first.", &met), nil},
-		{"a clause that is only a test name", "`TestA`", "- not judged: `TestA`\n", "not judged: `TestA`\n", verdictOn("", &met), nil},
+		{"word for word", clause, "- met: ship refuses. `TestA`: p; tests: fit\n", "", verdictOn(clause, &met), nil, 0},
+		{"test name dropped", clause, "- met: ship refuses. `TestA`: p; tests: fit\n", "", verdictOn("ship refuses.", &met), nil, 0},
+		{"several test names dropped", "ship refuses. `TestA`, `TestB` `TestC`", "- met: ship refuses. `TestA`, `TestB` `TestC`: p; tests: fit\n", "", verdictOn("ship refuses.", &met), nil, 0},
+		{"dropped, not met", clause, "- not met: ship refuses. `TestA`: p; tests: fit\n", "not met: ship refuses. `TestA`: p; tests: fit\n", verdictOn("ship refuses.", &notMet), nil, 0},
+		{"dropped, not met, declined by the bead's words", clause, "- declined, not met: ship refuses. `TestA`: p; tests: fit: dk tests it\n", "", verdictOn("ship refuses.", &notMet), []string{clause + ": dk tests it"}, 0},
+		{"not met on the bare clause after met on the bead's words", clause, "- not met: ship refuses. `TestA`: p; tests: fit\n", "not met: ship refuses. `TestA`: p; tests: fit\n", append(verdictOn(clause, &met), verdictOn("ship refuses.", &notMet)...), nil, 0},
+		{"not met on the bead's words after met on the bare clause", clause, "- not met: ship refuses. `TestA`: p; tests: fit\n", "not met: ship refuses. `TestA`: p; tests: fit\n", append(verdictOn("ship refuses.", &met), verdictOn(clause, &notMet)...), nil, 0},
+		{"other text", clause, "- not judged: ship refuses. `TestA` (1 verdict was printed, none on these words)\n", "not judged: ship refuses. `TestA` (1 verdict was printed, none on these words)\n", verdictOn("ship refuses", &met), nil, 0},
+		{"another test named", clause, "- not judged: ship refuses. `TestA` (1 verdict was printed, none on these words)\n", "not judged: ship refuses. `TestA` (1 verdict was printed, none on these words)\n", verdictOn("ship refuses. `TestB`", &met), nil, 0},
+		{"a name mid-clause stays", "`TestA` fails first.", "- not judged: `TestA` fails first. (1 verdict was printed, none on these words)\n", "not judged: `TestA` fails first. (1 verdict was printed, none on these words)\n", verdictOn("fails first.", &met), nil, 0},
+		{"a clause that is only a test name", "`TestA`", "- not judged: `TestA` (1 verdict was printed, none on these words)\n", "not judged: `TestA` (1 verdict was printed, none on these words)\n", verdictOn("", &met), nil, 0},
+		{"no verdict printed", clause, "- not judged: ship refuses. `TestA` (no verdict was printed)\n", "not judged: ship refuses. `TestA` (no verdict was printed)\n", nil, nil, 0},
+		{"verdicts on other words", clause, "- not judged: ship refuses. `TestA` (2 verdicts were printed, none on these words)\n", "not judged: ship refuses. `TestA` (2 verdicts were printed, none on these words)\n", append(verdictOn("ship", &met), verdictOn("refuses", &met)...), nil, 0},
+		{"only an unreadable verdict", clause, "- not judged: ship refuses. `TestA` (1 verdict was printed, 1 of them unreadable; no readable one is on these words)\n", "not judged: ship refuses. `TestA` (1 verdict was printed, 1 of them unreadable; no readable one is on these words)\n", nil, nil, 1},
+		{"an unreadable verdict beside one on other words", clause, "- not judged: ship refuses. `TestA` (2 verdicts were printed, 1 of them unreadable; no readable one is on these words)\n", "not judged: ship refuses. `TestA` (2 verdicts were printed, 1 of them unreadable; no readable one is on these words)\n", verdictOn("ship", &met), nil, 1},
+		{"an unreadable verdict beside a match", clause, "- met: ship refuses. `TestA`: p; tests: fit\n", "", verdictOn(clause, &met), nil, 1},
+		{"no verdict printed, declined", clause, "- declined, not judged: ship refuses. `TestA` (no verdict was printed): dk tests it\n", "", nil, []string{clause + ": dk tests it"}, 0},
+		{"no answer to read", clause, "- not judged: ship refuses. `TestA`\n", "not judged: ship refuses. `TestA`\n", nil, nil, -1},
 	} {
-		section, unmet := Ship{Despite: tt.despite}.judged([]string{tt.clause}, tt.vs)
+		section, unmet := Ship{Despite: tt.despite}.judged([]string{tt.clause}, tt.vs, tt.unread)
 		if section != tt.section || unmet != tt.unmet {
 			t.Errorf("%s: got section %q, unmet %q; want %q, %q", tt.name, section, unmet, tt.section, tt.unmet)
 		}

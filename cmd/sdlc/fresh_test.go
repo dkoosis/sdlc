@@ -20,29 +20,31 @@ func TestFindings(t *testing.T) {
 		name, answer string
 		n            int
 		ok           bool
+		unread       int // verdict lines it could not read, which the clause's not-judged reason counts
 	}{
-		{"one", p1, 1, true},
-		{"prose around it", "Here is what I found:\n```\n" + p1 + "\n```", 1, true},
-		{"none", `{"findings":0}`, 0, true},
-		{"count after the findings", p1 + "\n" + p1 + "\n" + `{"findings":2}`, 2, true},
-		{"count that does not match", p1 + "\n" + `{"findings":3}`, 1, true},
-		{"count alone", `{"findings":2}`, 0, false},
-		{"verdicts alone", `{"clause":"a.","met":false,"proof":"p","tests":"fit"}`, 0, true},
-		{"verdict with a test below the boundary", `{"clause":"a.","met":true,"proof":"p","tests":"low: add a row to TestRun"}`, 0, true},
-		{"verdict without proof", `{"clause":"a.","met":true,"tests":"fit"}`, 0, false},
-		{"verdict without tests", `{"clause":"a.","met":true,"proof":"p"}`, 0, false},
-		{"bad verdict beside a finding", p1 + "\n" + `{"clause":"a.","met":true,"proof":"p","tests":"Fit."}`, 1, true},
-		{"verdict met not a bool beside a finding", p1 + "\n" + `{"clause":"a.","met":"partly","proof":"p","tests":"fit"}`, 1, true},
-		{"verdict without met beside a finding", p1 + "\n" + `{"clause":"a.","proof":"p","tests":"fit"}`, 1, true},
-		{"verdict with a path beside a finding", p1 + "\n" + `{"clause":"a.","met":true,"proof":"p","tests":"fit","path":"a.go","line":3}`, 1, true},
-		{"empty", "", 0, false},
-		{"prose", "Looks good.", 0, false},
-		{"bad severity", `{"path":"a.go","line":3,"severity":"high","title":"t"}`, 0, false},
-		{"broken", p1 + "\n" + `{"path":"a.go",`, 0, false},
+		{"one", p1, 1, true, 0},
+		{"prose around it", "Here is what I found:\n```\n" + p1 + "\n```", 1, true, 0},
+		{"none", `{"findings":0}`, 0, true, 0},
+		{"count after the findings", p1 + "\n" + p1 + "\n" + `{"findings":2}`, 2, true, 0},
+		{"count that does not match", p1 + "\n" + `{"findings":3}`, 1, true, 0},
+		{"count alone", `{"findings":2}`, 0, false, 0},
+		{"verdicts alone", `{"clause":"a.","met":false,"proof":"p","tests":"fit"}`, 0, true, 0},
+		{"verdict with a test below the boundary", `{"clause":"a.","met":true,"proof":"p","tests":"low: add a row to TestRun"}`, 0, true, 0},
+		{"verdict without proof", `{"clause":"a.","met":true,"tests":"fit"}`, 0, false, 1},
+		{"verdict without tests", `{"clause":"a.","met":true,"proof":"p"}`, 0, false, 1},
+		{"bad verdict beside a finding", p1 + "\n" + `{"clause":"a.","met":true,"proof":"p","tests":"Fit."}`, 1, true, 1},
+		{"verdict met not a bool beside a finding", p1 + "\n" + `{"clause":"a.","met":"partly","proof":"p","tests":"fit"}`, 1, true, 1},
+		{"verdict without met beside a finding", p1 + "\n" + `{"clause":"a.","proof":"p","tests":"fit"}`, 1, true, 1},
+		{"verdict with a path beside a finding", p1 + "\n" + `{"clause":"a.","met":true,"proof":"p","tests":"fit","path":"a.go","line":3}`, 1, true, 0},
+		{"unparseable verdict beside a finding", p1 + "\n" + `{"clause":"a.","met":tru}`, 1, true, 1},
+		{"empty", "", 0, false, 0},
+		{"prose", "Looks good.", 0, false, 0},
+		{"bad severity", `{"path":"a.go","line":3,"severity":"high","title":"t"}`, 0, false, 0},
+		{"broken", p1 + "\n" + `{"path":"a.go",`, 0, false, 0},
 	}
 	for _, tt := range tests {
-		if fs, _, ok := findings(tt.answer); len(fs) != tt.n || ok != tt.ok {
-			t.Errorf("%s: got %d findings, %v; want %d, %v", tt.name, len(fs), ok, tt.n, tt.ok)
+		if fs, _, unread, ok := findings(tt.answer); len(fs) != tt.n || ok != tt.ok || unread != tt.unread {
+			t.Errorf("%s: got %d findings, %v, %d unread; want %d, %v, %d", tt.name, len(fs), ok, unread, tt.n, tt.ok, tt.unread)
 		}
 	}
 }

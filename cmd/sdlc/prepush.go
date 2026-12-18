@@ -71,7 +71,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 	head, _ := command(ctx, "git", "rev-parse", "HEAD") // "" gets the next read a whole one
 	rd, err := r.review(ctx)
 	if err != nil { // an outage refuses nothing, but the section shows each clause unjudged
-		judged, _ := s.judged(clauses, nil)
+		judged, _ := s.judged(clauses, nil, -1)
 		return "review did not run: " + err.Error() + "\n" + rd.rated() + dkLines(st.DK) + judged, "not reviewed: " + err.Error() + "\n", false
 	}
 	if rd.model == "" {
@@ -190,7 +190,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		}
 	}
 	listed.WriteString(dkLines(st.DK))
-	judged, unmet := s.judged(clauses, rd.verdicts)
+	judged, unmet := s.judged(clauses, rd.verdicts, rd.unread)
 	found.WriteString(unmet)
 	if rd.readOnly != "" {
 		listed.WriteString("read-only, no scratch copy: " + rd.readOnly + "\n")
@@ -252,9 +252,30 @@ type modeReads struct {
 // names word for word; "" when there is none, so the push goes ahead. A
 // verdict counts for a clause in the clause's words, or without its trailing
 // test names, and prints the clause's words, which a --despite must name. Of
-// several verdicts on a clause, one not met wins, whatever their order.
-func (s Ship) judged(clauses []string, vs []verdict) (section, unmet string) {
+// several verdicts on a clause, one not met wins, whatever their order. A
+// clause not judged says why after its words: no verdict was printed, or how
+// many were, unread counting those that could not be read (findings), and
+// that none is on its words; unread is -1 when there was no answer to read,
+// which the section already says.
+func (s Ship) judged(clauses []string, vs []verdict, unread int) (section, unmet string) {
 	var b, u strings.Builder
+	why := ""
+	switch n := len(vs) + unread; {
+	case unread < 0:
+	case n == 0:
+		why = " (no verdict was printed)"
+	default:
+		were := " were"
+		if n == 1 {
+			were = " was"
+		}
+		why = " (" + plural(n, "verdict") + were + " printed"
+		if unread > 0 {
+			why += fmt.Sprintf(", %d of them unreadable; no readable one is on these words)", unread)
+		} else {
+			why += ", none on these words)"
+		}
+	}
 	for _, c := range clauses {
 		bare := trailingTests.ReplaceAllString(c, "")
 		on := func(v verdict) bool { return v.Clause == c || v.Clause == bare }
@@ -262,7 +283,7 @@ func (s Ship) judged(clauses []string, vs []verdict) (section, unmet string) {
 		if i < 0 {
 			i = slices.IndexFunc(vs, on)
 		}
-		line := "not judged: " + c
+		line := "not judged: " + c + why
 		if i >= 0 && i < len(vs) {
 			v := vs[i]
 			v.Clause = c

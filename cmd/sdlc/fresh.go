@@ -244,6 +244,7 @@ func (r Review) laterRead() string {
 type reading struct {
 	findings []finding
 	verdicts []verdict
+	unread   int    // verdict lines the answer printed that did not parse or lacked a field (findings)
 	model    string // "" when the diff is rated none and was not read
 	mark     string // what its review posts under
 	cost     float64
@@ -462,11 +463,11 @@ func (r Review) readBy(ctx context.Context, rd reader) (reading, error) {
 	case err != nil:
 		return reading{model: model, cost: cost}, fmt.Errorf("%s failed (%w), see %s", rd.name, err, log)
 	}
-	fs, vs, ok := findings(result)
+	fs, vs, unread, ok := findings(result)
 	if !ok {
 		return reading{model: model, cost: cost}, errors.New(rd.name + " printed no findings to read, see " + log)
 	}
-	return reading{findings: fs, verdicts: vs, model: model, mark: rd.mark, cost: cost, took: time.Since(start).Round(time.Second)}, nil
+	return reading{findings: fs, verdicts: vs, unread: unread, model: model, mark: rd.mark, cost: cost, took: time.Since(start).Round(time.Second)}, nil
 }
 
 // logsKept is how long a read's log is kept.
@@ -520,9 +521,10 @@ func diffFiles(ctx context.Context, base string) (pr, error) {
 // not read. It is not ok when no line gives a finding or a
 // verdict or says none, or a line that holds an object is none of the
 // three: a finding that does not parse may be a P1. A verdict that does not
-// parse, or lacks met, proof or a tests of fit, under:, over: or low:, is skipped:
-// its clause shows as not judged and the findings beside it still count.
-func findings(answer string) (fs []finding, vs []verdict, ok bool) {
+// parse, or lacks met, proof or a tests of fit, under:, over: or low:, is
+// skipped and counted in unread: its clause shows as not judged, with that
+// count in its reason, and the findings beside it still count.
+func findings(answer string) (fs []finding, vs []verdict, unread int, ok bool) {
 	for line := range strings.Lines(answer) {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "{") {
@@ -537,21 +539,24 @@ func findings(answer string) (fs []finding, vs []verdict, ok bool) {
 		switch err := json.Unmarshal([]byte(line), &f); {
 		case err != nil:
 			if !clauseLine {
-				return nil, nil, false
+				return nil, nil, 0, false
 			}
+			unread++
 		case clauseLine:
 			if f.Met != nil && f.Proof != "" && (f.Tests == "fit" || strings.HasPrefix(f.Tests, "under:") || strings.HasPrefix(f.Tests, "over:") || strings.HasPrefix(f.Tests, "low:")) {
 				vs, ok = append(vs, f.verdict), true
+			} else {
+				unread++
 			}
 		case f.Findings != nil && f.Path == "":
 			ok = ok || *f.Findings == 0 // a count after the findings adds nothing
 		case f.Path == "" || f.Title == "" || !slices.Contains([]string{"P1", "P2", "P3", sevDK}, f.Severity):
-			return nil, nil, false
+			return nil, nil, 0, false
 		default:
 			fs, ok = append(fs, f.finding), true
 		}
 	}
-	return fs, vs, ok
+	return fs, vs, unread, ok
 }
 
 // sdlc review is one of the commands; its place orders --help.
