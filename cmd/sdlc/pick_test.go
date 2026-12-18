@@ -103,6 +103,11 @@ func TestPickBeadHeld(t *testing.T) {
 	if got, _ := (state{open: []bead{held, gone}, me: "sweep-2"}).toBuild(nil); got.ID != "e.4" {
 		t.Errorf("toBuild got %q, want e.4, an ended sweep's", got.ID)
 	}
+	// nor one under a deferred bead, however far above (sdlc-algy)
+	top, mid, low := bead{ID: "e.5", Status: statusDeferred}, bead{ID: "e.5.1", Parent: "e.5", Status: "open"}, bead{ID: "e.5.1.1", Parent: "e.5.1", Status: "open"}
+	if got, ok := (state{all: []bead{top, mid, low}, ready: []bead{low}}).toBuild(nil); ok {
+		t.Errorf("toBuild got %q, want none: its ancestor is deferred", got.ID)
+	}
 	if got := (state{epic: bead{Description: "x"}, total: 1, open: []bead{held}, me: "sweep-2"}).next(); got.do != "wait for e.1: " {
 		t.Errorf("next got %q, want to wait for e.1", got.do)
 	}

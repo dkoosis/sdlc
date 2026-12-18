@@ -519,4 +519,12 @@ func TestScenarioSweepSaysDeferredParent(t *testing.T) {
 			t.Errorf("the sweep did not say %q:\n%s", want, got)
 		}
 	}
+	// status offers neither the grandchild nor the leaf to build
+	st, err := w.sdlc("", "status")
+	if err != nil {
+		t.Fatalf("status failed: %v\n%s", err, st)
+	}
+	if strings.Contains(st, "to build: "+grandchild) || strings.Contains(st, "to build: "+leaf) {
+		t.Errorf("status offers a bead under deferred %s to build:\n%s", parent, st)
+	}
 }

@@ -263,7 +263,7 @@ func (s state) next() step {
 // sweep both build from it.
 func (s state) toBuild(skip map[string]bool) (bead, bool) {
 	can := func(b bead) bool {
-		return !needsDK(b) && !skip[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b) && s.holdOf(b) == ""
+		return !needsDK(b) && !skip[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b) && s.holdOf(b) == "" && !s.parked(b)
 	}
 	for i := range s.open {
 		b := s.open[i]
@@ -371,6 +371,11 @@ func deferredWhy(b, p bead) string {
 func (s state) holdOf(b bead) string {
 	byID := indexBeads(slices.Concat(s.all, []bead{s.epic}, s.open))
 	return holdOf(byID, b)
+}
+
+// parked says whether a bead above b is deferred (parkedBy), read like holdOf.
+func (s state) parked(b bead) bool {
+	return parkedBy(indexBeads(slices.Concat(s.all, []bead{s.epic}, s.open)), b)
 }
 
 // holdWhy is why the sweep leaves b, which by holds: its own label or its epic's.
