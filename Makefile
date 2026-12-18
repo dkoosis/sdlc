@@ -38,6 +38,11 @@ MAX_GO_DEPS := 1
 # One lint cache per checkout, so worktrees never replay each other's findings.
 export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
 
+# TestConsultContract holds the scenarios' fake consult to dispatch's real consult.sh, and
+# skips unless SDLC_CONSULT names it. Here it does wherever dispatch is installed, so make check
+# runs it; CI has no dispatch plugin and still skips it (sdlc-sxwz.4).
+export SDLC_CONSULT ?= $(wildcard $(HOME)/.claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh)
+
 # Build-time version stamp, so `sdlc --version` names the commit it came from.
 # The plugin cache is no git checkout; its directory is named for the commit.
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || basename "$(CURDIR)")

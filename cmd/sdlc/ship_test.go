@@ -118,7 +118,9 @@ func TestShipMatchesVerdictWithoutTestName(t *testing.T) {
 // Ship reads a branch at most twice before it pushes: with a P2 found on every
 // read, the first two calls refuse, and the third pushes and opens the PR
 // without a read, its body listing the P2 still open; the reviewer runs
-// twice (sdlc-kmjg.9).
+// twice (sdlc-kmjg.9). The list says the commit the last read reached and
+// that the commit after it was not read, since it may have fixed the P2
+// (sdlc-r50k).
 func TestScenarioShipStopsAtTwoRounds(t *testing.T) {
 	w, bead := gateWorld(t, `{"path":"cmd/x.go","line":2,"severity":"P2","title":"the gate leaks","body":"it does"}`)
 	w.script("claude", noPlugins+`cat > /dev/null
@@ -127,10 +129,12 @@ cat "$WORLD/answer"`)
 	ship := func() (string, error) {
 		return w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
 	}
+	var read string
 	for i := range 2 {
 		if got, err := ship(); err == nil || strings.Contains(w.calls(), "pr create") {
 			t.Fatalf("call %d: the P2 did not stop the push: %v\n%s", i+1, err, got)
 		}
+		read = w.git("rev-parse", "--short=12", "HEAD")
 		w.fixed("cmd/x.go")
 	}
 	got, err := ship()
@@ -139,6 +143,12 @@ cat "$WORLD/answer"`)
 	}
 	if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\n- open cmd/x.go:2 P2: the gate leaks\n") {
 		t.Errorf("the body does not list the open P2:\n%s", body)
+	}
+	if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), capOpen+"\nlast read at "+strings.TrimSpace(read)+"; 1 commit since was not read, so a finding below may be fixed already\n- open") {
+		t.Errorf("the body does not say which commit the open list was read at:\n%s", body)
+	}
+	if !strings.Contains(got, "last read at "+strings.TrimSpace(read)) {
+		t.Errorf("ship does not say which commit the open list was read at:\n%s", got)
 	}
 	if reads, _ := os.ReadFile(w.dir + "/reads"); strings.Count(string(reads), "read\n") != 2 {
 		t.Errorf("the reviewer ran %d times, want 2", strings.Count(string(reads), "read\n"))
