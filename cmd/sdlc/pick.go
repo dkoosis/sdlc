@@ -170,7 +170,7 @@ func waitOnPRs(cands []bead, prs []pr, tried map[string]bool, skipped []item, by
 		// a bead this sweep would not build however its blocker lands is
 		// not waited for: deferred, waiting on dk or held, stopped twice, health's,
 		// in its own PR or claimed by another, or under a deferred bead
-		if b.Type == typeEpic || b.Status == statusClosed || b.Status == statusDeferred || parkedBy(byID, *b) || needsDK(*b) || holdOf(byID, *b) != "" || tried[b.ID] || named[b.ID] ||
+		if b.Type == typeEpic || b.Status == statusClosed || b.Status == statusDeferred || parkedWhy(byID, *b) != "" || needsDK(*b) || tried[b.ID] || named[b.ID] ||
 			slices.Contains(b.Labels, stoppedTwice) || healths(*b) ||
 			prFor(prs, b.ID) != nil || (state{me: me}).heldElsewhere(*b) {
 			continue
@@ -367,7 +367,7 @@ func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bo
 				continue
 			}
 			busy[e] = busyBy{b.ID, "in PR " + p.ref(), localPR(p)}
-		} else if _, ok := busy[e]; !ok && b.Status == "in_progress" && !tried[b.ID] && !sweepGone(b.Assignee) && !healths(*b) && !parkedBy(byID, *b) {
+		} else if _, ok := busy[e]; !ok && b.Status == "in_progress" && !tried[b.ID] && !sweepGone(b.Assignee) && !healths(*b) && parkedWhy(byID, *b) == "" {
 			busy[e] = busyBy{id: b.ID, why: "in progress"}
 		}
 	}
@@ -435,15 +435,12 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	bs := slices.Concat(st.open, ready)
 	for k := range bs {
 		b := &bs[k]
-		if why, _ := sibling(*b); why != "" || prFor(prs, b.ID) != nil || st.heldElsewhere(*b) || slices.Contains(b.Labels, stoppedTwice) || holdOf(known, *b) != "" {
-			skip[b.ID] = true
-		}
-		if parkedBy(known, *b) {
+		if why, _ := sibling(*b); why != "" || prFor(prs, b.ID) != nil || st.heldElsewhere(*b) || slices.Contains(b.Labels, stoppedTwice) || parkedWhy(known, *b) != "" {
 			skip[b.ID] = true
 		}
 	}
 	for k := range all { // an ended sweep's bead, or a done epic, dk holds or has parked
-		if parkedBy(known, all[k]) || holdOf(known, all[k]) != "" {
+		if parkedWhy(known, all[k]) != "" {
 			skip[all[k].ID] = true
 		}
 	}
@@ -451,7 +448,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	st.due = slices.DeleteFunc(slices.Clone(st.due), func(o owed) bool { return o.merged != nil })
 	if o, ok := st.dueBead(func(b bead) bool {
 		why, _ := sibling(b)
-		return tried[b.ID] || why != "" || parkedBy(known, b) || prFor(prs, b.ID) != nil || slices.Contains(b.Labels, stoppedTwice) || holdOf(known, b) != ""
+		return tried[b.ID] || why != "" || parkedWhy(known, b) != "" || prFor(prs, b.ID) != nil || slices.Contains(b.Labels, stoppedTwice)
 	}); ok {
 		return o.b, true, nil
 	}
@@ -487,14 +484,14 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	why = func(b bead, inEpic bool) (string, int) {
 		sib, sibPR := sibling(b)
 		blocked, blockedPR := blockedByPR(b, prs, known)
-		above, parked := deferredAbove(known, b)
+		parked := parkedWhy(known, b)
 		switch bp := prFor(prs, b.ID); {
 		case bp != nil:
 			return "in PR " + bp.ref(), localPR(bp)
 		case needsDK(b):
 			return "waits on dk", 0
-		case holdOf(known, b) != "":
-			return holdWhy(b, holdOf(known, b)), 0
+		case strings.HasPrefix(parked, "held"):
+			return parked, 0
 		case b.Status == statusInProgress && b.Assignee != "" && (st.heldElsewhere(b) || inEpic && (!tried[b.ID] || b.Assignee != st.me)):
 			return "claimed by " + b.Assignee + lease(b.LeaseUntil, time.Now()), 0
 		case tried[b.ID]:
@@ -511,8 +508,8 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			return "deferred to " + deferDate(b.DeferUntil), 0
 		case b.Status == statusDeferred:
 			return "deferred", 0
-		case parked:
-			return deferredWhy(b, above), 0
+		case parked != "":
+			return parked, 0
 		case blocked != "":
 			return blocked, blockedPR
 		case b.Status == statusInProgress && inEpic:
