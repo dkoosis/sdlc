@@ -309,7 +309,8 @@ func TestScenarioBannerNamesUnansweredFinding(t *testing.T) {
 // tip is the head of a merged PR, though its squash merge left its commits
 // on no remote, nor one whose changes origin/main has though its merged
 // PR's head was made on GitHub and never fetched (sdlc-h079). One with a
-// commit past its merged PR's head is still named.
+// commit past its merged PR's head is still named, even one that undoes the
+// branch's work.
 func TestScenarioBannerStranded(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -325,9 +326,7 @@ func TestScenarioBannerStranded(t *testing.T) {
 	w.git("worktree", "add", "-q", w.dir+"/clean", "-b", "clean", "main")
 	squashed := commit("squashed", "squashed.txt")
 	merged := commit("reworked", "reworked.txt")
-	w.write("reworked/after.txt", "after\n")
-	w.must(w.dir+"/reworked", "git", "add", "after.txt")
-	w.must(w.dir+"/reworked", "git", "commit", "-q", "-m", "built after the merge")
+	w.must(w.dir+"/reworked", "git", "revert", "--no-edit", "HEAD") // after the merge, undoing it
 	commit("updated", "updated.txt")
 	commit("squash", "updated.txt") // the squash of updated's PR, on origin/main
 	w.must(w.dir+"/squash", "git", "push", "-q", "origin", "HEAD:main")
