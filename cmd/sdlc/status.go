@@ -186,7 +186,7 @@ func (f facts) stranded(ctx context.Context, bs []bead) []string {
 		if !slices.ContainsFunc(bs, func(b bead) bool { return strings.HasPrefix(wt.branch, b.ID+"-") }) {
 			continue
 		}
-		if commits, changed, err := notOnGitHub(ctx, wt.path); err == nil && commits+changed > 0 {
+		if commits, changed, err := notOnGitHub(ctx, wt.path, wt.branch, f.merged); err == nil && commits+changed > 0 {
 			var held []string
 			if commits > 0 {
 				held = append(held, plural(commits, "commit"))
