@@ -51,7 +51,9 @@ func TestNarrateWholeLine(t *testing.T) {
 // reword of its prose leaves them green (sdlc-v2y3.53).
 func TestBuildPrompt(t *testing.T) {
 	prompt := buildPrompt(bead{ID: "e.7"}, "", "", "")
-	for _, want := range []string{"sdlc start e.7", "go test -run", "sdlc ship --commit <file> --closes e.7", `bd comments add e.7 "`, "checked at <the source you read>", "unchecked:", "the reason that something does not exist follows step 4"} {
+	for _, want := range []string{"sdlc start e.7", "go test -run", "sdlc ship --commit <file> --closes e.7", `bd comments add e.7 "`, "checked at <the source you read>", "unchecked:", "the reason that something does not exist follows step 4",
+		// it gathers its reads in few turns, by lines not whole files, and trims test output (sdlc-wquq.3)
+		"Before you edit, gather what the bead needs in as few turns as you can", "parallel tool calls", "grep -n -A or sed -n", "rather than a whole file with cat", "tail, grep FAIL"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}

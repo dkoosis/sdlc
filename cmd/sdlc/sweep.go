@@ -1197,7 +1197,7 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 // it merged any and why each other one is not merged. A failed read of the
 // other repos merges none, and is named.
 func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string]string) (landed bool, stuck []string, err error) {
-	prs, rerr := elsewherePRs(ctx)
+	prs, rerr := elsewherePRs(ctx, mergedWait)
 	if rerr != nil { // none to merge; a later pass or sweep reads them again
 		stuck = append(stuck, rerr.Error())
 		if _, said := seen[rerr.Error()]; !said { // once, not each pass
@@ -1295,23 +1295,32 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 const sessionQuiet = time.Hour
 
 // inUse says why a sweep may not take over dir, another session's worktree
-// of a PR's branch, or "" when it may: dir is one of .claude/worktrees, no
-// running process holds its lock, and neither its git files nor its folder
-// changed within sessionQuiet, and it holds no change, untracked files
-// included. The main checkout is dk's and never taken.
+// of a PR's branch, or "" when it may: dir is a linked worktree of this
+// repo, wherever it sits, no running process holds its lock, and neither its
+// git files nor its folder changed within sessionQuiet, and it holds no
+// change, untracked files included. The main checkout, git's first worktree,
+// is dk's and never taken. An agent's worktree outside .claude/worktrees left
+// #1348 and #1359 for dk until it was removed by hand (sdlc-10su).
 func inUse(ctx context.Context, dir string) string {
-	root, err := worktreeDir(ctx, "")
-	if err != nil || filepath.Dir(dir) != filepath.Clean(root) {
-		return "not one of " + root
-	}
 	list, err := command(ctx, "git", "worktree", "list", "--porcelain")
 	if err != nil {
 		return "its lock not read: " + err.Error()
 	}
-	for _, wt := range worktrees(list) {
-		if wt.path == dir && wt.locked && lockLive(wt.reason) {
+	linked := false
+	for i, wt := range worktrees(list) {
+		if wt.path != dir {
+			continue
+		}
+		if i == 0 {
+			return "the main checkout, which a sweep never takes"
+		}
+		if wt.locked && lockLive(wt.reason) {
 			return "locked by a running session (" + wt.reason + ")"
 		}
+		linked = true
+	}
+	if !linked {
+		return "not a worktree of this repo"
 	}
 	gitDir, err := command(ctx, "git", "-C", dir, "rev-parse", "--absolute-git-dir")
 	if err != nil {
@@ -1515,7 +1524,7 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	}
 	// shipped from another repo, the PR is merged there once nothing is
 	// left to build here (landElsewhere)
-	elsewhere, err := elsewherePRs(ctx)
+	elsewhere, err := elsewherePRs(ctx, mergedWait)
 	if p := prFor(elsewhere, b.ID); p != nil {
 		return "shipped as " + p.ref() + took, 0, true
 	}
