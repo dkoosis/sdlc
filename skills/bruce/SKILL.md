@@ -86,13 +86,14 @@ happening" runs Status alone.
    The sweep itself waits for a PR's CI and checks the epic again after
    its gaps close. Any other stop (a PR held for dk, say): file the line
    that stopped it as a needs-dk bead, under the bead it holds and under
-   each other open bead of the epic it leaves unbuilt, a bead that waits
-   on the held one among them, with the options and
+   each bead that waits on the held one, with the options and
    your recommendation, then send it to dk as a question that is his
    (step 4). File one question for each held PR, titled with that PR's
    part of the line as the sweep printed it, which opens with the held
    PR's number, and give each copy the same title; when dk answers, close the
-   copies with the one he answered. When the hold ends without his
+   copies with the one he answered. File none under the epic's other
+   beads: a PR held for dk holds no sibling, so the sweep builds them
+   while he answers. When the hold ends without his
    answer (the held PR merged or closed on GitHub), close the question
    and every copy, `bd close <bead> --reason "hold ended: <how>"`; each
    time you start, close those first. `sdlc health` starts Bruce again

@@ -1669,3 +1669,50 @@ func TestScenarioSweepTimesUpWaitsOneReplay(t *testing.T) {
 		t.Fatalf("want both PRs' CI waited on within one 6s --replay of time's up; took %s from it, got %v\n%s", took, err, got)
 	}
 }
+
+// A PR that waits on dk does not hold its epic: one the sweep left for him,
+// or one whose bead waits on an open needs-dk question. The epic's ready
+// sibling builds while he answers. A PR that only waits on its CI still
+// holds the epic, since a bead built beside it would conflict on main
+// (sdlc-3lyd, sdlc-i5kk.2).
+func TestScenarioSweepBuildsBesideAPRForDK(t *testing.T) {
+	running := `[{"status":"IN_PROGRESS","conclusion":""}]`
+	for _, tc := range []struct {
+		name, body, checks string
+		question, build    bool
+		ends               bool
+	}{
+		{name: "left for dk", body: "Do not merge: dk picks the note's name.\n", checks: green, build: true},
+		{name: "a question for dk", checks: running, question: true, build: true},
+		{name: "waits on CI", checks: running},
+		// its CI ends after the opening pass reads it, and then it waits on dk
+		{name: "left for dk after its CI", body: "Do not merge: dk picks the note's name.\n", checks: running, ends: true, build: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			epic := w.bd("create", "Notes", "-t", "epic", "--description", "Goal: y.\nNorth Star measure: m", "--silent")
+			a := w.bd("create", "Note lists", "--parent", epic, "--silent")
+			b := w.bd("create", "Note saves", "--parent", epic, "--silent")
+			if tc.question {
+				w.bd("create", "Which order does dk want?", "--parent", a, "--labels", "needs-dk", "--silent")
+			}
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false,"title":"feat: x","headRefName":"`+a+`-lists"}]`)
+			p := strings.Replace(pull(5, tc.body), `"feat"`, `"`+a+`-lists"`, 1)
+			w.write("gh/pr-view-5", strings.Replace(p, green, tc.checks, 1))
+			if tc.ends { // the opening pass reads it running, the next read green
+				w.write("gh/pr-view-5.next", p)
+			}
+			w.script("claude", noPlugins+`p=$(cat); id=$(echo "$p" | sed -n 's/^Build bead \([^ ]*\).*/\1/p' | head -1)
+[ -n "$id" ] && echo "$id" >> "$WORLD/built" && bd close "$id" >/dev/null; exit 0
+`)
+			got, _ := w.sdlc("", "sweep", epic, "-t", "20s", "--replay", "1s")
+			built, _ := os.ReadFile(w.dir + "/built")
+			if tc.build && string(built) != b+"\n" {
+				t.Fatalf("built %q, want %s beside %s's PR #5, which waits on dk:\n%s", built, b, a, got)
+			}
+			if !tc.build && (len(built) > 0 || !strings.Contains(got, b+" Note saves: skipped, its epic has "+a+" in PR #5")) {
+				t.Fatalf("built %q, want nothing beside #5, which waits only on its CI:\n%s", built, got)
+			}
+		})
+	}
+}
