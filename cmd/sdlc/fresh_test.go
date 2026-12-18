@@ -86,7 +86,7 @@ func TestHeadlessStopsAtLimit(t *testing.T) {
 // reads them (sdlc-hfol). No test reaches this machine's HOME (TestMain), so it
 // runs only when SDLC_CONSULT names the real consult.sh, as in
 // SDLC_CONSULT=~/.claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh;
-// CI has no dispatch plugin. A dry run sends nothing, so it needs no key, and
+// make sets it wherever dispatch is installed; CI has no dispatch plugin. A dry run sends nothing, so it needs no key, and
 // the gemini profile it resolves need only exist.
 func TestConsultContract(t *testing.T) {
 	consult := os.Getenv("SDLC_CONSULT")
