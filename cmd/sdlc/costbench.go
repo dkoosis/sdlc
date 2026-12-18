@@ -219,12 +219,18 @@ func rebuild(ctx context.Context, c costCase, setup, runs string) rebuilt {
 	if err != nil {
 		return rebuilt{skipped: "the plugin list cannot be read: " + oneLine(err.Error())}
 	}
-	run, cancel := context.WithTimeout(ctx, costWait)
+	// the builder is told the time it really has: costWait, or less when the
+	// bench's own deadline comes first (sdlc-sxwz.5)
+	wait := costWait
+	if end, ok := ctx.Deadline(); ok {
+		wait = min(wait, time.Until(end))
+	}
+	run, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	argv := claudeArgv(settings, reviewDefault, builderDollars, append(slices.Clone(bypass), "--plugin-dir", setup)...)
 	// the setup's bin/sdlc is the one the builder runs
 	argv = slices.Concat([]string{"env", "PATH=" + filepath.Join(setup, "bin") + ":" + os.Getenv("PATH")}, argv)
-	r, err := runLogged(run, tree, filepath.Join(runs, c.Bead+".log"), argv, costPrompt(c), io.Discard, nil)
+	r, err := runLogged(run, tree, filepath.Join(runs, c.Bead+".log"), argv, costPrompt(c, wait), io.Discard, nil)
 	if err == nil {
 		err = r.err
 	}
@@ -310,10 +316,11 @@ func compilesAtParent(ctx context.Context, dir string, c costCase) bool {
 
 // costPrompt is the sweep's builder prompt for c's bead, rebuilt in a
 // scratch copy that is thrown away: the bead is closed, so it is not
-// started, and the work is committed here and shipped nowhere.
-func costPrompt(c costCase) string {
+// started, and the work is committed here and shipped nowhere. wait is the
+// time the bench stops the builder at, which its limits name.
+func costPrompt(c costCase, wait time.Duration) string {
 	b := bead{ID: c.Bead, Title: c.Title}
-	p := buildPrompt(b, "", "", limitsPrompt(costWait.Minutes(), builderDollars))
+	p := buildPrompt(b, "", "", limitsPrompt(wait.Minutes(), builderDollars))
 	p = strings.Replace(p, "1. Start it: sdlc start "+c.Bead+". It prints the bead, claims it and makes its branch from origin/main in the worktree whose path it prints; work there.\n",
 		"1. This folder is a scratch copy of the repo where the bead was built, at the commit before its PR. Work here, on this detached checkout; do not run sdlc start, make no branch or worktree, and run no bd command: the bead is closed, and its record is not yours to change. The bead:\n"+c.Body+"\n", 1)
 	p = strings.Replace(p, faultStep(c.Bead), "If a tool or the environment fails you (a missing file, a credential that fails, a tool that fails without saying so), do what you can without it, and say what failed and what you tried in your last message.\n", 1)
