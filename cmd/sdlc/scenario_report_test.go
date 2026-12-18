@@ -353,4 +353,8 @@ func TestScenarioBannerStranded(t *testing.T) {
 	if want := w.dir + "/stacked on stacked: commits not on GitHub: 1"; !strings.Contains(report, want) {
 		t.Errorf("a worktree whose PR merged into its stacked parent, not main: want %q in\n%s", want, report)
 	}
+	w.write("gh/pr-list-merged", `[]`) // its PR past the merged list's window, the revert is still named
+	if report, _ := w.sdlc(""); !strings.Contains(report, w.dir+"/reworked on reworked: commits not on GitHub: 2") {
+		t.Errorf("a worktree whose commits change nothing, with no merged PR listed, is not named:\n%s", report)
+	}
 }

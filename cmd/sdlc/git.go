@@ -158,11 +158,12 @@ func unshipped(ctx context.Context, path, branch string, merged []pr) string {
 
 // notOnGitHub counts what the worktree at path holds that is not on GitHub
 // or on main: its commits, and its files changed and not committed. Its
-// commits count none when they landed on main (tidier.landing): its tip is
-// the head of a PR in merged that was merged into main, though a squash
-// merge left its commits on no remote, or origin/main has its changes
-// (sdlc-h079). A PR merged into another base, as a stacked PR into its
-// parent, has not landed.
+// commits count none when a PR in merged that was merged into main names
+// branch and they landed on main (tidier.landing): its tip is that PR's
+// head, though a squash merge left its commits on no remote, or origin/main
+// has its changes (sdlc-h079). A PR merged into another base, as a stacked
+// PR into its parent, has not landed; with no such PR, commits whose net
+// change is nothing, as a revert, are still counted.
 func notOnGitHub(ctx context.Context, path, branch string, merged []pr) (commits, changed int, err error) {
 	ahead, err := command(ctx, "git", "-C", path, "rev-list", "--count", "HEAD", "--not", "--remotes", "refs/heads/main")
 	if err != nil {
@@ -170,15 +171,14 @@ func notOnGitHub(ctx context.Context, path, branch string, merged []pr) (commits
 	}
 	commits, _ = strconv.Atoi(strings.TrimSpace(ahead))
 	if commits > 0 && branch != "" {
-		t := &tidier{ctx: ctx, dir: path, intoMain: func(b string) (heads []string, _ error) {
-			for i := range merged {
-				if p := &merged[i]; p.Branch == b && p.Base == branchMain && !p.Elsewhere && p.Head != "" {
-					heads = append(heads, p.Head)
-				}
+		var heads []string
+		for i := range merged {
+			if p := &merged[i]; p.Branch == branch && p.Base == branchMain && !p.Elsewhere && p.Head != "" {
+				heads = append(heads, p.Head)
 			}
-			return heads, nil
-		}}
-		if strings.HasPrefix(t.landing(branch, "HEAD"), "landed") {
+		}
+		t := &tidier{ctx: ctx, dir: path, intoMain: func(string) ([]string, error) { return heads, nil }}
+		if len(heads) > 0 && strings.HasPrefix(t.landing(branch, "HEAD"), "landed") {
 			commits = 0
 		}
 	}

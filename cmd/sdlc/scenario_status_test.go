@@ -102,9 +102,7 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 		t.Errorf("sdlc status ex-e.6: %v\n%s", err, got)
 	}
 	w.git("switch", "-q", "-c", "ex-e.8-note-tags-show")
-	must(t, os.WriteFile(filepath.Join(w.work, "tags.txt"), []byte("tags\n"), 0o600)) // work origin/main lacks
-	w.git("add", "tags.txt")
-	w.git("commit", "-q", "-m", "tags")
+	w.git("commit", "-q", "--allow-empty", "-m", "tags")
 	if got, err := w.sdlc("", "status", "ex-e"); err != nil || !strings.Contains(got, "\nnot on GitHub: ex-e.8-note-tags-show: 1 commit") {
 		t.Errorf("the main checkout's bead branch is not named:\n%v\n%s", err, got)
 	}
