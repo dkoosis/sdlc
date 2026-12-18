@@ -370,7 +370,8 @@ func TestScenarioSweepStopsOnceOutdated(t *testing.T) {
 // build, with no needs-dk question under each (sdlc-89da). Status lists each
 // bead or epic labelled hold with the question that holds it, or how to
 // lift the hold when no question is open, and nothing under a held epic
-// (sdlc-gx5b).
+// (sdlc-gx5b). A needs-dk question that took hold from its parent is the
+// question, not a hold (sdlc-6ioa).
 func TestScenarioSweepStatus(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -381,6 +382,9 @@ func TestScenarioSweepStatus(t *testing.T) {
 	under := strings.TrimSpace(w.bd("create", "Change their CI", "--parent", other, "--silent"))
 	ask := strings.TrimSpace(w.bd("create", "Which account owns their CI?", "--parent", other, "--labels", "needs-dk", "--silent"))
 	w.bd("label", "add", other, "hold") // after its bead, which bd gave no label
+	vendor := strings.TrimSpace(w.bd("create", "Vendor access", "-t", "epic", "--labels", "hold", "--silent"))
+	which := strings.TrimSpace(w.bd("create", "Which vendor seat?", "--parent", vendor, "--labels", "needs-dk", "--silent"))
+	w.bd("label", "add", which, "hold") // as bd create --parent copies it from a held parent
 	w.branch()
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
@@ -423,10 +427,14 @@ echo '{"type":"result","duration_ms":1000,"total_cost_usd":'$c'}'`)
 	for _, l := range []string{
 		"held: " + held + " Org settings: labelled hold, with no open question for dk under it; remove the label: bd label remove " + held + " hold",
 		"held: " + other + " Their repos: labelled hold until dk closes " + ask + " Which account owns their CI?",
+		"held: " + vendor + " Vendor access: labelled hold until dk closes " + which + " Which vendor seat?",
 	} {
 		if !slices.Contains(strings.Split(st, "\n"), l) {
 			t.Errorf("want %q in status:\n%s", l, st)
 		}
+	}
+	if strings.Contains(st, "held: "+which) {
+		t.Errorf("status reports a needs-dk question as held, though it is the question that holds its parent (sdlc-6ioa):\n%s", st)
 	}
 	for i, id := range built {
 		p := read(fmt.Sprintf("doing-%d", i+1))
