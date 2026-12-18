@@ -30,6 +30,11 @@ func TestDecodeJSONArrayFindsTheArrayAfterProse(t *testing.T) {
 	if !decodeJSONArray(answer, &got) || len(got) != 1 || got[0].Epic != "mn-41re" {
 		t.Fatalf("decodeJSONArray = %v", got)
 	}
+	got = nil
+	answer = "```json\n[{\"epic\":\"mn-41re\"}]\n```\nThe open child is [mn-41re.18](http://x/?bead=mn-41re.18)."
+	if !decodeJSONArray(answer, &got) || len(got) != 1 || got[0].Epic != "mn-41re" {
+		t.Fatalf("decodeJSONArray missed a fenced array with a link after it: %v", got)
+	}
 	var stands []int
 	if !decodeJSONArray("Ask [1] is carried by a bead, so it does not stand. [] none else.\n[2, 3]", &stands) || !slices.Equal(stands, []int{2, 3}) {
 		t.Fatalf("decodeJSONArray took prose for the answer: %v", stands)

@@ -245,10 +245,20 @@ func askJSON(ctx context.Context, model, prompt string, v any) (float64, error) 
 // noToolsRetry follows a prompt whose first answer held no JSON array.
 const noToolsRetry = "You have no tools: you cannot run a command or read a file. Judge from the text above alone, and answer with the JSON array alone."
 
-// decodeJSONArray decodes into v the JSON array that ends at answer's last
-// ']', starting at the first '[' that makes one, so prose before it, such as
-// a Markdown link's [text] or a bracketed [1], is never taken for it.
+// decodeJSONArray decodes into v the JSON array in answer's ```json fence
+// when it has one, so prose after the fence, such as a Markdown link, is
+// never taken for part of it. Without a fence that decodes, it takes the
+// array that ends at answer's last ']', starting at the first '[' that makes
+// one, so prose before it, such as a Markdown link's [text] or a bracketed
+// [1], is never taken for it.
 func decodeJSONArray(answer string, v any) bool {
+	if _, fenced, ok := strings.Cut(answer, "```json"); ok {
+		body, _, _ := strings.Cut(fenced, "```")
+		body = strings.TrimSpace(body)
+		if strings.HasPrefix(body, "[") && json.Unmarshal([]byte(body), v) == nil {
+			return true
+		}
+	}
 	end := strings.LastIndexByte(answer, ']')
 	for i := range max(end, 0) {
 		if answer[i] == '[' && json.Unmarshal([]byte(answer[i:end+1]), v) == nil {
