@@ -16,7 +16,7 @@ A North Star has three parts, in this order:
 1. Read the exemplar. It is those three parts and nothing else, not a
    description of the project.
 2. Write the headline on the `★` line. The banner shows that line at the start
-   of every session.
+   of every session, and the paragraph under it.
 3. Write the paragraph. It says what the headline's words mean: the standard
    they set and where care is spent. It holds no rules and no description of
    the project; a rule belongs in the repo's spec.

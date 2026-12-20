@@ -18,7 +18,7 @@ So that: "dk's attention": every session starts with the report and nothing else
 
 Check: `TestBanner`, `TestScenarioAnsweredQuestionIsNoWork`, `TestScenarioBannerRules`, `TestReviewQueueContract`, `TestScenarioBannerAsideForAgent`, `TestHookSplitsReport`, `TestHookWithoutBeads`, `TestScenarioBannerFromPage`, `TestPageLinesContract`, `TestScenarioVaultOpensOnDailyBrief` and `TestScenarioStartListsNext`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
 
-**R13.** The North Star MUST be found through mnemd by kind and project: the nug of kind `project/north-star` whose `project` is the repo's name. The banner MUST show the ★ R53 picks: the nug's headline, linked to the nug in Obsidian, or the star `mnemd page-lines` reads from the folder's page, linked to the page; without either, `north star missing!`. A repo with no nug still gets the step that drafts one, whatever its page shows.
+**R13.** The North Star MUST be found through mnemd by kind and project: the nug of kind `project/north-star` whose `project` is the repo's name. The banner MUST show the ★ R53 picks: the nug's headline, linked to the nug in Obsidian, or the star `mnemd page-lines` reads from the folder's page, linked to the page; without either, `north star missing!`. Under a nug's headline it MUST show, in plain weight inside the same marked block, the paragraph between the ★ line and the next heading, when there is one. A repo with no nug still gets the step that drafts one, whatever its page shows.
 
 So that: "dk's attention": every session starts aimed at the same goal, read from the vault, in every folder, and a folder with no goal shows the gap.
 

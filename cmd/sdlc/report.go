@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -218,7 +219,8 @@ func dailyBrief(vault string, now time.Time) (star link, say string) {
 // when it has one and the style allows escape codes.
 type link struct {
 	text, url string
-	page      bool // a ★ read from the subject's page: shown, but a repo still drafts its North Star (b17cd7dba038)
+	para      string // the North Star nug's paragraph under its ★, shown under it
+	page      bool   // a ★ read from the subject's page: shown, but a repo still drafts its North Star (b17cd7dba038)
 }
 
 // nugLink is the URL that opens the note at path, an absolute path, in
@@ -459,19 +461,57 @@ func northStar(ctx context.Context, root string) link {
 		if err != nil {
 			continue
 		}
-		star := ""
-		for l := range strings.Lines(string(src)) {
-			if rest, ok := strings.CutPrefix(l, "★"); ok {
-				star = strings.Trim(strings.TrimSpace(rest), "*")
-				break
-			}
-		}
-		if star != "" {
-			return link{text: star, url: nugLink(nug.Path)}
+		if star, para := starText(string(src)); star != "" {
+			return link{text: star, url: nugLink(nug.Path), para: para}
 		}
 	}
 	if p, _ := readPage(ctx, root); p.Star.Text != "" {
 		return link{text: p.Star.Text, url: nugLink(p.Path), page: true}
 	}
 	return starMissing
+}
+
+// starText is a North Star nug's ★ headline, its bold marks dropped, and
+// the paragraph under it, its lines joined: the first lines of text after
+// the ★, up to a blank line, a heading or a table; "" for each it lacks,
+// and for a bold label in the paragraph's place: one bold run with a table,
+// or nothing, after it.
+// heading is a Markdown ATX heading line, trimmed: #s then a space.
+var heading = regexp.MustCompile(`^#{1,6}(\s|$)`)
+
+func starText(src string) (star, para string) {
+	var words []string
+	ended := false // the paragraph has ended; next is the first line after it
+	next := ""
+	for l := range strings.Lines(src) {
+		if star == "" {
+			if rest, ok := strings.CutPrefix(l, "★"); ok {
+				star = strings.Trim(strings.TrimSpace(rest), "*")
+			}
+			continue
+		}
+		t := strings.TrimSpace(l)
+		if ended {
+			if t != "" {
+				next = t
+				break
+			}
+			continue
+		}
+		if heading.MatchString(t) || strings.HasPrefix(t, "|") {
+			next = t
+			break // a heading or a table: the measures are not shown
+		}
+		if t == "" && len(words) > 0 {
+			ended = true // the paragraph's end
+			continue
+		}
+		words = append(words, strings.Fields(t)...)
+	}
+	para = strings.Join(words, " ")
+	label := strings.HasPrefix(para, "**") && strings.HasSuffix(para, "**") && strings.Count(para, "**") == 2
+	if label && (next == "" || strings.HasPrefix(next, "|")) {
+		para = "" // a label such as **Measures**: one bold run over a table, not a paragraph
+	}
+	return star, para
 }
