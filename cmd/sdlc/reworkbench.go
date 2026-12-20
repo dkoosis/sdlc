@@ -63,9 +63,9 @@ func (c reworkCase) name() string {
 func reworkCasesDir() string { return filepath.Join(stateDir(), "bench", "rework", "cases") }
 func reworkHeldDir() string  { return filepath.Join(stateDir(), "bench", "rework", "held") }
 
-// benchInputs is what a bench run reads from the environment health sets:
+// benchInputs is what a bench run reads from the environment its caller sets:
 // the builder setup to score (STATE, else here), the cases folder (held when
-// HELD is set) and the time it has (BENCH_LIMIT, else health's default).
+// HELD is set) and the time it has (BENCH_LIMIT, else 30 minutes).
 func benchInputs(cases, held string) (setup, dir string, limit time.Duration) {
 	setup = os.Getenv("STATE")
 	if setup == "" {
@@ -77,7 +77,7 @@ func benchInputs(cases, held string) (setup, dir string, limit time.Duration) {
 	}
 	limit, err := time.ParseDuration(os.Getenv("BENCH_LIMIT"))
 	if err != nil {
-		limit = 30 * time.Minute // health's default --bench-limit
+		limit = 30 * time.Minute // a bench run's default limit
 	}
 	return setup, dir, limit
 }
@@ -118,9 +118,9 @@ func exitOf(err error) int {
 // review of the setup in the folder setup, and is a line for each case,
 // a summary and the score, the last line, alone; with fewer than
 // benchFloor cases run it is the reason in place of a score, and false.
-// It finds its score inside limit, the time health gives a bench (its
+// It finds its score inside limit, the time its caller gives a bench (its
 // BENCH_LIMIT): a case whose review could run past it is skipped unstarted.
-// What each review says it cost is added to spent, for health's count (R61).
+// What each review says it cost is added to spent, for its caller's count (R61).
 func scoreCases(ctx context.Context, dir, setup string, limit time.Duration, spent *spentFile) (string, bool) {
 	last := time.Now().Add(limit - replayWait - time.Minute) // the last start whose review ends with a minute to spare
 	cases, unread := readCases(dir)
@@ -234,7 +234,7 @@ func replayCase(ctx context.Context, c reworkCase, setup string, spent *spentFil
 	}
 	run, cancel := context.WithTimeout(ctx, replayWait)
 	defer cancel()
-	cmd := exec.CommandContext(run, filepath.Join(setup, "bin", "sdlc"), "review", "--base", c.Base) //nolint:gosec // the setup scored is the one health names, as its readings name the command
+	cmd := exec.CommandContext(run, filepath.Join(setup, "bin", "sdlc"), "review", "--base", c.Base) //nolint:gosec // the setup scored is the one STATE names, as its readings name the command
 	cmd.Dir, cmd.WaitDelay = tree, time.Second
 	raw, err := cmd.Output()
 	for _, m := range reviewLine.FindAllStringSubmatch(string(raw), -1) {

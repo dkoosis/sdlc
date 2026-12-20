@@ -8,9 +8,10 @@ import (
 	"time"
 )
 
-// TestHealthDayLine runs sdlc health --day-line over a ledger and a
-// tournaments file: on a Monday one line a repo the last run read, each in
-// its form for dk's day page; on a Tuesday nothing; with no run in the 8 days
+// TestHealthDayLine runs sdlc health --day-line over a ledger: on a Monday
+// one line a repo the last run read, each in its form for dk's day page and
+// ending after its readings, though an old tournaments file is still on
+// disk; on a Tuesday nothing; with no run in the 8 days
 // before the date, a line on stderr and exit 1 (R68).
 func TestHealthDayLine(t *testing.T) {
 	w := newWorld(t)
@@ -57,16 +58,12 @@ func TestHealthDayLine(t *testing.T) {
 		return out.String(), errOut.String(), cmd.ProcessState.ExitCode()
 	}
 	out, errOut, code := dayLine(on(monday))
-	want := "ferret North Star: every reading holds. Nothing running.\n" +
-		"mnemd North Star: capture better, hit@5 same, offer precision worse, said twice new. Worst: offer precision, 0.71 to 0.667. Bet: mn-ab12's winner shipped 11-28, live reading checked 12-05.\n" +
-		"notes North Star: capture better, said twice not read. Nothing running.\n" +
-		"sdlc North Star: throughput better, replies that only confirmed same, cost worse, rework better, size: engine lines worse. Worst: size: engine lines, 5491 to 12244. Tournament: sdlc-ab12, 4 variants being built.\n"
+	want := "ferret North Star: every reading holds.\n" +
+		"mnemd North Star: capture better, hit@5 same, offer precision worse, said twice new. Worst: offer precision, 0.71 to 0.667.\n" +
+		"notes North Star: capture better, said twice not read.\n" +
+		"sdlc North Star: throughput better, replies that only confirmed same, cost worse, rework better, size: engine lines worse. Worst: size: engine lines, 5491 to 12244.\n"
 	if out != want || errOut != "" || code != 0 {
 		t.Errorf("on a Monday: exit %d, stderr %q, stdout:\n%s\nwant:\n%s", code, errOut, out, want)
-	}
-	// a Monday before the winner shipped: its bet has not started
-	if out, _, _ := dayLine(on(before.AddDate(0, 0, 2))); !strings.Contains(out, "mnemd North Star: capture new, hit@5 new, offer precision new. Nothing running.\n") {
-		t.Errorf("before the winner shipped:\n%s", out)
 	}
 	if out, errOut, code := dayLine(on(monday.AddDate(0, 0, 1))); out != "" || errOut != "" || code != 0 {
 		t.Errorf("on a Tuesday: exit %d, stdout %q, stderr %q", code, out, errOut)

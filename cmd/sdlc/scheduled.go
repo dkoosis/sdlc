@@ -14,7 +14,7 @@ import (
 )
 
 // One launchd job, com.dk.sdlc-health, wakes every 15 minutes and runs
-// whichever of the loop check, the nightly tournament step and the weekly
+// whichever of the loop check, the nightly checks and the weekly
 // run is due (sdlc-o0sx), so Login Items lists one sdlc-health and not
 // three entries named sdlc. dk, 2026-11-28: "it seems wrong to me that
 // we'd have a job for every single teeny little itty-bitty task."
@@ -27,7 +27,7 @@ type runClock struct {
 
 var (
 	weeklyAt  = runClock{[]time.Weekday{time.Sunday}, 22}
-	nightlyAt = runClock{[]time.Weekday{time.Sunday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday}, 2} // not Monday's: Sunday's weekly run has just run every tournament step
+	nightlyAt = runClock{[]time.Weekday{time.Sunday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday}, 2} // not Monday's: Sunday's 22:00 weekly run, whose Bruce may work up to 6 hours, can still be running
 )
 
 // last is the latest time at or before now that the runClock fires.
@@ -88,7 +88,7 @@ func spawnRun(exe, key string, args []string, log string) error {
 // scheduledLog is where a run the 15-minute job started writes.
 func scheduledLog(key string) string { return filepath.Join(stateDir(), "health", key+".log") }
 
-// scheduled starts the weekly run and the nightly tournament step, in the
+// scheduled starts the weekly run and the nightly checks, in the
 // repos h.Tournaments names, each when its time has come since it last
 // started. A run is marked started before it starts, so the next wake does
 // not start it twice, and unmarked when it fails to start, so the next wake

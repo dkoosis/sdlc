@@ -14,14 +14,10 @@ import (
 // on dk's Monday page.
 const dayLineStale = 8 * 24 * time.Hour
 
-// betDays is how long after a winner ships its live reading is checked.
-const betDays = 7
-
 // dayLine prints, when h.DayLine is a Monday, one line for each repo the last
 // health run read, for dk's day page (R68): each measure better, worse, same,
-// new or not read, the worst, and the tournament or bet running on it; first,
-// the ask check's line for each repo it read (R79). It reads the ledger, the
-// tournaments file and the health log and nothing else, and follows
+// new or not read, and the worst; first, the ask check's line for each repo
+// it read (R79). It reads the ledger and the health log and nothing else, and follows
 // mnemd's scripts/northstar --day-line: nothing on another day, and with no
 // run in the 8 days before, a line on stderr and exit 1.
 func (h Health) dayLine(out, errOut io.Writer) int {
@@ -53,19 +49,12 @@ func (h Health) dayLine(out, errOut io.Writer) int {
 		_, _ = fmt.Fprintf(errOut, "North Star not read: health last ran on %s.\n", last.Format("01-02"))
 		return 1
 	}
-	rows, rowsErr := readTournaments()
 	for _, repo := range slices.Sorted(maps.Keys(ledger)) {
 		now, earlier := splitRun(ledger[repo], last)
 		if len(now) == 0 {
 			continue // the last run did not read it
 		}
-		running := "Nothing running."
-		if rowsErr != nil {
-			running = "Tournament not read: " + rowsErr.Error() + "."
-		} else if s := runningOn(repo, rows, day); s != "" {
-			running = s
-		}
-		_, _ = fmt.Fprintf(out, "%s North Star: %s %s\n", filepath.Base(repo), readingsSaid(now, earlier, last), running)
+		_, _ = fmt.Fprintf(out, "%s North Star: %s\n", filepath.Base(repo), readingsSaid(now, earlier, last))
 	}
 	return 0
 }
@@ -113,40 +102,4 @@ func moved(r ledgerReading, earlier []ledgerReading, last time.Time) string {
 		return "better"
 	}
 	return "same"
-}
-
-// runningOn is what runs on repo's measures on day: its open tournament, else
-// the bet its newest winner carries until its live reading is checked, else "".
-func runningOn(repo string, rows []tRow, day time.Time) string {
-	for _, r := range slices.Backward(rows) {
-		if r.repo != repo || r.state == tClosed {
-			continue
-		}
-		switch {
-		case r.state == tHeld:
-			return fmt.Sprintf("Tournament: %s, held for next week's spend.", r.epic)
-		case len(r.variants) == 0:
-			return fmt.Sprintf("Tournament: %s, its variants being named.", r.epic)
-		case r.stopped():
-			return fmt.Sprintf("Tournament: %s, %d variants built, scored next run.", r.epic, len(r.variants))
-		}
-		return fmt.Sprintf("Tournament: %s, %d variants being built.", r.epic, len(r.variants))
-	}
-	for _, r := range slices.Backward(rows) {
-		if r.repo != repo {
-			continue
-		}
-		for _, v := range r.variants {
-			f := strings.Fields(v.state) // "won #12 2026-11-28 [score]"
-			if len(f) < 3 || f[0] != vWon {
-				continue
-			}
-			shipped, err := time.Parse(time.DateOnly, f[2])
-			if checked := shipped.AddDate(0, 0, betDays); err == nil && !day.Before(shipped) && !day.After(checked) {
-				return fmt.Sprintf("Bet: %s's winner shipped %s, live reading checked %s.", r.epic, shipped.Format("01-02"), checked.Format("01-02"))
-			}
-			return ""
-		}
-	}
-	return ""
 }

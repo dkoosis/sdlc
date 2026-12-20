@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -15,7 +16,7 @@ import (
 	"time"
 )
 
-// The checks that need no session run each night, after the tournament step,
+// The checks that need no session run each night, as the nightly checks,
 // in each repo --tournaments names (sdlc-tj6p): review escapes since the last
 // night, bd lint on the open epics' beads and the epic check, then mnemd lint
 // on the vault. Each says one health line, and what it finds lands as a bead
@@ -303,13 +304,13 @@ func (h Health) unseen(ctx context.Context, es []escape, byNum map[int]pr) (map[
 const escapeJudgePrompt = `You judge review escapes. Each fix below repaired a defect in code lines an earlier PR wrote, so the fix blames that PR. Judge whether a reviewer reading the blamed PR's diff when it merged could have seen the defect: it was in the lines that PR wrote and what they did then. It could not when the defect came from a change outside the repo after the PR merged (a setting, a tool, a service, a decision made later), from systems the diff did not touch acting together, or when the fix changes what the code should do rather than repairing what it did wrong. Answer with a JSON array alone, one object per fix and PR: [{"fix":<number>,"pr":<number>,"seen":true|false,"why":"<when seen is false, one short clause on what put the defect outside the diff, else \"\">"}].
 `
 
-// openEpics is each open epic in all but the health epic and tournaments,
-// which sdlc writes itself, and each one's beads.
+// openEpics is each open epic in all but the health epic, which sdlc
+// writes itself, and each one's beads.
 func openEpics(all []bead) (epics []bead, under map[string][]bead) {
 	under = map[string][]bead{}
 	for i := range all {
 		b := &all[i]
-		if b.Type == typeEpic && b.Status != statusClosed && b.Title != healthEpic && !slices.Contains(b.Labels, "tournament") {
+		if b.Type == typeEpic && b.Status != statusClosed && b.Title != healthEpic {
 			epics = append(epics, *b)
 		}
 		if b.Parent != "" {
@@ -521,7 +522,7 @@ func (h Health) epicCheck(ctx context.Context, dir string, all []bead, start tim
 // northStarText is the text of the repo at dir's North Star nug, or "" with
 // why it was not read added to said.
 func northStarText(ctx context.Context, dir string, said *[]string) string {
-	_, path, err := northStarNug(ctx, dir)
+	path, err := northStarNug(ctx, dir)
 	if err == nil {
 		var src []byte
 		if src, err = os.ReadFile(path); err == nil {
@@ -567,4 +568,19 @@ func vaultLint(ctx context.Context, vault string) (string, []nightFinding) {
 	}
 	return fmt.Sprintf("mnemd lint: %s in the vault, first %s", plural(len(lines), "finding"), lines[0]),
 		[]nightFinding{{"The vault passes mnemd lint", "mnemd lint, run in " + vault + ", finds:\n\n" + strings.Join(lines, "\n") + "\n\nFix each nug, then run mnemd lint again."}}
+}
+
+// northStarNug is the path of the repo at dir's North Star nug.
+func northStarNug(ctx context.Context, dir string) (string, error) {
+	raw, err := command(ctx, "mnemd", "--json", "recall", "--kind", "project/north-star", "--limit", "0")
+	if err != nil {
+		return "", fmt.Errorf("mnemd did not answer: %w", err)
+	}
+	for line := range strings.Lines(raw) {
+		var nug struct{ Path string }
+		if decode(line, &nug) == nil && nug.Path != "" && frontmatter(nug.Path)["project"] == filepath.Base(dir) {
+			return nug.Path, nil
+		}
+	}
+	return "", errors.New("it has no North Star nug")
 }

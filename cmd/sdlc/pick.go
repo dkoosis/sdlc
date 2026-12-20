@@ -100,8 +100,6 @@ func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bo
 		return bead{}, false, nil, err
 	}
 	bs.all = all
-	// a tournament's beads are health's to build, side by side (R63)
-	bs.ready = slices.DeleteFunc(bs.ready, healths)
 	if id != "" {
 		bs.ready = slices.DeleteFunc(bs.ready, func(b bead) bool { return !in[b.ID] })
 	}
@@ -168,10 +166,10 @@ func waitOnPRs(cands []bead, prs []pr, tried map[string]bool, skipped []item, by
 	for k := range cands {
 		b := &cands[k]
 		// a bead this sweep would not build however its blocker lands is
-		// not waited for: deferred, waiting on dk or held, stopped twice, health's,
+		// not waited for: deferred, waiting on dk or held, stopped twice,
 		// in its own PR or claimed by another, or under a deferred bead
 		if b.Type == typeEpic || b.Status == statusClosed || b.Status == statusDeferred || parkedWhy(byID, *b) != "" || needsDK(*b) || tried[b.ID] || named[b.ID] ||
-			slices.Contains(b.Labels, stoppedTwice) || healths(*b) ||
+			slices.Contains(b.Labels, stoppedTwice) ||
 			prFor(prs, b.ID) != nil || (state{me: me}).heldElsewhere(*b) {
 			continue
 		}
@@ -344,9 +342,7 @@ func epicOf(all []bead) map[string]string {
 // that bead and why: a second bead built beside it conflicts on main
 // (sdlc-i5kk.2), and the PR's number when it is in this repo. A bead tried
 // this sweep, or claimed by a sweep that has ended, holds nothing: its
-// build failed and no one is on it. Nor does health's bead in progress,
-// a variant built on its own branch, such as a winner left to land
-// (sdlc-yzj7). Nor does a bead in progress under a deferred bead, which
+// build failed and no one is on it. Nor does a bead in progress under a deferred bead, which
 // the sweep has parked (sdlc-algy). Nor does a PR that waits on dk: one
 // this sweep left for him (leftDK, a PR of this repo) or whose bead waits
 // on an open needs-dk bead (asksDK), since his answer may take days and
@@ -367,7 +363,7 @@ func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bo
 				continue
 			}
 			busy[e] = busyBy{b.ID, "in PR " + p.ref(), localPR(p)}
-		} else if _, ok := busy[e]; !ok && b.Status == "in_progress" && !tried[b.ID] && !sweepGone(b.Assignee) && !healths(*b) && parkedWhy(byID, *b) == "" {
+		} else if _, ok := busy[e]; !ok && b.Status == "in_progress" && !tried[b.ID] && !sweepGone(b.Assignee) && parkedWhy(byID, *b) == "" {
 			busy[e] = busyBy{id: b.ID, why: "in progress"}
 		}
 	}
