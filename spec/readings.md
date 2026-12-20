@@ -15,3 +15,7 @@ So that: "dk's attention": one command tells any reader where a repo's North Sta
 
 So that: "dk's attention": the measure that most needs work is named each week without dk reading a report.
 
+**R91.** (adds) Each week `sdlc health` MUST keep in the ledger (R62), for each repo under `--root` with a PR merged to main in the 7 days before the run, one bloat reading: the added lines the simplify lines of those PRs say were cut, as a share of the added lines before the cut, or `not read: <why>` when no such PR carries a simplify line (R89). Its row is `lead: bloat (% of added lines cut)`, a leading reading (R62).
+(source: mine, from dk's wish to reinforce the simplify reviews, 2026-12-20: "agents can write bloated code, which is why i'm seeking to reinforce the /simplify reviews"; epic sdlc-4uqt)
+
+So that: "bloat": dk sees week by week whether agents write less bloat. Check: `TestScenarioHealthBloatReading`, a health run with a fake gh whose merged PRs carry simplify lines.
