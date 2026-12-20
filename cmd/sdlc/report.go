@@ -494,8 +494,8 @@ func starText(src string) (star, para string) {
 		words = append(words, strings.Fields(t)...)
 	}
 	para = strings.Join(words, " ")
-	if strings.HasPrefix(para, "**") && strings.HasSuffix(para, "**") {
-		para = "" // a label such as **Measures**, not a paragraph
+	if strings.HasPrefix(para, "**") && strings.HasSuffix(para, "**") && strings.Count(para, "**") == 2 {
+		para = "" // a label such as **Measures**: one bold run, not a paragraph
 	}
 	return star, para
 }
