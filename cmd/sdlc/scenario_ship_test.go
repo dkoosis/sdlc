@@ -393,7 +393,7 @@ func TestScenarioShipProvesInAScratchCopy(t *testing.T) {
 
 // A medium diff's pre-push review in a repo with no go.mod whose AGENTS.md
 // states its tests runs in a scratch copy, though go does not run: it may run
-// each listed command and not go test, and is told the globs and commands
+// each stated command and not go test, and is told the globs and commands
 // (sdlc-ldgq.3).
 func TestScenarioShipProvesWithStatedTests(t *testing.T) {
 	w, bead := proofWorld(t, `{"findings":0}`, false)
@@ -1291,10 +1291,10 @@ cat "$WORLD/answer"`)
 }
 
 // In a repo whose AGENTS.md lists its stated tests, ship runs each test file
-// a ticked clause names with the listed command and refuses one that fails or
+// a ticked clause names with the stated command and refuses one that fails or
 // that the repo does not have; it refuses a file the branch changes that also
 // passes on origin/main, unless --despite 'tests: …' declines it, and judges
-// such a file there once while it is unchanged; a listed command that is not
+// such a file there once while it is unchanged; a stated command that is not
 // installed ships and says so (sdlc-pyx5.2, R82).
 func TestScenarioShipRunsStatedTests(t *testing.T) {
 	setup := func(t *testing.T, runner string) *world {
@@ -1395,7 +1395,7 @@ func TestScenarioShipRunsStatedTests(t *testing.T) {
 		w := setup(t, "sdlc-no-such-runner -q")
 		got, err := ship(w, "`tests/test_load.py`")
 		if err != nil || !strings.Contains(got, "clause tests did not run, so this push goes unchecked: sdlc-no-such-runner: command not found") || !strings.Contains(w.calls(), "pr create") {
-			t.Fatalf("a listed command not installed stopped the ship, or went unsaid: %v\n%s", err, got)
+			t.Fatalf("a stated command not installed stopped the ship, or went unsaid: %v\n%s", err, got)
 		}
 	})
 }

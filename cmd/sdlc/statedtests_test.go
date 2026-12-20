@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// listedRepo is a git repo in a temp dir holding files, each committed.
-func listedRepo(t *testing.T, files map[string]string) string {
+// statedRepo is a git repo in a temp dir holding files, each committed.
+func statedRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for f, body := range files {
@@ -30,17 +30,17 @@ func listedRepo(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-// A listed command runs as written, through a shell, so a quoted argument
+// A stated command runs as written, through a shell, so a quoted argument
 // and an env prefix reach the runner as the builder's own run gives them.
-func TestRunListedRunsTheCommandAsWritten(t *testing.T) {
-	dir := listedRepo(t, map[string]string{"t_a.sh": `test "$FOO" = bar` + "\n"})
+func TestRunStatedRunsTheCommandAsWritten(t *testing.T) {
+	dir := statedRepo(t, map[string]string{"t_a.sh": `test "$FOO" = bar` + "\n"})
 	for _, stated := range []string{`FOO=bar sh`, `sh -c 'test "$1" = "not slow"' x "not slow"`} {
-		pass, late, err := runListed(context.Background(), dir, "t_a.sh", []statedTest{{"t_*.sh", stated}})
+		pass, late, err := runStated(context.Background(), dir, "t_a.sh", []statedTest{{"t_*.sh", stated}})
 		if !pass || late || err != nil {
 			t.Errorf("%s: pass %v, late %v, err %v; want a pass", stated, pass, late, err)
 		}
 	}
-	_, _, err := runListed(context.Background(), dir, "t_a.sh", []statedTest{{"t_*.sh", "FOO=bar sdlc-no-such-runner -q"}})
+	_, _, err := runStated(context.Background(), dir, "t_a.sh", []statedTest{{"t_*.sh", "FOO=bar sdlc-no-such-runner -q"}})
 	if err == nil || err.Error() != "sdlc-no-such-runner: command not found" {
 		t.Errorf("a runner not installed: err %v", err)
 	}
@@ -48,9 +48,9 @@ func TestRunListedRunsTheCommandAsWritten(t *testing.T) {
 
 // A ticked path is checked as written: a glob in backticks is not a file
 // the repo has, though files it matches are.
-func TestListedClauseTestsReadsAPathLiterally(t *testing.T) {
-	dir := listedRepo(t, map[string]string{"tests/test_a.py": "exit 0\n"})
-	_, err := listedClauseTests(context.Background(), dir, []string{"tests/test_*.py"}, []statedTest{{"tests/test_*.py", "sh"}})
+func TestStatedClauseTestsReadsAPathLiterally(t *testing.T) {
+	dir := statedRepo(t, map[string]string{"tests/test_a.py": "exit 0\n"})
+	_, err := statedClauseTests(context.Background(), dir, []string{"tests/test_*.py"}, []statedTest{{"tests/test_*.py", "sh"}})
 	if err == nil || !strings.Contains(err.Error(), "does not have: tests/test_*.py") {
 		t.Fatalf("a glob counted as a tracked file: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestListedClauseTestsReadsAPathLiterally(t *testing.T) {
 
 // clauseWait bounds all of a ship's runs together, not each file's, and a
 // child the file's shell forked is stopped with it.
-func TestListedClauseTestsWaitsOnceForAll(t *testing.T) {
+func TestStatedClauseTestsWaitsOnceForAll(t *testing.T) {
 	was := clauseWait
 	clauseWait = 300 * time.Millisecond
 	t.Cleanup(func() { clauseWait = was })
@@ -68,9 +68,9 @@ func TestListedClauseTestsWaitsOnceForAll(t *testing.T) {
 		files["t_"+n+".sh"] = "sleep 3; :\n"
 		names = append(names, "t_"+n+".sh")
 	}
-	dir := listedRepo(t, files)
+	dir := statedRepo(t, files)
 	began := time.Now()
-	said, err := listedClauseTests(context.Background(), dir, names, []statedTest{{"t_*.sh", "sh"}})
+	said, err := statedClauseTests(context.Background(), dir, names, []statedTest{{"t_*.sh", "sh"}})
 	if took := time.Since(began); took > 4*clauseWait || err != nil || !strings.Contains(said, "did not finish") {
 		t.Fatalf("eight hung files took %v (want one clauseWait): %q, %v", took, said, err)
 	}

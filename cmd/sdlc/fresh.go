@@ -76,7 +76,7 @@ const reviewTools = "Read,Grep,Glob,Bash(git diff *),Bash(git log *),Bash(git sh
 const reviewDeny = "Bash(git * --output*)"
 
 // proofTools is what a read in the scratch copy at dir may run beyond
-// reviewTools: go test, or in a repo that states its tests each listed command
+// reviewTools: go test, or in a repo that states its tests each stated command
 // in its place, and edits under dir alone, which also cover Write (read from a
 // run on 2026-10-31). A test it writes runs as any code does, so this is for
 // ship's own read of dk's branches and no other.
