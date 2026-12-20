@@ -22,7 +22,7 @@ import (
 // whole-run cap his sweeps are handed, and they spend $2 of it.
 const healthClaude = `case "$*" in plugin*--json) printf '[{"id":"lintbrush@cc-plugins","version":"1","enabled":true,"installPath":"%s/lintbrush","scope":"user"}]' "$WORLD"; exit;; plugin*) exit;; esac
 p=$(cat); echo "$*" >> "$WORLD/claude.argv"
-case "$p" in "ASK READER."*) r=asks; printf '%s' "$p" > "$WORLD/asks.prompt";; "ASK CONFIRMER."*) r=confirm;; *test-altitude.md*) r=altitude;; *test-effectiveness.md*) r=effectiveness;; *pass1-correctness.md*) r=pass1;; *arete*) r=arete;; "/sdlc:bruce "*) r=bruce;; esac
+case "$p" in "ASK READER."*) r=asks; printf '%s' "$p" > "$WORLD/asks.prompt";; "ASK CONFIRMER."*) r=confirm;; *test-altitude.md*) r=altitude;; *test-effectiveness.md*) r=effectiveness;; *pass1-correctness.md*) r=pass1;; *arete*) r=arete;; *"/linters/py-"*) r=$(printf '%s' "$p" | sed -n 's|.*/linters/\(py-[a-z]*\)\.md.*|\1|p' | head -1);; "/sdlc:bruce "*) r=bruce;; esac
 echo "$r $PWD" >> "$WORLD/claude.runs"
 [ -e "$WORLD/slow" ] && [ "$r" != bruce ] && sleep 2 # a review that outlasts a short cap
 [ "$r" = bruce ] && echo "${SDLC_SWEEP_TOTAL_DOLLARS:-none}" >> "$WORLD/bruce.cap"
@@ -180,11 +180,11 @@ dk/web: clutter not checked: no origin
 `
 	skipped := `dk/app-wt-1: skipped, a worktree copy
 dk/chores: skipped, 0 code lines changed on main in 7 days, under 100
-dk/lib: skipped, not Go: lintbrush reviews Go only
+dk/lib: not reviewed: no lintbrush specialist matches this repo
 dk/nobeads: skipped, no beads to file findings in (150 code lines changed)
 dk/nomain: skipped, no main branch
 dk/quiet: skipped, 10 code lines changed on main in 7 days, under 100
-dk/web: skipped, not Go: lintbrush reviews Go only
+dk/web: not reviewed: no lintbrush specialist matches this repo
 `
 	// pkg/c is the bot's, pkg/d a chore and b_gen.go generated; docs, go.sum, tests and testdata are not code; .golangci-rules is code but no package
 	dry := strings.Replace(skipped, "a worktree copy\n", "a worktree copy\ndk/lib-wt-1: skipped, a worktree copy\n", 1)
@@ -448,6 +448,67 @@ stopped: $1.00 of the $1.50 review cap spent (--dollars less Bruce's cap and one
 		if q.ID == strand && q.Status == statusClosed { // #13 still holds it
 			t.Errorf("question %s naming #12 and the open #13 closed for %q", q.ID, q.CloseReason)
 		}
+	}
+}
+
+// TestScenarioHealthSpecialists: a repo without go.mod is reviewed each
+// week by each lintbrush specialist whose applies_when exits 0 and whose
+// paths: match files its main changed, over those files, most changed first,
+// and its findings land under the repo's health epic; one whose probe exits 1
+// does not run, and one whose probe fails otherwise runs and says so (sdlc-ldgq.2).
+func TestScenarioHealthSpecialists(t *testing.T) {
+	w := newWorld(t)
+	w.script("claude", healthClaude)
+	w.script("gh", healthGh)
+	w.write("lintbrush/linters/test-altitude.md", "---\nname: test-altitude\nmodel: opus\n---\n")
+	w.write("lintbrush/linters/py-run.md", "---\nname: py-run\nmodel: sonnet\npaths: [\"**/*.py\"]\napplies_when: \"test -f setup.cfg\"\n---\n")
+	w.write("lintbrush/linters/py-skip.md", "---\nname: py-skip\npaths:\n  - \"**/*.py\"\napplies_when: \"exit 1\"\n---\n")
+	w.write("lintbrush/linters/py-broke.md", "---\nname: py-broke\npaths: [\"src/*.py\"]\napplies_when: \"exit 3\"\n---\n")
+	w.write("lintbrush/linters/py-rb.md", "---\nname: py-rb\npaths: [\"**/*.rb\"]\n---\n")
+	root := w.dir + "/projects"
+	py := root + "/dk/py"
+	w.must(w.dir, "mkdir", "-p", root+"/dk")
+	w.must(w.dir, "cp", "-R", w.work, py) // its beads
+	w.must(py, "git", "remote", "remove", "origin")
+	lines := func(n int) string { return strings.Repeat("# x\n", n) }
+	w.write("projects/dk/py/setup.cfg", "[x]\n")
+	w.write("projects/dk/py/src/a.py", lines(40))
+	w.write("projects/dk/py/src/b.py", lines(90))
+	w.write("projects/dk/py/README.md", lines(300))
+	w.must(py, "git", "add", "-A")
+	w.must(py, "git", "commit", "-q", "-m", "feat: a and b")
+	health := func(args ...string) string {
+		t.Helper()
+		out, err := w.run(py, "", sdlcBin, append([]string{"health", "--root", root}, args...)...)
+		if err != nil {
+			t.Fatalf("sdlc health %v: %v\n%s", args, err, out)
+		}
+		return out
+	}
+	if got, want := health("--dry-run"), "dk/py: active, 130 code lines changed; would run py-broke (src/b.py src/a.py), py-run (src/b.py src/a.py), then start Bruce"; !strings.Contains(got, want) {
+		t.Errorf("dry run:\n%s\nwant a line holding:\n%s", got, want)
+	}
+	w.write("answers/py-run", `{"findings":[{"title":"src/b.py closes the file it reads","severity":"P2","where":"src/b.py:3","problem":"It leaks.","fix":"Use with.","dk_question":""}]}`)
+	got := health()
+	runs, _ := os.ReadFile(w.dir + "/claude.runs")
+	if strings.Contains(string(runs), "py-skip") || strings.Contains(string(runs), "py-rb") || !strings.Contains(string(runs), "py-run ") || !strings.Contains(string(runs), "py-broke ") {
+		t.Errorf("the reviews that ran:\n%s", runs)
+	}
+	ids := regexp.MustCompile(`dk/py: active, 130 code lines changed; 2 reviews ran, 1 filed under (\S+) \((\S+)\), py-broke ran though its applies_when probe failed \(.*exit status 3\) \(\$2\.00\)`).FindStringSubmatch(got)
+	if ids == nil {
+		t.Fatalf("the run:\n%s", got)
+	}
+	var made []bead
+	must(t, json.Unmarshal([]byte(w.must(py, "bd", "list", "--all", "--json", "--limit", "0")), &made))
+	beads := indexBeads(made)
+	if e := beads[ids[1]]; e.Title != healthEpic || !strings.Contains(e.Description, "lintbrush specialist whose applies_when and paths: match") {
+		t.Errorf("the epic is %+v", e)
+	}
+	if b := beads[ids[2]]; b.Parent != ids[1] || b.Title != "src/b.py closes the file it reads" || !strings.Contains(b.Description, "Where: src/b.py:3") {
+		t.Errorf("the finding's bead is %+v", b)
+	}
+	if argv, _ := os.ReadFile(w.dir + "/claude.argv"); !strings.Contains(string(argv), "--model sonnet") {
+		t.Errorf("py-run did not run on the model its file names:\n%s", argv)
 	}
 }
 
