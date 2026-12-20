@@ -364,7 +364,7 @@ func TestScenarioHealthBloatReading(t *testing.T) {
 // URL and a line naming another repo's SPEC count none; a repo with no SPEC
 // counts no R-number; a repo with no target still gets the row.
 func TestScenarioHealthDeadReferences(t *testing.T) {
-	w, root := readingsWorld(t, map[string]string{"docs": "cat readings", "specs": "", "broken": "exit 2"})
+	w, root := readingsWorld(t, map[string]string{"docs": "cat readings", "specs": "", "broken": "exit 2", "sdlc": ""}) // sdlc, so "sdlc SPEC" names a repo
 	releases := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(releases.Close)
 	w.write("projects/dk/docs/readings", starLine("throughput", "12", "up", ""))
@@ -375,10 +375,10 @@ func TestScenarioHealthDeadReferences(t *testing.T) {
 		"Skip review with `sdlc ship --no-review`, or ship with `sdlc ship --commit <file>`.\n"+
 		"Not paths: `<file>.md`, `skills/*.md`, `$HOME/x.md`, [site](https://example.com/gone.md).\n"+
 		"R12 is no rule here: this repo has no SPEC.\n"+
-		"Not sdlc's: `mnemd-refine answers --filer sdlc --clear`; a top-level flag first: `sdlc --vault v health --dry-run`.\n")
+		"Not sdlc's: `mnemd-refine answers --filer sdlc --clear`; a top-level flag first: `sdlc --vault v health --dry-run`; a second command: `sdlc status; sdlc health --dry-run`.\n")
 	w.write("projects/dk/specs/SPEC.md", "**R1.** A rule.\n")
 	w.write("projects/dk/specs/spec/sub/more.md", "**R2.** A nested rule.\n")
-	w.write("projects/dk/specs/AGENTS.md", "R1 holds; R12 does not.\nsdlc SPEC R61 is another repo's.\nRun `sdlc nosuch`.\nSee SPEC.md R13 and R2, and `./missing.md`.\n")
+	w.write("projects/dk/specs/AGENTS.md", "R1 holds; R12 does not.\nsdlc SPEC R61 is another repo's.\nRun `sdlc nosuch`.\nSee SPEC.md R13 and R2, and `./missing.md`.\nPer SPEC R14; `sdlc status | sdlc ship --gone`.\n")
 	alpha := root + "/dk/docs"
 	w.write("state/sdlc/health/readings.tsv",
 		days(9)+"\t"+alpha+"\t"+strings.TrimSuffix(starLine("throughput", "10", "up", days(9)), "\n")+"\n"+
@@ -414,12 +414,12 @@ func TestScenarioHealthDeadReferences(t *testing.T) {
 	if r := got["docs"]; len(r) != 6 || r[0] != "2" || r[1] != "down" || r[3] != "repo documents" || r[4] != evidence("docs") {
 		t.Errorf("docs row: %v", r)
 	}
-	if r := got["specs"]; len(r) != 6 || r[0] != "4" {
+	if r := got["specs"]; len(r) != 6 || r[0] != "6" {
 		t.Errorf("specs row, a repo with no target: %v", r)
 	}
 	for repo, want := range map[string]string{
 		"docs":  "README.md:4: `docs/layout.md`: no such file\nREADME.md:5: `sdlc ship --no-review`: sdlc ship has no --no-review flag\n",
-		"specs": "AGENTS.md:1: R12: no rule R12 in SPEC.md or spec/\nAGENTS.md:3: `sdlc nosuch`: sdlc has no nosuch command\nAGENTS.md:4: `./missing.md`: no such file\nAGENTS.md:4: R13: no rule R13 in SPEC.md or spec/\n",
+		"specs": "AGENTS.md:1: R12: no rule R12 in SPEC.md or spec/\nAGENTS.md:3: `sdlc nosuch`: sdlc has no nosuch command\nAGENTS.md:4: `./missing.md`: no such file\nAGENTS.md:4: R13: no rule R13 in SPEC.md or spec/\nAGENTS.md:5: `sdlc ship --gone`: sdlc ship has no --gone flag\nAGENTS.md:5: R14: no rule R14 in SPEC.md or spec/\n",
 	} {
 		if b, _ := os.ReadFile(evidence(repo)); string(b) != want {
 			t.Errorf("%s evidence:\n%s\nwant:\n%s", repo, b, want)

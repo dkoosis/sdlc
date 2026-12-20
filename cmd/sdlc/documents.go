@@ -79,9 +79,10 @@ var (
 	// otherSpec names a repo's SPEC: "sdlc SPEC R61", "mnemd's SPEC".
 	otherSpec = regexp.MustCompile(`\b([A-Za-z0-9_-]+)(?:'s)? SPEC(?:[\s,;:)]|$)`)
 	// sdlcCall is an sdlc command line in a span, from sdlc at the span's
-	// start or after a shell joint to the next joint: in "mnemd --filer
-	// sdlc --clear" sdlc is an argument, not the command.
-	sdlcCall = regexp.MustCompile(`(?:^|[(;&|]\s*)(?:\./)?(?:bin/)?sdlc(\s[^;&|]*)?(?:[;&|]|$)`)
+	// start or after a shell joint up to the next joint, which it leaves
+	// for the next command: in "mnemd --filer sdlc --clear" sdlc is an
+	// argument, not the command.
+	sdlcCall = regexp.MustCompile(`(?:^|[(;&|]\s*)(?:\./)?(?:bin/)?sdlc(\s[^;&|]*|$)`)
 	cmdWord  = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	longFlag = regexp.MustCompile(`(?:^|\s)--([a-z][a-z0-9-]*)`)
 	// scheme starts a URL; pathExt is a file extension a document names.
@@ -89,9 +90,6 @@ var (
 	pathExt = regexp.MustCompile(`\.(md|go|sh|py|js|ts|json|jsonl|toml|ya?ml|txt|tsv|csv|mod|sum|plist|html|css|sql|lock)$`)
 	lineAt  = regexp.MustCompile(`:\d+(-\d+)?$`)
 )
-
-// commonWords are the words before "SPEC" that name no repo.
-var commonWords = []string{"the", "The", "its", "Its", "this", "This", "a", "A", "repo", "repo's", "our", "each", "Each", "own"}
 
 // deadReferences reads the repo at dir's documents for references to a path,
 // an sdlc command or flag, or a rule number that does not exist.
@@ -142,7 +140,7 @@ func lineDead(dir, file, line string, rules map[string]bool, model *kong.Node, n
 			found = append(found, "`"+target+"`: no such file")
 		}
 	}
-	if rules != nil && !namesOtherSpec(line, filepath.Base(dir)) {
+	if rules != nil && !namesOtherSpec(line, dir) {
 		for _, m := range ruleRef.FindAllStringSubmatch(line, -1) {
 			if !rules[m[1]] && !rules[m[1]+"a"] { // R59 names R59a, R59b and R59c
 				found = append(found, "R"+m[1]+": no rule R"+m[1]+" in SPEC.md or spec/")
@@ -203,10 +201,15 @@ func fileNames(dir string) map[string]bool {
 	return names
 }
 
-// namesOtherSpec is whether line names the SPEC of a repo other than repo.
-func namesOtherSpec(line, repo string) bool {
+// namesOtherSpec is whether line names the SPEC of a repo other than the
+// one at dir: a word before "SPEC" that names a repo beside it under the
+// same root, as sdlc in "sdlc SPEC R61"; "per SPEC R13" names none.
+func namesOtherSpec(line, dir string) bool {
 	for _, m := range otherSpec.FindAllStringSubmatch(line, -1) {
-		if m[1] != repo && !slices.Contains(commonWords, m[1]) {
+		if m[1] == filepath.Base(dir) {
+			continue
+		}
+		if found, _ := filepath.Glob(filepath.Join(filepath.Dir(filepath.Dir(dir)), "*", m[1], ".git")); len(found) > 0 {
 			return true
 		}
 	}
