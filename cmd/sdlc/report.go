@@ -474,12 +474,15 @@ func northStar(ctx context.Context, root string) link {
 // starText is a North Star nug's ★ headline, its bold marks dropped, and
 // the paragraph under it, its lines joined: the first lines of text after
 // the ★, up to a blank line, a heading or a table; "" for each it lacks,
-// and for a bold label in the paragraph's place.
+// and for a bold label in the paragraph's place: one bold run with a table,
+// or nothing, after it.
 // heading is a Markdown ATX heading line, trimmed: #s then a space.
 var heading = regexp.MustCompile(`^#{1,6}(\s|$)`)
 
 func starText(src string) (star, para string) {
 	var words []string
+	ended := false // the paragraph has ended; next is the first line after it
+	next := ""
 	for l := range strings.Lines(src) {
 		if star == "" {
 			if rest, ok := strings.CutPrefix(l, "★"); ok {
@@ -488,14 +491,27 @@ func starText(src string) (star, para string) {
 			continue
 		}
 		t := strings.TrimSpace(l)
-		if t == "" && len(words) > 0 || heading.MatchString(t) || strings.HasPrefix(t, "|") {
-			break // the paragraph's end, a heading or a table: the measures are not shown
+		if ended {
+			if t != "" {
+				next = t
+				break
+			}
+			continue
+		}
+		if heading.MatchString(t) || strings.HasPrefix(t, "|") {
+			next = t
+			break // a heading or a table: the measures are not shown
+		}
+		if t == "" && len(words) > 0 {
+			ended = true // the paragraph's end
+			continue
 		}
 		words = append(words, strings.Fields(t)...)
 	}
 	para = strings.Join(words, " ")
-	if strings.HasPrefix(para, "**") && strings.HasSuffix(para, "**") && strings.Count(para, "**") == 2 {
-		para = "" // a label such as **Measures**: one bold run, not a paragraph
+	label := strings.HasPrefix(para, "**") && strings.HasSuffix(para, "**") && strings.Count(para, "**") == 2
+	if label && (next == "" || strings.HasPrefix(next, "|")) {
+		para = "" // a label such as **Measures**: one bold run over a table, not a paragraph
 	}
 	return star, para
 }

@@ -87,6 +87,10 @@ func TestScenarioBanner(t *testing.T) {
 	if report, _ := w.sdlc(""); !strings.Contains(report, "▌ ★ the work ships\n▌   **Whole** changes reach dk, **tested**\n") {
 		t.Errorf("a paragraph that starts and ends in bold: want it shown, not taken for a label:\n%s", report)
 	}
+	w.write("north-star.md", "---\nkind: project/north-star\nproject: work\n---\n★ **the work ships**\n\n**Whole changes reach dk, tested**\n\n**Measures**\n\n| m | d |\n")
+	if report, _ := w.sdlc(""); !strings.Contains(report, "▌ ★ the work ships\n▌   **Whole changes reach dk, tested**\n") {
+		t.Errorf("a paragraph bold all through: want it shown, not taken for a label:\n%s", report)
+	}
 	page := w.dir + "/vault/projects/work/_index.md"
 	w.write("north-star.md", "---\nkind: project/north-star\nproject: other\n---\n★ **not this repo's**\n")
 	w.write("pages"+w.work+".json", fmt.Sprintf(goalBulletLines, page))
