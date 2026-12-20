@@ -1314,6 +1314,26 @@ func TestScenarioShipRunsStatedTests(t *testing.T) {
 			t.Fatalf("--despite 'tests: …' did not ship it: %v\n%s", err, got)
 		}
 	})
+	t.Run("declined judges only what ran", func(t *testing.T) {
+		w := setup(t, "runtest")
+		w.write("work/AGENTS.md", "# Agents\n\n## Tests\n\n- `tests/test_*.py`: `runtest`\n- `other/test_*.py`: `sdlc-later-runner`\n")
+		w.write("work/other/test_x.py", "exit 0\n")
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", "a second runner")
+		w.write("gh/pr-view-"+w.git("branch", "--show-current"), strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+		const files = "`tests/test_green.py` `other/test_x.py`"
+		got, err := ship(w, files, "tests: it pins today's behaviour")
+		if err != nil || !strings.Contains(got, "red before green not checked: other/test_x.py") || !strings.Contains(w.calls(), "pr create") {
+			t.Fatalf("a declined ship did not say a file went unchecked on origin/main: %v\n%s", err, got)
+		}
+		w.script("sdlc-later-runner", `exec sh "$1"`)
+		w.write("gh/pr-list-open", `[{"number":9}]`)
+		w.fixed("cmd/x.go")
+		got, err = ship(w, files)
+		if err == nil || !strings.Contains(got, "not shipped: red before green: other/test_x.py, a ticked clause") {
+			t.Fatalf("a file whose runner could not start was recorded as judged: %v\n%s", err, got)
+		}
+	})
 	t.Run("red before green", func(t *testing.T) {
 		w := setup(t, "runtest")
 		got, err := ship(w, "`tests/test_load.py`")

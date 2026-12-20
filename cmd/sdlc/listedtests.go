@@ -143,14 +143,16 @@ func (s Ship) listedRedFirst(ctx context.Context, root, branch string, files []s
 	if len(touched) == 0 {
 		return "", nil
 	}
+	var ran []string // the files that ran on origin/main, the only ones judged
 	judged := func() {
 		if head, _ := command(ctx, "git", "rev-parse", "HEAD"); head != "" {
-			_ = os.WriteFile(at, []byte(head+"\n"+strings.Join(append(kept, touched...), "\n")+"\n"), 0o600)
+			_ = os.WriteFile(at, []byte(head+"\n"+strings.Join(append(kept, ran...), "\n")+"\n"), 0o600)
 		}
 	}
-	green, err := listedOnMain(ctx, root, all, touched, tests)
-	if err != nil {
-		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil //nolint:nilerr // advice-only: the report says what was skipped
+	green, unrun, err := listedOnMain(ctx, root, all, touched, tests)
+	ran = slices.DeleteFunc(slices.Clone(touched), func(f string) bool { return slices.Contains(unrun, f) })
+	if err != nil && len(green) == 0 {
+		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil
 	}
 	switch why, ok := s.declined("tests"); {
 	case len(green) == 0:
@@ -158,18 +160,22 @@ func (s Ship) listedRedFirst(ctx context.Context, root, branch string, files []s
 		return "red before green: " + strings.Join(touched, ", ") + " fails on origin/main, as it should\n", nil
 	case ok:
 		judged()
-		return "red before green: " + strings.Join(green, ", ") + " passes on origin/main; declined: " + why + "\n", nil
+		said := "red before green: " + strings.Join(green, ", ") + " passes on origin/main; declined: " + why + "\n"
+		if err != nil {
+			said += "red before green not checked: " + strings.Join(unrun, ", ") + ": " + err.Error() + "; shipped unchecked\n"
+		}
+		return said, nil
 	}
 	return "", errors.New("not shipped: red before green: " + strings.Join(green, ", ") + ", a ticked clause's test file, also passes on origin/main, so it does not test the change; make it fail there, or ship again with --despite 'tests: <why it passes there>'")
 }
 
 // listedOnMain is each of touched that passes in a temp worktree of
 // origin/main holding the branch's copy of each changed file a stated glob
-// matches, or why a run could not start.
-func listedOnMain(ctx context.Context, root string, changed, touched []string, tests []statedTest) ([]string, error) {
+// matches, each that could not run there, and why the first could not.
+func listedOnMain(ctx context.Context, root string, changed, touched []string, tests []statedTest) (green, unrun []string, err error) {
 	dir, remove, err := lockedWorktree(ctx, "sdlc-main-", "origin/main")
 	if err != nil {
-		return nil, err
+		return nil, touched, err
 	}
 	defer remove()
 	for _, f := range changed {
@@ -177,26 +183,23 @@ func listedOnMain(ctx context.Context, root string, changed, touched []string, t
 			continue
 		}
 		if err := copyOnto(root, dir, f); err != nil {
-			return nil, err
+			return nil, touched, err
 		}
 	}
-	var green []string
-	var unrun error // why a run could not start or finish, said only when none passed
+	var why error // why the first that could not run did not
 	for _, f := range touched {
-		pass, late, err := runListed(ctx, dir, f, tests)
+		pass, late, rerr := runListed(ctx, dir, f, tests)
+		if late {
+			rerr = errors.New("it did not finish in " + clauseWait.String())
+		}
 		switch {
-		case late:
-			unrun = cmp.Or(unrun, errors.New("it did not finish in "+clauseWait.String()))
-		case err != nil:
-			unrun = cmp.Or(unrun, err)
+		case rerr != nil:
+			unrun, why = append(unrun, f), cmp.Or(why, rerr)
 		case pass:
 			green = append(green, f)
 		}
 	}
-	if len(green) > 0 {
-		return green, nil
-	}
-	return nil, unrun
+	return green, unrun, why
 }
 
 var tickedPath = regexp.MustCompile("`([^`\\s]+)`")
