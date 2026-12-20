@@ -56,7 +56,8 @@ func TestListedClauseTestsReadsAPathLiterally(t *testing.T) {
 	}
 }
 
-// clauseWait bounds all of a ship's runs together, not each file's.
+// clauseWait bounds all of a ship's runs together, not each file's, and a
+// child the file's shell forked is stopped with it.
 func TestListedClauseTestsWaitsOnceForAll(t *testing.T) {
 	was := clauseWait
 	clauseWait = 300 * time.Millisecond
@@ -64,7 +65,7 @@ func TestListedClauseTestsWaitsOnceForAll(t *testing.T) {
 	files := map[string]string{}
 	names := make([]string, 0, 8)
 	for _, n := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
-		files["t_"+n+".sh"] = "exec sleep 3\n"
+		files["t_"+n+".sh"] = "sleep 3; :\n"
 		names = append(names, "t_"+n+".sh")
 	}
 	dir := listedRepo(t, files)

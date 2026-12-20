@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -53,6 +54,10 @@ func runListed(ctx context.Context, dir, file string, tests []statedTest) (pass,
 	stated := statedCommand(tests, file)
 	cmd := exec.CommandContext(ctx, "sh", "-c", stated+` "$1"`, "sh", file) //nolint:gosec // the command is the repo's own AGENTS.md
 	cmd.Dir, cmd.WaitDelay = dir, time.Second
+	// a late run's whole tree is killed, so a child the shell or runner forked
+	// cannot hold the output open past clauseWait
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	out, rerr := cmd.CombinedOutput()
 	var exit *exec.ExitError
 	switch {
