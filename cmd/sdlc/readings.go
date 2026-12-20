@@ -265,8 +265,8 @@ func failedReading(printed string) bool {
 // swing. A reading not read or read over 14 days ago is named first and
 // ranked with none, so one measure with no reader stops no work on the
 // others. Loop and leading lines (isMeasure) are no measures and limits
-// (limitPrefix) are never ranked, so both are passed over. It is also the index in now of the one that moved, -1 when none did,
-// and its value then.
+// (limitPrefix) are never ranked, so both are passed over. It is also the
+// index in now of the one that moved, -1 when none did, and its value then.
 func worstLine(now, earlier []ledgerReading, start time.Time) (string, int, string) {
 	line, moves := rankLine(now, earlier, start)
 	if len(moves) == 0 {
