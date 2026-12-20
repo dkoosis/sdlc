@@ -32,7 +32,12 @@ func (h Health) dayLine(out, errOut io.Writer) int {
 	for _, l := range askLines(day) { // the ask check's count, read or not the North Star (R79)
 		_, _ = fmt.Fprintln(out, l)
 	}
-	ledger, _ := readLedger() // a line it cannot read is health's to say
+	ledger, _ := readLedger()      // a line it cannot read is health's to say
+	for repo, rs := range ledger { // health writes a lead: row for a repo whose North Star it did not read
+		if ledger[repo] = withoutLeads(rs); len(ledger[repo]) == 0 {
+			delete(ledger, repo)
+		}
+	}
 	var last time.Time
 	for _, rs := range ledger {
 		for _, r := range rs {

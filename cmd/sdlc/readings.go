@@ -69,7 +69,80 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 	}
 	if !h.DryRun {
 		h.keepDue(ctx, repos, start)
+		keepBloat(ctx, repos, start)
 	}
+}
+
+// bloatReading is the leading reading of bloat: of the lines a week's merged
+// PRs added, the share their simplify step cut (sdlc-4uqt.3). A lead until
+// dk rules on the North Star's measures, so it is ranked with none.
+const bloatReading = leadPrefix + "bloat (% of added lines cut)"
+
+// simplifyCut finds the simplify line in a PR body's Pre-push review
+// section: "simplify opus, $0.41: cut 12 of 184 added lines", or, when a
+// later run did not cut, "simplify opus: not run: <why>; cut 12 of 184
+// added lines on earlier runs".
+var simplifyCut = regexp.MustCompile(`(?m)^simplify [^\n]*[:;] cut (\d+) of (\d+) added lines`)
+
+// keepBloat appends each repo's bloat reading to the ledger: Σ cut × 100 /
+// Σ added, rounded down, over the PRs merged in the 7 days before start
+// that carry a simplify line, read with one gh call a repo. A repo with no
+// PR merged in the week appends nothing.
+func keepBloat(ctx context.Context, repos []string, start time.Time) {
+	rows := make([][]string, len(repos))
+	day := start.Format(time.DateOnly)
+	_ = inParallel(len(repos), func(i int) error {
+		if value := bloatIn(ctx, repos[i], start); value != "" {
+			rows[i] = []string{day, realDir(repos[i]), bloatReading, value, dirDown, day, "gh merged PRs' simplify lines", "gh pr view <n> --json body", ""}
+		}
+		return nil
+	})
+	rows = slices.DeleteFunc(rows, func(r []string) bool { return r == nil })
+	if len(rows) > 0 {
+		_ = appendLedger(rows) // unsaid, as keepDue's: a row not written shows as a week missing
+	}
+}
+
+// bloatIn is the repo at dir's bloat value for the week before start, "not
+// read: <why>" when it cannot be read, or "" when no PR merged in the week.
+func bloatIn(ctx context.Context, dir string, start time.Time) string {
+	if remotes, err := commandIn(ctx, dir, "git", "remote"); err != nil || remotes == "" {
+		return "" // a repo only on this Mac merges no PRs
+	}
+	since := start.AddDate(0, 0, -7)
+	raw, err := commandIn(ctx, dir, "gh", "pr", "list", "--state", "merged", "--search", "merged:>="+since.Format(time.DateOnly), "--limit", "500", "--json", "number,body,mergedAt")
+	var prs []struct {
+		Body     string    `json:"body"`
+		MergedAt time.Time `json:"mergedAt"`
+	}
+	if err == nil {
+		err = decode(raw, &prs)
+	}
+	if err != nil {
+		return "not read: " + strings.Join(strings.Fields(err.Error()), " ") // a tab or a newline would split the row
+	}
+	merged, carried, cut, added := 0, 0, 0, 0
+	for _, p := range prs {
+		if p.MergedAt.Before(since) {
+			continue
+		}
+		merged++
+		_, review, _ := strings.Cut(p.Body, "## Pre-push review") // ship writes the line there; an example quoted above it is not one
+		if m := simplifyCut.FindStringSubmatch(review); m != nil {
+			c, _ := strconv.Atoi(m[1])
+			a, _ := strconv.Atoi(m[2])
+			carried, cut, added = carried+1, cut+c, added+a
+		}
+	}
+	switch {
+	case merged == 0:
+		return ""
+	case carried == 0:
+		return "not read: no PR merged this week carries a simplify line"
+	case added == 0:
+		return "0"
+	}
+	return strconv.Itoa(cut * 100 / added)
 }
 
 // dueReading is the leading reading of the bets and stalled beads past due
@@ -280,6 +353,11 @@ func isMeasure(name string) bool {
 	return !strings.HasPrefix(name, loopPrefix) && !strings.HasPrefix(name, leadPrefix)
 }
 
+// withoutLeads is rs without its lead: readings.
+func withoutLeads(rs []ledgerReading) []ledgerReading {
+	return slices.DeleteFunc(slices.Clone(rs), func(r ledgerReading) bool { return strings.HasPrefix(r.name, leadPrefix) })
+}
+
 // measuresOf is the readings in rs that are measures.
 func measuresOf(rs []ledgerReading) []ledgerReading {
 	return slices.DeleteFunc(slices.Clone(rs), func(r ledgerReading) bool { return !isMeasure(r.name) })
@@ -300,8 +378,8 @@ type lastReadings struct {
 // repoStar is the repo at dir's North Star as the last health run that read
 // it found, from the readings ledger alone: the banner runs no target.
 func repoStar(dir string) lastReadings {
-	ledger, _ := readLedger() // a line it cannot read is health's to say
-	rows := ledger[realDir(dir)]
+	ledger, _ := readLedger()                  // a line it cannot read is health's to say
+	rows := withoutLeads(ledger[realDir(dir)]) // health writes a lead: row for a repo with no target, or whose target failed
 	if len(rows) == 0 {
 		return lastReadings{none: !hasReadings(dir)} // with the target, health has yet to read it
 	}
