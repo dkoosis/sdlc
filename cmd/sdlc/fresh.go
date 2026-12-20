@@ -24,17 +24,18 @@ import (
 // line (sdlc-c6t.2). It posts nothing; its exit status is what an agent, or
 // ship, acts on: 1 for a P1 or P2, 2 when there is no review to read.
 type Review struct {
-	Base    string   `default:"main" help:"The branch the diff is taken against."`
-	PR      int      `help:"Post the review of the Claude review on this open PR instead, read at its head in a worktree of its own."`
-	dir     string   // the checkout claude reads; "" is this one
-	branch  string   // the branch read in dir, named to the reviewer when dir is detached at a PR's head
-	clauses []string // the acceptance clauses the reviewer judges, word for word (ship's, R26)
-	words   string   // each bead's Lines dk reads section, which the reviewer compares with its golden file (R44); "" for none
-	vault   string   // where the project's terms are read; "" gives the reviewer none
-	since   string   // the commit an earlier read reached, so this one reads only what came after; "" reads the whole diff
-	earlier []seen   // what the earlier reads found, for this one to check again
-	proving bool     // ship's: a medium or high diff is read in a scratch copy, with go test (scratchCopy)
-	scratch string   // the scratch copy this read runs in, which it may write under; "" is a read-only read
+	Base    string       `default:"main" help:"The branch the diff is taken against."`
+	PR      int          `help:"Post the review of the Claude review on this open PR instead, read at its head in a worktree of its own."`
+	dir     string       // the checkout claude reads; "" is this one
+	branch  string       // the branch read in dir, named to the reviewer when dir is detached at a PR's head
+	clauses []string     // the acceptance clauses the reviewer judges, word for word (ship's, R26)
+	words   string       // each bead's Lines dk reads section, which the reviewer compares with its golden file (R44); "" for none
+	vault   string       // where the project's terms are read; "" gives the reviewer none
+	since   string       // the commit an earlier read reached, so this one reads only what came after; "" reads the whole diff
+	earlier []seen       // what the earlier reads found, for this one to check again
+	proving bool         // ship's: a medium or high diff is read in a scratch copy, with go test (scratchCopy)
+	scratch string       // the scratch copy this read runs in, which it may write under; "" is a read-only read
+	tests   []statedTest // the stated tests a read in its scratch copy proves with, in place of go test; none is Go's
 }
 
 // reader is who reads a diff: its name, the model it reads on and the mark
@@ -75,17 +76,35 @@ const reviewTools = "Read,Grep,Glob,Bash(git diff *),Bash(git log *),Bash(git sh
 const reviewDeny = "Bash(git * --output*)"
 
 // proofTools is what a read in the scratch copy at dir may run beyond
-// reviewTools: go test, and edits under dir alone, which also cover Write (read
-// from a run on 2026-10-31). A test it writes runs as any code does, so this is
-// for ship's own read of dk's branches and no other.
-func proofTools(dir string) string {
-	return reviewTools + ",Bash(go test *),Edit(/" + dir + "/**)"
+// reviewTools: go test, or in a repo that states its tests each listed command
+// in its place, and edits under dir alone, which also cover Write (read from a
+// run on 2026-10-31). A test it writes runs as any code does, so this is for
+// ship's own read of dk's branches and no other.
+func proofTools(dir string, tests []statedTest) string {
+	run := []string{"Bash(go test *)"}
+	if len(tests) > 0 {
+		run = nil
+		for _, t := range tests {
+			if r := "Bash(" + t.Command + " *)"; !slices.Contains(run, r) {
+				run = append(run, r)
+			}
+		}
+	}
+	return reviewTools + "," + strings.Join(run, ",") + ",Edit(/" + dir + "/**)"
 }
 
 // proofSaid is what a read in the scratch copy at dir is told (skills/review,
-// A scratch copy).
-func proofSaid(dir string) string {
-	return "This read has a scratch copy of the branch: your working directory, " + dir + ".\n"
+// A scratch copy): with the repo's stated tests, when it lists them.
+func proofSaid(dir string, tests []statedTest) string {
+	var said strings.Builder
+	said.WriteString("This read has a scratch copy of the branch: your working directory, " + dir + ".\n")
+	if len(tests) > 0 {
+		said.WriteString("This repo states its tests: a proof test goes in a new file one of these globs matches, run alone with that glob's command and the file's path after it:\n")
+		for _, t := range tests {
+			said.WriteString("- `" + t.Glob + "`: `" + t.Command + "`\n")
+		}
+	}
+	return said.String()
 }
 
 // proofTestLines is the most test lines a diff may change and still be read in
@@ -93,35 +112,50 @@ func proofSaid(dir string) string {
 // PR shipped unreviewed (sdlc-rypz.11).
 const proofTestLines = 500
 
-// errNoModule says a branch has no go.mod at its root, so go test cannot prove
-// anything in it: not a fault, and its read-only read says nothing of it.
+// errNoModule says a branch has no go.mod at its root and states no tests, so
+// no test can prove anything in it: not a fault, and its read-only read says
+// nothing of it.
 var errNoModule = errors.New("no go.mod")
 
+// headTests is the stated tests of HEAD's AGENTS.md, none when it has none.
+func headTests(ctx context.Context) []statedTest {
+	text, err := command(ctx, "git", "show", "HEAD:AGENTS.md")
+	if err != nil {
+		return nil
+	}
+	return parseStatedTests(text)
+}
+
 // scratchCopy is a locked worktree of HEAD for a read to write a proof test in,
-// and the func that removes it: detached, so a commit made there moves no
-// branch. Its path has symlinks resolved, as claude's permission rules read one
-// (macOS's temp dir is one). It fails when go does not run, the worktree cannot
-// be added or HEAD holds no go.mod, and a caller then reads read-only.
-func scratchCopy(ctx context.Context) (dir string, remove func(), err error) {
-	if _, err := command(ctx, "go", "version"); err != nil {
-		return "", nil, fmt.Errorf("go does not run: %w", err)
+// the func that removes it, and the tests HEAD's AGENTS.md states, which a
+// proof test runs with in place of go test: detached, so a commit made there
+// moves no branch. Its path has symlinks resolved, as claude's permission
+// rules read one (macOS's temp dir is one). It fails when the worktree cannot
+// be added, or, in a repo that states no tests, when go does not run or HEAD
+// holds no go.mod, and a caller then reads read-only.
+func scratchCopy(ctx context.Context) (dir string, remove func(), tests []statedTest, err error) {
+	tests = headTests(ctx)
+	if len(tests) == 0 {
+		if _, err := command(ctx, "go", "version"); err != nil {
+			return "", nil, nil, fmt.Errorf("go does not run: %w", err)
+		}
 	}
 	dir, remove, err = lockedWorktree(ctx, "sdlc-proof-", "HEAD")
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	resolved, err := filepath.EvalSymlinks(dir)
-	if err == nil {
+	if err == nil && len(tests) == 0 {
 		_, err = os.Stat(filepath.Join(resolved, "go.mod"))
 	}
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		err = errNoModule
 	case err == nil:
-		return resolved, remove, nil
+		return resolved, remove, tests, nil
 	}
 	remove()
-	return "", nil, err
+	return "", nil, nil, err
 }
 
 // finding is one defect the reviewer reports, one JSON object a line, as
@@ -291,8 +325,11 @@ func (r Review) review(ctx context.Context) (reading, error) {
 	readOnly, prove := "", r.proving && level == levelMedium
 	if prove && r.since != "" && !slices.ContainsFunc(r.earlier, func(e seen) bool { return e.Open && e.Failing }) {
 		// a later read proves only a change that rates medium itself, or an earlier finding's failing test (R40);
-		// a branch with no go.mod never had a copy to skip, so its section says nothing of one
+		// a branch with no go.mod and no stated tests never had a copy to skip, so its section says nothing of one
 		_, noModule := command(ctx, "git", "cat-file", "-e", "HEAD:go.mod")
+		if noModule != nil && len(headTests(ctx)) > 0 {
+			noModule = nil
+		}
 		if d, err := diffFiles(ctx, r.since); noModule == nil && err == nil {
 			if l, _ := rate(d); l != levelMedium {
 				prove, readOnly = false, fmt.Sprintf("a later read of %d code lines since the last, which rate %s, with no earlier finding's failing test to run", d.linesIn(code), l)
@@ -300,14 +337,14 @@ func (r Review) review(ctx context.Context) (reading, error) {
 		}
 	}
 	if prove {
-		dir, remove, err := scratchCopy(ctx)
+		dir, remove, tests, err := scratchCopy(ctx)
 		switch n := p.linesIn(test); {
 		case err == nil && n > proofTestLines:
 			remove()
 			readOnly = fmt.Sprintf("the diff changes %d test lines, over the %d a read with proof tests finishes in its limit", n, proofTestLines)
 		case err == nil:
 			defer remove()
-			r.dir, r.scratch = dir, dir
+			r.dir, r.scratch, r.tests = dir, dir, tests
 		case !errors.Is(err, errNoModule):
 			readOnly = oneLine(err.Error())
 		}
@@ -345,12 +382,12 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 		rd.argv, rd.answer = r.consultArgv(model, prompt), consulted(0)
 		return r.readBy(ctx, rd)
 	}
-	// claude -p, not dispatch: dispatch's reads are read-only, and this one writes tests and runs go test in its scratch copy
+	// claude -p, not dispatch: dispatch's reads are read-only, and this one writes tests and runs them in its scratch copy
 	settings, err := sdlcOnly(ctx)
 	if err != nil {
 		return reading{}, err
 	}
-	rd.argv = claudeArgv(settings, model, noBudget, "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash,Edit,Write", "--allowedTools", proofTools(r.scratch), "--disallowedTools", reviewDeny)
+	rd.argv = claudeArgv(settings, model, noBudget, "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash,Edit,Write", "--allowedTools", proofTools(r.scratch, r.tests), "--disallowedTools", reviewDeny)
 	rd.in, rd.answer = prompt, func(stream io.Reader) (string, float64, string) {
 		_, result, cost := narrate(stream, io.Discard)
 		return result, cost, ""
@@ -383,7 +420,7 @@ func (r Review) prompt(ctx context.Context) (string, error) {
 	prompt += "\n" + termsPrompt(projectTerms(ctx, r.vault))
 	prompt += r.laterRead()
 	if r.scratch != "" {
-		prompt += proofSaid(r.scratch)
+		prompt += proofSaid(r.scratch, r.tests)
 	}
 	if r.words != "" {
 		prompt += "The lines dk reads, as each bead quotes them (step 6):\n" + r.words

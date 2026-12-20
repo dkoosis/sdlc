@@ -60,13 +60,17 @@ counts as fixed and no longer stops the push. Judge every clause you are given a
 When you are told this read has a scratch copy of the branch, your working
 directory is that copy: detached at the branch's head and thrown away when you
 finish, so nothing you do there reaches the PR's branch or worktree. Stay in it.
-There you may also write and edit files, and run `go test`, to prove a bug
-before you report it:
+There you may also write and edit files, and run a test, to prove a bug
+before you report it. In a Go repo the test is Go's. When your prompt says the
+repo states its tests, it lists globs, each with the command that runs the
+files it matches: use those in place of `go test`, which is refused there.
 
-1. Write a test for a suspected P1 or P2, in a new `_test.go` file, at the
-   boundary if you can reach the trigger from there. A P3 gets no test.
-2. Run that test alone, by itself in a Bash call:
-   `go test -run '^TestName$' -timeout 60s ./<package>`.
+1. Write a test for a suspected P1 or P2, at the boundary if you can reach the
+   trigger from there, in a new file: a `_test.go` file in a Go repo, or one
+   whose path from the repo root a listed glob matches. A P3 gets no test.
+2. Run that test alone, by itself in a Bash call: in a Go repo
+   `go test -run '^TestName$' -timeout 60s ./<package>`; else that glob's
+   command with the file's path after it, as listed.
 3. A passing test drops the finding: the code holds, so print nothing for it.
 4. A test that fails on the trigger you named proves it. Its finding gains
    `failing`: the test's name, its input and the line that failed, so the
