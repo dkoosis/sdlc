@@ -64,7 +64,6 @@ func fakeHost(table string, live ...int) (loopHost, *[]int) {
 		started: func(_ context.Context, pid int) (string, error) { return byPID[pid], nil },
 		alive:   func(pid int) bool { return slices.Contains(live, pid) },
 		term:    func(pid int) error { stopped = append(stopped, pid); return nil },
-		now:     func() time.Time { return time.Date(2026, 11, 15, 11, 0, 0, 0, time.UTC) },
 	}, &stopped
 }
 

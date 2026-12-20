@@ -25,15 +25,6 @@ type Wip struct{}
 // wipWait bounds a save, inside the hook's 5-second timeout.
 const wipWait = 4 * time.Second
 
-// run saves the worktree the Stop hook's cwd names, if it is one to save.
-// Every error is dropped: a turn end is never blocked or reported on.
-func (Wip) run(ctx context.Context, in io.Reader) {
-	// no git status first: it would take the worktree's index.lock, which a
-	// killed status leaves behind; a clean worktree's tree matches HEAD, and
-	// saveWIP writes nothing for it
-	inHookWorktree(ctx, in, func(ctx context.Context, wt, branch string) { _ = saveWIP(ctx, wt, branch) })
-}
-
 // inHookWorktree runs fn, within wipWait, on the sdlc worktree and branch
 // that the cwd of the hook input on in names; for bad input or any other
 // dir it runs nothing.
@@ -165,7 +156,12 @@ func saveWIP(ctx context.Context, wt, branch string) error {
 // sdlc wip is one of the commands; its place orders --help.
 var _ = addCommand(140, "wip", "As --hook wip, each time a turn ends: save a worktree's uncommitted files to refs/wip/<branch>, changing nothing else.", func() cmd { return &Wip{} }, `hidden:""`)
 
-func (w Wip) do(ctx context.Context, e env) int {
-	w.run(ctx, e.in) // a Stop hook that never fails a turn: it prints nothing and exits 0
-	return 0
+// do saves the worktree the Stop hook's cwd names, if it is one to save.
+// Every error is dropped: a turn end is never blocked or reported on.
+func (Wip) do(ctx context.Context, e env) int {
+	// no git status first: it would take the worktree's index.lock, which a
+	// killed status leaves behind; a clean worktree's tree matches HEAD, and
+	// saveWIP writes nothing for it
+	inHookWorktree(ctx, e.in, func(ctx context.Context, wt, branch string) { _ = saveWIP(ctx, wt, branch) })
+	return 0 // a Stop hook that never fails a turn: it prints nothing and exits 0
 }

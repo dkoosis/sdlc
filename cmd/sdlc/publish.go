@@ -22,7 +22,6 @@ type owned struct{ name, dir string }
 // market is one marketplace this machine installs from, as claude lists it.
 type market struct {
 	Name     string `json:"name"`
-	Repo     string `json:"repo"`
 	Location string `json:"installLocation"`
 }
 

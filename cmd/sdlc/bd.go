@@ -18,9 +18,6 @@ const (
 	branchMain       = "main"
 	levelMedium      = "medium"
 	levelNone        = "none"
-	stateUnknown     = "unknown"
-	stateUsable      = "usable"
-	stateBenched     = "benched"
 	stageBuild       = "build"
 	stageShip        = "ship" // the stage of a step that ships or merges a PR
 	stagePlan        = "plan"

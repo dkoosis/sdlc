@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,10 +21,6 @@ type Lease struct{}
 // leaseEvery is how often the hook renews one branch's lease: well inside
 // bd's five minutes, and seldom enough that most tool calls run no bd.
 const leaseEvery = time.Minute
-
-func (Lease) run(ctx context.Context, in io.Reader) {
-	inHookWorktree(ctx, in, renewLease)
-}
 
 // renewLease renews the lease on the bead branch names, from worktree wt.
 func renewLease(ctx context.Context, wt, branch string) {
@@ -47,7 +42,7 @@ func renewLease(ctx context.Context, wt, branch string) {
 // sdlc lease is one of the commands; its place orders --help.
 var _ = addCommand(145, "lease", "As --hook lease, before each tool call: renew the lease on the bead a worktree's branch names, at most once a minute.", func() cmd { return &Lease{} }, `hidden:""`)
 
-func (l Lease) do(ctx context.Context, e env) int {
-	l.run(ctx, e.in) // a PreToolUse hook that never blocks a call: it prints nothing and exits 0
+func (Lease) do(ctx context.Context, e env) int {
+	inHookWorktree(ctx, e.in, renewLease) // a PreToolUse hook that never blocks a call: it prints nothing and exits 0
 	return 0
 }

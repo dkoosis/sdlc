@@ -125,21 +125,13 @@ func (r *clutterReport) line(dry bool) string {
 			}
 		}
 		if len(counts) > 0 {
-			parts = append(parts, "cleared "+andList(counts))
+			parts = append(parts, "cleared "+list(counts))
 		}
 		if len(r.kept) > 0 {
 			parts = append(parts, fmt.Sprintf("kept %d with work not on GitHub", len(r.kept)))
 		}
 	}
 	return strings.Join(append(parts, r.left...), "; ")
-}
-
-// andList is items joined by commas, the last by "and".
-func andList(items []string) string {
-	if len(items) < 2 {
-		return strings.Join(items, "")
-	}
-	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }
 
 // clearRepo clears the repo at dir of what is on GitHub. With no origin, a
