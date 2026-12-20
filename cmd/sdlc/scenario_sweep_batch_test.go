@@ -65,7 +65,7 @@ func pullOn(n int, branch, head, checks, body string) string {
 // conflicts are left out of the batch and get their step as before.
 func TestScenarioSweepLandsABatch(t *testing.T) {
 	w, beads := batchWorld(t, green)
-	w.write("gh/pr-view-8", pullOn(8, "feat8", "h8", green, "Do not merge until dk has read it.\n"))
+	w.write("gh/pr-view-8", pullOn(8, "feat8", "h8", green, "Do not merge until dk has read it.\n\nCloses: ex-8\n"))
 	w.write("gh/pr-view-10", strings.Replace(pullOn(10, "feat10", "h10", green, ""), "MERGEABLE", "CONFLICTING", 1))
 	w.write("gh/pr-view-11", pullOn(11, "feat11", "h11", green, ""))
 	w.write("gh/threads-11", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]},"opener":{"nodes":[{"body":"a bug"}]}}]}}}}}`)
@@ -78,6 +78,10 @@ func TestScenarioSweepLandsABatch(t *testing.T) {
 		"#8 feat: feat8: left for dk: it waits for dk: Do not merge until dk has read it.\n"
 	if err != nil || !strings.HasPrefix(got+"\n", want) {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
+	}
+	// a PR left for dk is a rescue of the bead its Closes line names (sdlc-4o2t.4)
+	if runs, _ := os.ReadFile(w.dir + "/state/sdlc/sweep/runs.jsonl"); !strings.Contains(string(runs), `"bead":"ex-8","outcome":"rescued"`) {
+		t.Errorf("the PR left for dk recorded no rescue of ex-8:\n%s", runs)
 	}
 	for _, left := range []string{"#10 feat: feat10: ", "#11 feat: feat11: "} {
 		if !strings.Contains(got, left) {

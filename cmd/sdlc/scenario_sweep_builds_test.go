@@ -386,6 +386,9 @@ exec sleep 1000`)
 	if err != nil || !strings.Contains(string(prompt), "Its note: stopped at the time limit, 1 of 2") || !strings.Contains(got, "stopped twice, so a session builds it") {
 		t.Fatalf("second sweep: %v\n%s\nits builder, on %s, was told:\n%s", err, got, branch, prompt)
 	}
+	if runs, _ := os.ReadFile(w.dir + "/state/sdlc/sweep/runs.jsonl"); !strings.Contains(string(runs), `"bead":"`+bead+`","outcome":"rescued"`) {
+		t.Errorf("a bead stopped twice has no rescue recorded (sdlc-4o2t.4):\n%s", runs)
+	}
 	must(t, os.Remove(w.dir+"/prompt-"+branch))
 	got, err = w.sdlc("", "sweep", "--minutes", "0.01")
 	if _, ran := os.Stat(w.dir + "/prompt-" + branch); err != nil || ran == nil || !strings.Contains(got, bead+" Build it: skipped, stopped twice; build it in a session") {

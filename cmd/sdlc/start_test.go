@@ -261,3 +261,24 @@ func TestScenarioStartKeepsOpenPR(t *testing.T) {
 		t.Errorf("start left a branch with an open PR: %v\n%s", err, out)
 	}
 }
+
+// sdlc start in a session on a bead a sweep's builder ran on records a
+// rescue of it; on a bead no builder ran on it records none (sdlc-4o2t.4).
+func TestScenarioStartRecordsRescue(t *testing.T) {
+	w := newWorld(t)
+	_, built := w.epic()
+	fresh := w.bd("create", "Fresh", "--silent")
+	w.write("state/sdlc/sweep/runs.jsonl", `{"bead":"`+built+`","outcome":"limit","cost":1,"time":"2026-12-01T00:00:00Z"}`+"\n")
+	if out, err := w.sdlc("", "start", fresh); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if runs, _ := os.ReadFile(w.dir + "/state/sdlc/sweep/runs.jsonl"); strings.Contains(string(runs), "rescued") {
+		t.Errorf("a start of a bead no builder ran on recorded a rescue:\n%s", runs)
+	}
+	if out, err := w.sdlc("", "start", built); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if runs, _ := os.ReadFile(w.dir + "/state/sdlc/sweep/runs.jsonl"); !strings.Contains(string(runs), `"bead":"`+built+`","outcome":"rescued"`) {
+		t.Errorf("a start of a bead a builder ran on recorded no rescue:\n%s", runs)
+	}
+}

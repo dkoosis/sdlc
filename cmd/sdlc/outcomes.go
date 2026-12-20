@@ -93,6 +93,7 @@ func outcomes(ctx context.Context, readings, attention bool) (string, error) {
 	b.WriteString(addressed(own, all, remarks, commits, es))
 	b.WriteString(noReviewer(prs, remarks, es))
 	b.WriteString(stoppedCost())
+	b.WriteString(rescueLine(beads, now))
 	b.WriteString(triageRuns())
 	ss, closed, earlier, err := attentionInputs(ctx, now)
 	if err != nil {
@@ -106,7 +107,8 @@ func outcomes(ctx context.Context, readings, attention bool) (string, error) {
 	value, asks := valueMeasure(ss, closed, earlier, now), asksMeasure(ss, earlier, now)
 	if readings {
 		vs := value.unread()
-		rs := slices.Concat(delivery.unread(), vs[:1], asks.unread(), []starReading{vs[1], landsReading(prs, rework, fixed)})
+		rescue, _, _, _ := rescueReading(records(), beads, now)
+		rs := slices.Concat(delivery.unread(), vs[:1], asks.unread(), []starReading{vs[1], landsReading(prs, rework, fixed), rescue})
 		return readingLines(now.Format(time.DateOnly), rs...), nil
 	}
 	b.WriteString(starLines(

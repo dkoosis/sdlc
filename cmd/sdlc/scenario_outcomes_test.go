@@ -125,3 +125,32 @@ func TestScenarioOutcomesCost(t *testing.T) {
 		}
 	}
 }
+
+// --outcomes reads lands without rescue: of three beads the sweep first
+// started in the last 30 days, one merged, one was rescued and one is still
+// open, so 1 of 3 (33%); a bead first started 40 days back counts nowhere
+// (sdlc-4o2t.4).
+func TestScenarioOutcomesLandsWithoutRescue(t *testing.T) {
+	w := newWorld(t)
+	merged := w.bd("create", "Merged", "--silent")
+	saved := w.bd("create", "Saved", "--silent")
+	open := w.bd("create", "Open", "--silent")
+	old := w.bd("create", "Old", "--silent")
+	for _, id := range []string{merged, saved} {
+		w.bd("close", id, "--reason", "Merged as PR 1: x")
+	}
+	run := func(bead, outcome string, days int) string {
+		at := time.Now().AddDate(0, 0, -days).Format(time.RFC3339)
+		return `{"bead":"` + bead + `","outcome":"` + outcome + `","cost":1,"time":"` + at + `"}` + "\n"
+	}
+	w.write("state/sdlc/sweep/runs.jsonl", run(merged, "done", 2)+run(saved, "limit", 3)+run(saved, outcomeRescued, 2)+
+		run(open, "failed", 1)+run(old, "done", 40)+run("pr-1", "done", 1))
+	got, err := w.sdlc("", "--outcomes", "--readings")
+	if err != nil || !strings.Contains(got, "lands without rescue (%)\t33\tup\t") {
+		t.Errorf("--readings: %v\n%s", err, got)
+	}
+	got, err = w.sdlc("", "--outcomes")
+	if want := "lands without rescue: 1 of 3 beads the sweep started in the last 30 days merged with no rescue (33%); rescued: " + saved + "\n"; err != nil || !strings.Contains(got, want) {
+		t.Errorf("--outcomes: %v\n%s\nwant %q", err, got, want)
+	}
+}
