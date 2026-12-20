@@ -37,17 +37,18 @@ import (
 func (s Ship) review(ctx context.Context, branch string, clauses []string, words string) (section, said string, refused bool) {
 	answered := reviewPath(branch, ".answered")
 	var st struct {
-		Modes   map[string]*modeReads `json:"Modes"`
-		Seen    []seen                `json:"Seen"`
-		Read    string                `json:"Read"`      // the commit the last read reached
-		Rounds  int                   `json:"Rounds"`    // the reads that ran
-		Section string                `json:"Section"`   // the last read's section
-		P3s     []finding             `json:"SecondP3s"` // the second read's P3s; a branch's state from before the roster has none
-		Second  bool                  `json:"Second"`    // the second read's last read finished
-		By      string                `json:"SecondBy"`  // the model its last finished read ran on, which its P3s are listed under
-		DK      []finding             `json:"DK"`        // each finding that left the PR for dk, kept by every later read: a reason stands until dk says go (R35)
-		Lint    bool                  `json:"Lint"`      // the specialists' last reads all finished
-		LintP3s map[string][]finding  `json:"LintP3s"`   // each specialist's P3s from its last read, by seat
+		Modes    map[string]*modeReads `json:"Modes"`
+		Seen     []seen                `json:"Seen"`
+		Read     string                `json:"Read"`      // the commit the last read reached
+		Rounds   int                   `json:"Rounds"`    // the reads that ran
+		Section  string                `json:"Section"`   // the last read's section
+		P3s      []finding             `json:"SecondP3s"` // the second read's P3s; a branch's state from before the roster has none
+		Second   bool                  `json:"Second"`    // the second read's last read finished
+		By       string                `json:"SecondBy"`  // the model its last finished read ran on, which its P3s are listed under
+		DK       []finding             `json:"DK"`        // each finding that left the PR for dk, kept by every later read: a reason stands until dk says go (R35)
+		Lint     bool                  `json:"Lint"`      // the specialists' last reads all finished
+		LintP3s  map[string][]finding  `json:"LintP3s"`   // each specialist's P3s from its last read, by seat
+		LintSaid string                `json:"LintSaid"`  // the lines for the specialists the last look did not run, kept for each later read's section
 	}
 	_ = readJSON(answered, &st)
 	if st.Rounds >= reviewRounds {
@@ -143,7 +144,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 			}
 		}
 		costs, found, more, failed := r.specialistReads(ctx, ss, spent)
-		listed.WriteString(notes + more)
+		st.LintSaid = notes + more
 		st.Lint = notes == "" && !failed // a missing lintbrush or a failed read is tried again
 		st.LintP3s = map[string][]finding{}
 		for seat, c := range costs {
@@ -154,6 +155,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 			st.LintP3s[seat] = slices.DeleteFunc(slices.Clone(fs), finding.blocks)
 		}
 	}
+	listed.WriteString(st.LintSaid)
 	type byReader struct {
 		f    finding
 		mark string

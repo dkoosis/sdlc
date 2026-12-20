@@ -1437,6 +1437,28 @@ func TestScenarioShipRunsSpecialists(t *testing.T) {
 	}
 }
 
+// When more than four specialists match, the four first by name run, and
+// the line for the one not run stays in the section on each later ship.
+func TestScenarioShipKeepsSpecialistNotRun(t *testing.T) {
+	w, bead := specialistWorld(t)
+	for _, n := range []string{"a1", "a2", "a3", "a4"} {
+		w.write("lintbrush/linters/"+n+".md", "---\nname: "+n+"\npaths: [\"**/*.py\"]\n---\n\nYou review it.\n")
+	}
+	args := []string{"ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "load returns the read error: it stands"}
+	const line = "\nlintbrush:python not run: 4 specialist reviews already share the $1 a PR allows\n"
+	for read := range 2 {
+		if got, err := w.sdlc(proofBody, args...); err != nil {
+			t.Fatalf("ship %d: %v\n%s", read, err, got)
+		}
+		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), line) {
+			t.Errorf("ship %d: the body lacks %q:\n%s", read, line, body)
+		}
+	}
+	if ran, _ := os.ReadFile(w.dir + "/specialists"); strings.Count(string(ran), "--max-budget-usd 0.25") != 4 {
+		t.Errorf("want four runs on $0.25 each:\n%s", ran)
+	}
+}
+
 // A branch rated low runs no specialist, and with no lintbrush installed a
 // medium branch pushes, its section saying why none ran (sdlc-ldgq.1).
 func TestScenarioShipRunsNoSpecialist(t *testing.T) {
