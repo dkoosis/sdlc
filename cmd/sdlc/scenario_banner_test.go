@@ -63,7 +63,7 @@ func TestScenarioBanner(t *testing.T) {
 	// the paragraph between the ★ and the next heading prints under the
 	// headline, in its marked block, wrapped and in plain weight, and the
 	// session's context holds it too (sdlc-2ers)
-	w.write("north-star.md", "---\nkind: project/north-star\nproject: work\n---\n# Work\n\n★ **the work ships**\n\nEach change reaches dk whole, tested and\nexplained, so that he reads what it does before he reads how it does it and merges it the same day.\n\n### Measures\n\n| m | d |\n")
+	w.write("north-star.md", "---\nkind: project/north-star\nproject: work\n---\n# Work\n\n★ **the work ships**\n\nEach change reaches dk whole, tested and\nexplained, so that he reads what it does before he reads how it does it and merges it the same day.\n\n**Measures**\n\n| m | d |\n")
 	para := "▌ ★ the work ships\n▌   Each change reaches dk whole, tested and explained, so that he reads what it\n▌   does before he reads how it does it and merges it the same day.\n"
 	if report, _ := w.sdlc(""); !strings.Contains(report, para) || strings.Contains(report, "Measures") {
 		t.Errorf("a North Star with a paragraph: want it under the headline, wrapped, up to the next heading:\n%s", report)
