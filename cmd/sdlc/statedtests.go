@@ -20,9 +20,15 @@ func statedTests(root string) []statedTest {
 	if err != nil {
 		return nil
 	}
+	return parseStatedTests(string(data))
+}
+
+// parseStatedTests reads the stated tests from an AGENTS.md's text, as
+// statedTests does.
+func parseStatedTests(data string) []statedTest {
 	var tests []statedTest
 	in := false
-	for line := range strings.SplitSeq(string(data), "\n") {
+	for line := range strings.SplitSeq(data, "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "#") {
 			in = line == "## Tests"

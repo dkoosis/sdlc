@@ -391,6 +391,35 @@ func TestScenarioShipProvesInAScratchCopy(t *testing.T) {
 	})
 }
 
+// A medium diff's pre-push review in a repo with no go.mod whose AGENTS.md
+// states its tests runs in a scratch copy, though go does not run: it may run
+// each listed command and not go test, and is told the globs and commands
+// (sdlc-ldgq.3).
+func TestScenarioShipProvesWithStatedTests(t *testing.T) {
+	w, bead := proofWorld(t, `{"findings":0}`, false)
+	w.script("go", "exit 1")
+	w.write("work/AGENTS.md", "# W\n\n## Tests\n\n- `tests/test_*.py`: `./run-tests`\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "stated tests")
+	if got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil {
+		t.Fatalf("the push did not go on: %v\n%s", err, got)
+	}
+	read := func(name string) string { b, _ := os.ReadFile(w.dir + "/" + name); return string(b) }
+	cwd := strings.TrimSpace(read("cwd"))
+	if !strings.Contains(cwd, "sdlc-proof-") {
+		t.Fatalf("the review ran in %s, not a scratch copy", cwd)
+	}
+	if argv := read("argv"); !strings.Contains(argv, "Bash(./run-tests *)") || strings.Contains(argv, "go test") || !strings.Contains(argv, "Edit(/"+cwd+"/**)") {
+		t.Errorf("the review may not run the stated command alone in its copy:\n%s", argv)
+	}
+	if p := read("prompt"); !strings.Contains(p, "- `tests/test_*.py`: `./run-tests`\n") {
+		t.Errorf("the review was not told the stated tests:\n%s", p)
+	}
+	if c := w.calls(); !strings.Contains(c, "+test") {
+		t.Errorf("the section does not count the scratch-copy read:\n%s", c)
+	}
+}
+
 // A pre-push review in a scratch copy whose claude ignores SIGTERM and runs
 // past reviewWait ends within reviewWait and WaitDelay, and says it stopped at
 // the time limit. Each read keeps its own log, so a later read of the branch
@@ -446,6 +475,11 @@ func TestScenarioShipReadsWithoutAScratchCopy(t *testing.T) {
 		says    string // the section's line, "" for none
 	}{
 		{name: "no go.mod"},
+		{name: "no go.mod and no Tests section", set: func(w *world, _ string) {
+			w.write("work/AGENTS.md", "# W\n\n## Review\n\n- `tests/test_*.py`: `./run-tests`\n")
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "no stated tests")
+		}},
 		{name: "go.mod not committed", set: func(w *world, _ string) { w.write("work/go.mod", "module w\n") }},
 		{name: "go does not run", moduled: true, set: func(w *world, _ string) { w.script("go", "exit 1") }, says: "read-only, no scratch copy: go does not run"},
 		{name: "git refuses the worktree", moduled: true, set: func(w *world, _ string) {
@@ -473,6 +507,12 @@ exec `+realGit+` "$@"`)
 			w.git("add", "-A")
 			w.git("commit", "-q", "-m", "tests")
 		}},
+		{name: "over the limit in stated test lines", set: func(w *world, _ string) {
+			w.write("work/AGENTS.md", "# W\n\n## Tests\n\n- `tests/test_*.py`: `./run-tests`\n")
+			w.write("work/tests/test_big.py", strings.Repeat("#\n", proofTestLines+1))
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "tests")
+		}, says: "read-only, no scratch copy: the diff changes 501 test lines"},
 		{name: "rated low", moduled: true, set: func(w *world, bead string) {
 			w.git("reset", "-q", "--hard", "origin/main")
 			w.write("work/cmd/x.go", "package main\n// small\n")
