@@ -43,7 +43,7 @@ var clutterLine = regexp.MustCompile(`^[^:]+: (would clear|would keep|cleared|ke
 // TestScenarioHealth runs sdlc health over a tree of repos: only real code
 // changes on main make a repo active, each review runs once under its
 // budget in a scratch worktree, real findings land once under the health
-// epic, arete waits 28 days, the cap stops the run, and sdlc status shows
+// epic, arete waits for 25 PRs, the cap stops the run, and sdlc status shows
 // the repo's last line (R56). Bruce then starts on the health epic where it
 // holds a bead to build, once, under his own cap, and again once the PR
 // his open question held merged, which closes it and its copy. In every repo, changed or not, the clutter
@@ -333,8 +333,8 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 	}
 	w.script("gh", healthGh)
 
-	// until main changes, no check is due again; arete waits its 28 days
-	if got := health("--dry-run"); !strings.Contains(got, "\ndk/app: weekly reviews not due: main unchanged since it ran 0 days ago\ndk/app: arete not due: ran 0 days ago, every 28\nwould spend at most $0.00") {
+	// until main changes, no check is due again; arete waits for 25 PRs
+	if got := health("--dry-run"); !strings.Contains(got, "\ndk/app: weekly reviews not due: main unchanged since it ran 0 days ago\ndk/app: arete not due: 0 of 25 PRs merged since it ran 0 days ago\nwould spend at most $0.00") {
 		t.Errorf("dry run after a run:\n%s", got)
 	}
 	land := func() { // a change to main that adds no code line
@@ -351,7 +351,7 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 	// a kept worktree that gained a file is the same question, not a new one
 	w.write("projects/dk/lib/.claude/worktrees/wip/z.go", "package main\n")
 	// a second run files nothing again, the long title included, and arete,
-	// though it failed, waits its 28 days; Bruce starts again on the bead still open
+	// though it failed, waits for 25 PRs; Bruce starts again on the bead still open
 	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, nothing new filed, 3 already open, 1 P3 not filed ($3.00)\ndk/app: Bruce started on "+epic+" ($3.00)"; got != want || bruces() != 2 {
 		t.Errorf("second run:\n%s\nwant:\n%s", got, want)
 	}
@@ -571,6 +571,42 @@ func TestScenarioHealthState(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestScenarioHealthArete: arete is due in an active Go repo once 25 PRs
+// have merged to main since the commit it ran on, whatever its date (sdlc-4uqt.2).
+func TestScenarioHealthArete(t *testing.T) {
+	w := newWorld(t)
+	w.script("claude", healthClaude)
+	w.script("gh", healthGh)
+	releases := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(releases.Close)
+	root, app := w.dir+"/projects", w.dir+"/projects/dk/app"
+	w.must(w.dir, "mkdir", "-p", root+"/dk")
+	w.must(w.dir, "cp", "-R", w.work, app)
+	w.write("projects/dk/app/go.mod", "module app\n")
+	w.write("projects/dk/app/a.go", strings.Repeat("// x\n", 150))
+	w.must(app, "git", "add", "-A")
+	w.must(app, "git", "commit", "-q", "-m", "feat: a")
+	w.must(app, "sh", "-c", `for i in $(seq 25); do git commit -q --allow-empty -m "fix: $i"; done`)
+	w.must(app, "git", "push", "-q", "origin", "main")
+	for _, tt := range []struct {
+		behind, daysAgo int
+		want            string
+	}{
+		{24, 0, "dk/app: arete not due: 24 of 25 PRs merged since it ran 0 days ago\n"},
+		{25, 0, "dk/app: arete due; would run arete (whole repo)\n"},
+		{25, 400, "dk/app: arete due; would run arete (whole repo)\n"},
+		{3, 40, "dk/app: arete not due: 3 of 25 PRs merged since it ran 40 days ago\n"},
+		{12, 9, "dk/app: arete not due: 12 of 25 PRs merged since it ran 9 days ago\n"},
+	} {
+		tip := strings.TrimSpace(w.must(app, "git", "rev-parse", fmt.Sprintf("main~%d", tt.behind)))
+		at := time.Now().Add(-time.Duration(tt.daysAgo) * 24 * time.Hour).UTC().Format(time.RFC3339)
+		w.write("state/sdlc/health/state.tsv", app+"\tarete\t"+at+"\t"+tip+"\n")
+		if out, err := w.run(app, "", sdlcBin, "health", "--dry-run", "--root", root, "--go-releases", releases.URL); err != nil || !strings.Contains(out, tt.want) {
+			t.Errorf("%d PRs behind, ran %d days ago: want %q in:\n%v\n%s", tt.behind, tt.daysAgo, tt.want, err, out)
+		}
 	}
 }
 
