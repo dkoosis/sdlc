@@ -69,7 +69,72 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 	}
 	if !h.DryRun {
 		h.keepDue(ctx, repos, start)
+		keepBloat(ctx, repos, start)
 	}
+}
+
+// bloatReading is the leading reading of bloat: of the lines a week's merged
+// PRs added, the share their simplify step cut (sdlc-4uqt.3). A lead until
+// dk rules on the North Star's measures, so it is ranked with none.
+const bloatReading = leadPrefix + "bloat (% of added lines cut)"
+
+// simplifyCut finds a PR body's simplify line, "cut 12 of 184 added lines".
+var simplifyCut = regexp.MustCompile(`simplify [^\n]*: cut (\d+) of (\d+) added lines`)
+
+// keepBloat appends each repo's bloat reading to the ledger: Σ cut × 100 /
+// Σ added, rounded down, over the PRs merged in the 7 days before start
+// that carry a simplify line, read with one gh call a repo. A repo with no
+// PR merged in the week appends nothing.
+func keepBloat(ctx context.Context, repos []string, start time.Time) {
+	rows := make([][]string, len(repos))
+	day := start.Format(time.DateOnly)
+	_ = inParallel(len(repos), func(i int) error {
+		if value := bloatIn(ctx, repos[i], start); value != "" {
+			rows[i] = []string{day, realDir(repos[i]), bloatReading, value, dirDown, day, "gh merged PRs' simplify lines", "gh pr view <n> --json body", ""}
+		}
+		return nil
+	})
+	rows = slices.DeleteFunc(rows, func(r []string) bool { return r == nil })
+	if len(rows) > 0 {
+		_ = appendLedger(rows) // unsaid, as keepDue's: a row not written shows as a week missing
+	}
+}
+
+// bloatIn is the repo at dir's bloat value for the week before start, "not
+// read: <why>" when it cannot be read, or "" when no PR merged in the week.
+func bloatIn(ctx context.Context, dir string, start time.Time) string {
+	raw, err := commandIn(ctx, dir, "gh", "pr", "list", "--state", "merged", "--limit", "100", "--json", "number,body,mergedAt")
+	var prs []struct {
+		Body     string    `json:"body"`
+		MergedAt time.Time `json:"mergedAt"`
+	}
+	if err == nil {
+		err = decode(raw, &prs)
+	}
+	if err != nil {
+		return "not read: " + strings.ReplaceAll(err.Error(), "\t", " ") // a tab would split the row
+	}
+	merged, carried, cut, added := 0, 0, 0, 0
+	for _, p := range prs {
+		if start.Sub(p.MergedAt) > 7*24*time.Hour {
+			continue
+		}
+		merged++
+		if m := simplifyCut.FindStringSubmatch(p.Body); m != nil {
+			c, _ := strconv.Atoi(m[1])
+			a, _ := strconv.Atoi(m[2])
+			carried, cut, added = carried+1, cut+c, added+a
+		}
+	}
+	switch {
+	case merged == 0:
+		return ""
+	case carried == 0:
+		return "not read: no PR merged this week carries a simplify line"
+	case added == 0:
+		return "0"
+	}
+	return strconv.Itoa(cut * 100 / added)
 }
 
 // dueReading is the leading reading of the bets and stalled beads past due
