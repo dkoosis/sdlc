@@ -44,28 +44,40 @@ func statedCommand(tests []statedTest, file string) string {
 }
 
 // runListed runs file with its stated command, its path appended, from dir,
-// under clauseWait. Exit 0 is a pass; sdlc reads no runner's output. late
-// says it ran past clauseWait; err is set only when the run could not
-// start, as why.
+// through sh, so the command runs as written, quotes and env prefix and all,
+// as a builder runs it. Its caller bounds the whole set of runs with one
+// clauseWait on ctx (NFR-7). Exit 0 is a pass; sdlc reads no runner's output.
+// late says ctx ran out first; err is set only when the run could not start,
+// as why.
 func runListed(ctx context.Context, dir, file string, tests []statedTest) (pass, late bool, err error) {
-	argv := append(strings.Fields(statedCommand(tests, file)), file)
-	run, cancel := context.WithTimeout(ctx, clauseWait)
-	defer cancel()
-	cmd := exec.CommandContext(run, argv[0], argv[1:]...) //nolint:gosec // the command is the repo's own AGENTS.md
+	stated := statedCommand(tests, file)
+	cmd := exec.CommandContext(ctx, "sh", "-c", stated+` "$1"`, "sh", file) //nolint:gosec // the command is the repo's own AGENTS.md
 	cmd.Dir, cmd.WaitDelay = dir, time.Second
 	out, rerr := cmd.CombinedOutput()
 	var exit *exec.ExitError
 	switch {
-	case run.Err() != nil:
-		return false, true, nil
+	case ctx.Err() != nil:
+		return false, true, nil //nolint:nilerr // late is how a run past the wait is said
+
 	case rerr == nil:
 		return true, false, nil
-	case errors.Is(rerr, exec.ErrNotFound):
-		return false, false, errors.New(argv[0] + ": command not found")
+	case errors.As(rerr, &exit) && (exit.ExitCode() == 127 || exit.ExitCode() == 126): // sh could not find or run it
+		return false, false, errors.New(program(stated) + ": command not found")
 	case errors.As(rerr, &exit):
 		return false, false, nil
 	}
 	return false, false, errors.New(lastLine(string(out), rerr))
+}
+
+// program is the program stated runs: its first word that is not an
+// environment assignment.
+func program(stated string) string {
+	for w := range strings.FieldsSeq(stated) {
+		if !strings.Contains(w, "=") {
+			return w
+		}
+	}
+	return stated
 }
 
 // listedClauseTests runs each of files with the command the repo's stated
@@ -77,13 +89,16 @@ func listedClauseTests(ctx context.Context, root string, files []string, tests [
 		return "", nil
 	}
 	var failed, missing []string
-	unrun := "" // why a run could not start or finish, said only when nothing failed
+	unrun := ""                                         // why a run could not start or finish, said only when nothing failed
+	run, cancel := context.WithTimeout(ctx, clauseWait) // one bound on every run, as one go test has (NFR-7)
+	defer cancel()
 	for _, f := range files {
-		if tracked, _ := command(ctx, "git", "-C", root, "ls-files", "--", f); tracked == "" { // an untracked file is not the repo's
+		// literal, so a glob is not expanded; exact, so a directory is not a file
+		if tracked, _ := command(ctx, "git", "--literal-pathspecs", "-c", "core.quotePath=false", "-C", root, "ls-files", "--", f); tracked != f { // an untracked file is not the repo's
 			missing = append(missing, f)
 			continue
 		}
-		pass, late, err := runListed(ctx, root, f, tests)
+		pass, late, err := runListed(run, root, f, tests)
 		switch {
 		case late:
 			unrun = cmp.Or(unrun, "clause tests did not finish in "+clauseWait.String()+": stopped; shipped untested\n")
@@ -186,9 +201,11 @@ func listedOnMain(ctx context.Context, root string, changed, touched []string, t
 			return nil, touched, err
 		}
 	}
+	run, cancel := context.WithTimeout(ctx, clauseWait) // one bound on every run, as one go test has (NFR-7)
+	defer cancel()
 	var why error // why the first that could not run did not
 	for _, f := range touched {
-		pass, late, rerr := runListed(ctx, dir, f, tests)
+		pass, late, rerr := runListed(run, dir, f, tests)
 		if late {
 			rerr = errors.New("it did not finish in " + clauseWait.String())
 		}
