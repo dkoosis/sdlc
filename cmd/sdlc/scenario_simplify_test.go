@@ -84,10 +84,14 @@ esac`)
 			t.Errorf("the section lacks the cuts-dropped line:\n%s", b)
 		}
 	})
-	t.Run("a cut that moves code to a new file commits the file", func(t *testing.T) {
+	t.Run("a cut that moves code to a new file commits the file, from a subdirectory too", func(t *testing.T) {
 		w := cutWorld(t, 40, "true", helperless+`; printf 'package main\n\nfunc two() int { return 2 }\n' > cmd/y.go`)
-		if got, err := w.sdlc("Ships slim.\n", "ship", "--closes", "none", "--title", "feat: ship slims"); err != nil {
+		w.write("work/notes.txt", "mine\n") // untracked before the run, so not the cut's
+		if got, err := w.run(w.work+"/cmd", "Ships slim.\n", sdlcBin, "ship", "--closes", "none", "--title", "feat: ship slims"); err != nil {
 			t.Fatalf("%v\n%s", err, got)
+		}
+		if _, err := w.run(w.dir, "", "git", "--git-dir=origin.git", "cat-file", "-e", "slim:notes.txt"); err == nil {
+			t.Error("a ship from a subdirectory committed a file that was untracked before the run")
 		}
 		if _, err := w.run(w.dir, "", "git", "--git-dir=origin.git", "cat-file", "-e", "slim:cmd/y.go"); err != nil {
 			t.Error("the pushed simplify commit lacks the file the cut wrote")

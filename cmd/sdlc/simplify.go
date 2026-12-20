@@ -94,15 +94,16 @@ func simplify(ctx context.Context, out io.Writer, root, branch string) (line, be
 		return notSimplified(saveSimplified(path, st), err.Error()), ""
 	}
 	_, _ = command(ctx, "git", "reset", "-q", "--soft", head) // a commit the run made is ship's to make
-	_, _ = command(ctx, "git", "add", "-A")                   // a cut may move code to a new file
+	_, _ = command(ctx, "git", "-C", root, "add", "-A")       // a cut may move code to a new file
 	for _, f := range kept {
-		_, _ = command(ctx, "git", "reset", "-q", "--", f)
+		_, _ = command(ctx, "git", "-C", root, "reset", "-q", "--", f) // f is from the root
 	}
 	cut := addedBefore - stagedAdded(ctx, base)
-	st.Runs, st.At, st.Last = st.Runs+1, head, 0
+	st.Runs, st.Last = st.Runs+1, 0
 	st.Added = max(st.Added, addedBefore+st.Cut)
 	if cut <= 0 { // a change that cuts no added code line is not a cut
 		undo()
+		st.At = head
 		return saveSimplified(path, st).line(), ""
 	}
 	if _, err := command(ctx, "git", "commit", "-q", "-m", fmt.Sprintf("refactor: simplify cuts %d added lines", cut)); err != nil {
