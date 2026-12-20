@@ -265,7 +265,7 @@ func failedReading(printed string) bool {
 // swing. A reading not read or read over 14 days ago is named first and
 // ranked with none, so one measure with no reader stops no work on the
 // others. Loop and leading lines (isMeasure) are no measures and limits
-// (isLimit) are never ranked, so both are passed over. It is also the index in now of the one that moved, -1 when none did,
+// (limitPrefix) are never ranked, so both are passed over. It is also the index in now of the one that moved, -1 when none did,
 // and its value then.
 func worstLine(now, earlier []ledgerReading, start time.Time) (string, int, string) {
 	line, moves := rankLine(now, earlier, start)
@@ -291,7 +291,7 @@ func rankLine(now, earlier []ledgerReading, start time.Time) (string, []move) {
 	var moves []move
 	right, compared := 0, 0
 	for i, r := range now {
-		if !isMeasure(r.name) || isLimit(r.name) {
+		if !isMeasure(r.name) || strings.HasPrefix(r.name, limitPrefix) {
 			continue
 		}
 		if why, ok := strings.CutPrefix(r.value, "not read: "); ok {
@@ -357,9 +357,6 @@ func isMeasure(name string) bool {
 // stop work and cannot justify it, so health ranks it with none and flags
 // it only when it worsens sharply (limitLines).
 const limitPrefix = "limit: "
-
-// isLimit is whether a readings line named name is a limit.
-func isLimit(name string) bool { return strings.HasPrefix(name, limitPrefix) }
 
 // limitLines is a line for each limit in now that moved sharpShare or more
 // against its direction since its reading 7 days before, in earlier.
