@@ -102,8 +102,8 @@ func rulesIn(diff string) string {
 // subject, the number of the PR it merged and the rule lines it adds or
 // removes, each with its sign.
 type ruleCommit struct {
-	sha, subject, pr string
-	lines            []string
+	subject, pr string
+	lines       []string
 }
 
 // rulesSince is each commit on main, in the repo checked out at dir, since
@@ -130,7 +130,7 @@ func rulesSince(ctx context.Context, dir, seen, main string) ([]ruleCommit, erro
 		if sha == "" || m == nil {
 			continue
 		}
-		c := ruleCommit{sha: sha, subject: subject, pr: m[1]}
+		c := ruleCommit{subject: subject, pr: m[1]}
 		for _, e := range ruleEdits(diff) {
 			c.lines = append(c.lines, e.line)
 		}

@@ -27,7 +27,6 @@ type loopHost struct {
 	started func(ctx context.Context, pid int) (string, error) // one process's lstart, read again just before its stop
 	alive   func(pid int) bool                                 // whether kill -0 finds it
 	term    func(pid int) error                                // SIGTERM
-	now     func() time.Time
 }
 
 // realLoopHost reads the real process table and signals real processes.
@@ -41,7 +40,6 @@ func realLoopHost() loopHost {
 		},
 		alive: alive,
 		term:  func(pid int) error { return syscall.Kill(pid, syscall.SIGTERM) },
-		now:   time.Now,
 	}
 }
 

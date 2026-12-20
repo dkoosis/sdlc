@@ -135,7 +135,6 @@ type repoWeek struct {
 // healthReview is one headless run over a repo.
 type healthReview struct {
 	name, file, scope string // what it is called, the lintbrush file it follows, what it reads
-	pkgs              []string
 }
 
 // healthFinding is one line of a review's answer.
@@ -242,7 +241,7 @@ func (h Health) run(ctx context.Context, out io.Writer) (err error) {
 	}
 	review("reviewed", "weekly reviews", 0, h.RunDollars, h.reviews)
 	review("arete", "arete", 28, h.Arete, func(repoWeek) []healthReview {
-		return []healthReview{{"arete", "skills/arete/SKILL.md", "whole repo", nil}}
+		return []healthReview{{"arete", "skills/arete/SKILL.md", "whole repo"}}
 	})
 	h.current(ctx, out, start) // so a run the cap stopped still does it
 	if failed != nil {
@@ -717,11 +716,11 @@ func (h Health) reviews(wk repoWeek) []healthReview {
 	}
 	var rs []healthReview
 	if len(tested) > 0 {
-		rs = append(rs, healthReview{"test-altitude", "linters/test-altitude.md", strings.Join(tested, " "), tested},
-			healthReview{"test-effectiveness", "linters/test-effectiveness.md", strings.Join(tested, " "), tested})
+		rs = append(rs, healthReview{"test-altitude", "linters/test-altitude.md", strings.Join(tested, " ")},
+			healthReview{"test-effectiveness", "linters/test-effectiveness.md", strings.Join(tested, " ")})
 	}
 	if len(built) > 0 {
-		rs = append(rs, healthReview{"bug-audit pass 1", "agents/pass1-correctness.md", strings.Join(built, " "), built})
+		rs = append(rs, healthReview{"bug-audit pass 1", "agents/pass1-correctness.md", strings.Join(built, " ")})
 	}
 	return rs
 }

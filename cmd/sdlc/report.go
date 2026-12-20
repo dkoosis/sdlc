@@ -19,7 +19,7 @@ import (
 func runReport(ctx context.Context, cli CLI, out io.Writer) error {
 	if cli.Outcomes {
 		if cli.Readings { // sdlc health's weekly reading: one failed gh call is not a week lost
-			ctx = withGHRetry(ctx)
+			ctx = withGHRetries(ctx, 1)
 		}
 		s, err := outcomes(ctx, cli.Readings, cli.Attention)
 		if err != nil {

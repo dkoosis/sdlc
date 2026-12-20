@@ -384,10 +384,7 @@ func prList(ps []pr) string {
 	for i := range ps {
 		names[i] = "#" + strconv.Itoa(ps[i].Number)
 	}
-	if len(names) < 2 {
-		return strings.Join(names, "")
-	}
-	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	return list(names)
 }
 
 // prNums is each of ps's numbers as text.

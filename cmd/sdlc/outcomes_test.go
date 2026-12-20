@@ -172,7 +172,7 @@ func TestRatingReadAgainPastItsDeadline(t *testing.T) {
 	dir := t.TempDir()
 	fakeBins(t, dir, map[string]string{"gh": `[ -e "` + dir + `/failed" ] && { echo low; exit 0; }; : > "` + dir + `/failed"; sleep 1.5; echo 'HTTP 502' >&2; exit 1`})
 	p := pr{Head: "abc", Checks: []check{{Context: ratingStatus}}}
-	got, err := rating(withGHRetry(context.Background()), p)
+	got, err := rating(withGHRetries(context.Background(), 1), p)
 	if err != nil || got.Rating != "low" {
 		t.Errorf("rating = %q, %v; want low, read the second time", got.Rating, err)
 	}
@@ -184,7 +184,7 @@ func TestRatingReadAgainHasItsOwnDeadline(t *testing.T) {
 	dir := t.TempDir()
 	fakeBins(t, dir, map[string]string{"gh": "sleep 30"})
 	began := time.Now()
-	_, err := rating(withGHRetry(context.Background()), pr{Head: "abc", Checks: []check{{Context: ratingStatus}}})
+	_, err := rating(withGHRetries(context.Background(), 1), pr{Head: "abc", Checks: []check{{Context: ratingStatus}}})
 	if took := time.Since(began); err == nil || took > 12*time.Second {
 		t.Errorf("rating with gh stalled: %v after %s, want an error within twice 3s and the 2s wait", err, took)
 	}

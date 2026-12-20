@@ -221,7 +221,7 @@ func holdSweep(ctx context.Context) (*os.File, error) {
 func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, rounds map[int]int) error {
 	nums, err := slices.Clone(s.PR), error(nil)
 	if len(nums) == 0 {
-		nums, err = sweepable(withGHRetries(ctx, 2))
+		nums, err = sweepable(ctx)
 	}
 	if err != nil {
 		if ctx.Err() != nil || s.T == 0 || s.final {
@@ -817,7 +817,7 @@ func (s Sweep) lastPRs(ctx context.Context) ([]int, error) {
 		only, err := s.scopePRs(ctx)
 		return slices.Collect(maps.Keys(only)), err
 	}
-	return sweepable(withGHRetries(ctx, 2))
+	return sweepable(ctx)
 }
 
 // reread is the last pass of a timed sweep that ends before its time is up
@@ -2418,10 +2418,10 @@ func (s Sweep) watchCI(ctx context.Context, n string) (none bool) {
 }
 
 // sweepable is the numbers of the repo's open PRs, drafts left out: the PRs
-// a sweep takes.
+// a sweep takes. GitHub is asked up to three times.
 func sweepable(ctx context.Context) ([]int, error) {
 	var open []pr
-	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,isDraft"); err != nil {
+	if err := ghJSON(withGHRetries(ctx, 2), &open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,isDraft"); err != nil {
 		return nil, err
 	}
 	var nums []int

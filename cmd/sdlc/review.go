@@ -82,7 +82,7 @@ func author(login, body string) string {
 
 // named is the bot, or claude, named name, and whether there is one.
 func named(name string) (bot, bool) {
-	all := everyone()
+	all := append(slices.Clip(bots), claude) // every reviewer: the bots and claude
 	if i := slices.IndexFunc(all, func(b bot) bool { return b.name == name }); i >= 0 {
 		return all[i], true
 	}
@@ -99,11 +99,6 @@ func fee(name string) float64 {
 func page(name string) string {
 	b, _ := named(name)
 	return b.page
-}
-
-// everyone is every reviewer: the bots and claude.
-func everyone() []bot {
-	return append(slices.Clip(bots), claude)
 }
 
 // resumes is the date a notice says reviews resume on, as cubic's does.

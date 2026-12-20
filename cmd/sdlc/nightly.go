@@ -252,7 +252,7 @@ func blamedPRs(prs []string) string {
 		num, by, _ := strings.Cut(p, "\x00")
 		named[i] = num + " (reviewed by " + by + ")"
 	}
-	return strings.Join(named[:len(named)-1], ", ") + " and " + named[len(named)-1]
+	return list(named)
 }
 
 // unseen asks a model, of each escape in es, whether a reviewer reading the

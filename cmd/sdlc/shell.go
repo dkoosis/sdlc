@@ -59,11 +59,6 @@ type ghMore struct{}
 // ghRetryWait is how long a failed gh call waits before it runs again.
 const ghRetryWait = 2 * time.Second
 
-// withGHRetry is ctx, under which each gh call that fails runs once more.
-func withGHRetry(ctx context.Context) context.Context {
-	return withGHRetries(ctx, 1)
-}
-
 // withGHRetries is ctx, under which each gh call that fails runs up to more
 // times again.
 func withGHRetries(ctx context.Context, more int) context.Context {
