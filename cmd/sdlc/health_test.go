@@ -477,6 +477,8 @@ func TestScenarioHealthSpecialists(t *testing.T) {
 	w.write("projects/dk/py/README.md", lines(300))
 	w.must(py, "git", "add", "-A")
 	w.must(py, "git", "commit", "-q", "-m", "feat: a and b")
+	// the checkout lacks setup.cfg, which main holds: the probe reads main, as the review does
+	must(t, os.Remove(py+"/setup.cfg"))
 	health := func(args ...string) string {
 		t.Helper()
 		out, err := w.run(py, "", sdlcBin, append([]string{"health", "--root", root}, args...)...)
@@ -509,6 +511,24 @@ func TestScenarioHealthSpecialists(t *testing.T) {
 	}
 	if argv, _ := os.ReadFile(w.dir + "/claude.argv"); !strings.Contains(string(argv), "--model sonnet") {
 		t.Errorf("py-run did not run on the model its file names:\n%s", argv)
+	}
+}
+
+// TestSpecialistProbe: applies_when loses only its one outer pair of quotes,
+// so a probe's own quotes and escapes reach sh as written.
+func TestSpecialistProbe(t *testing.T) {
+	for in, want := range map[string]string{
+		`"rg -q --files -g'*_test.go'"`: `rg -q --files -g'*_test.go'`,
+		`'grep -q "psycopg" setup.cfg'`: `grep -q "psycopg" setup.cfg`,
+		`'it''s'`:                       `it's`,
+		`"grep -q 'a\|b' x"`:            `grep -q 'a\|b' x`,
+		`test -f "x"`:                   `test -f "x"`,
+	} {
+		f := t.TempDir() + "/l.md"
+		must(t, os.WriteFile(f, []byte("---\nname: l\napplies_when: "+in+"\n---\n"), 0o644))
+		if got := specialistProbe(f); got != want {
+			t.Errorf("applies_when: %s is read as %q, want %q", in, got, want)
+		}
 	}
 }
 

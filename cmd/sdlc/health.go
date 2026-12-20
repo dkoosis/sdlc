@@ -716,8 +716,17 @@ func (h Health) week(ctx context.Context, dir string, lintbrush func() (string, 
 // matched, most changed first, capped as the bug audit caps its packages.
 // lines is what changed in the files any of them matched.
 func (h Health) specialists(ctx context.Context, wk repoWeek, lintbrush string, atMain map[string]bool) (rs []healthReview, lines int) {
+	var remove func()
 	files, _ := filepath.Glob(filepath.Join(lintbrush, "linters", "*.md")) // sorted by name
 	counted := map[string]bool{}
+	// the probes run in a scratch tree of main, which the reviews read, made for the first
+	var tree string
+	var treeErr error
+	defer func() {
+		if remove != nil {
+			remove()
+		}
+	}()
 	for _, f := range files {
 		paths, err := specialistPaths(f)
 		if err != nil || len(paths) == 0 {
@@ -742,7 +751,13 @@ func (h Health) specialists(ctx context.Context, wk repoWeek, lintbrush string, 
 		}
 		r := healthReview{name: strings.TrimSuffix(filepath.Base(f), ".md"), file: filepath.Join("linters", filepath.Base(f))}
 		if probe := specialistProbe(f); probe != "" {
-			_, err := commandIn(ctx, wk.dir, "sh", "-c", probe)
+			if tree == "" && treeErr == nil {
+				tree, remove, treeErr = scratchTree(ctx, wk.dir, "sdlc-probe-", wk.ref)
+			}
+			err := treeErr
+			if err == nil {
+				_, err = commandIn(ctx, tree, "sh", "-c", probe)
+			}
 			if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 1 {
 				continue
 			} else if err != nil {
