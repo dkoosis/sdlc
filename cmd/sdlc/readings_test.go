@@ -306,10 +306,12 @@ func TestScenarioHealthEpicProgress(t *testing.T) {
 // lead: row; a repo whose merged PRs carry no simplify line keeps not read,
 // a repo with no PR merged in the week, or no remote, keeps no row, a gh
 // failure keeps not read on one line, and --dry-run keeps none
-// (sdlc-4uqt.3). The fake gh's merged list per repo is
+// (sdlc-4uqt.3). The reading is ranked with the repo's others, so health
+// names it worst when it rose most against its direction (sdlc-4o2t.6).
+// The fake gh's merged list per repo is
 // $WORLD/gh/pr-list-merged-<repo>; merged-fails-<repo> is an injected fault.
 func TestScenarioHealthBloatReading(t *testing.T) {
-	w, root := readingsWorld(t, map[string]string{"cuts": "", "bare": "", "quiet": "", "earlier": "", "broken": "", "local": ""})
+	w, root := readingsWorld(t, map[string]string{"cuts": "cat readings", "bare": "", "quiet": "", "earlier": "", "broken": "", "local": ""})
 	for _, name := range []string{"cuts", "bare", "quiet", "earlier", "broken"} {
 		w.must(root+"/dk/"+name, "git", "remote", "add", "origin", "https://github.com/dk/"+name+".git")
 	}
@@ -328,27 +330,38 @@ func TestScenarioHealthBloatReading(t *testing.T) {
 	w.write("gh/pr-list-merged-local", `[{"number":7,"mergedAt":"`+at(1)+`","body":"`+body(1, 2)+`"}]`)
 	w.write("gh/merged-fails-broken", "")
 	w.write("gh/pr-list-merged-quiet", `[{"number":5,"mergedAt":"`+at(10)+`","body":"`+body(1, 10)+`"}]`)
+	w.write("projects/dk/cuts/readings", starLine("throughput", "12", "up", ""))
+	cuts := root + "/dk/cuts"
+	w.write("state/sdlc/health/readings.tsv",
+		days(9)+"\t"+cuts+"\t"+strings.TrimSuffix(starLine("throughput", "10", "up", days(9)), "\n")+"\n"+
+			days(9)+"\t"+cuts+"\t"+strings.TrimSuffix(starLine("documents hold: dead references", "0", "down", days(9)), "\n")+"\n"+
+			days(9)+"\t"+cuts+"\t"+strings.TrimSuffix(starLine("bloat (% of added lines cut)", "3", "down", days(9)), "\n")+"\n")
 	ledger := w.dir + "/state/sdlc/health/readings.tsv"
 	bloat := func() map[string]string {
 		got := map[string]string{}
 		for _, l := range readLines(ledger) {
-			if len(l) == 9 && l[2] == "lead: bloat (% of added lines cut)" && l[0] == days(0) {
+			if len(l) == 9 && l[2] == "bloat (% of added lines cut)" && l[0] == days(0) {
 				got[strings.TrimPrefix(l[1], root+"/dk/")] = l[3]
 			}
 		}
 		return got
 	}
-	health := func(args ...string) {
+	health := func(args ...string) string {
 		t.Helper()
-		if out, err := w.run(w.work, "", sdlcBin, append([]string{"health", "--root", root, "--go-releases", releases.URL}, args...)...); err != nil {
+		out, err := w.run(w.work, "", sdlcBin, append([]string{"health", "--root", root, "--go-releases", releases.URL}, args...)...)
+		if err != nil {
 			t.Fatalf("sdlc health: %v\n%s", err, out)
 		}
+		return out
 	}
 	health("--dry-run")
 	if got := bloat(); len(got) != 0 {
 		t.Errorf("--dry-run kept bloat rows: %v", got)
 	}
-	health()
+	out := health()
+	if line := "dk/cuts: North Star: 2 of 3 readings moving the right way; worst: bloat (% of added lines cut), 3 to 6; weekly swing unknown.\n"; !strings.Contains(out, line) {
+		t.Errorf("no line %q:\n%s", line, out)
+	}
 	want := map[string]string{"cuts": "6", "bare": "not read: no PR merged this week carries a simplify line", "earlier": "30",
 		"broken": "not read: gh pr list --state merged --search merged:>=" + days(7) + " --limit 500 --json number,body,mergedAt: exit status 4: To get started with GitHub CLI, please run: gh auth login Alternatively, populate the GH_TOKEN"}
 	if got := bloat(); !maps.Equal(got, want) {
