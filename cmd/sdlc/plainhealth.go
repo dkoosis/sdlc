@@ -5,7 +5,6 @@ import (
 	"math"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -23,15 +22,9 @@ var plainMeasures = []struct{ name, said string }{
 // figure: "0.819 set 3fa2c1d0" was read on question set 3fa2c1d0.
 var questionSet = regexp.MustCompile(`\bset ([0-9a-f]{8})\b`)
 
-var (
-	tourStarted = regexp.MustCompile(`^North Star: tournament on .+ started, ([^:]+):(?: (\d+) variants)?`)
-	tourEnded   = regexp.MustCompile(`^North Star: tournament (\S+) on .+: (the control won|\S+ won)`)
-)
-
 // plainHealth is the health note of the repo at dir in at most three short
 // sentences, with no id or measure name: each plain measure the last
-// weekly run read, against the run before it, and what last night's
-// tournament did. It is "" when the last run read no plain measure or is
+// weekly run read, against the run before it. It is "" when the last run read no plain measure or is
 // older than healthStale; the detailed note then stands (sdlc status -v
 // prints it always).
 func plainHealth(dir string, now time.Time) string {
@@ -59,9 +52,6 @@ func plainHealth(dir string, now time.Time) string {
 	}
 	if len(said) == 0 {
 		return ""
-	}
-	if s := plainNight(dir, now); s != "" {
-		said = append(said, s)
 	}
 	return strings.Join(said, " ")
 }
@@ -105,61 +95,4 @@ func plainMeasure(said, name string, thisRun, earlier []ledgerReading, last time
 		}
 	}
 	return s + "."
-}
-
-// plainNight is what the newest nightly tournament run said of the repo
-// at dir, if it ran today or yesterday: how many variants were tried
-// against the control and whether one beat it, or that none could run;
-// "" when it said nothing of a tournament.
-func plainNight(dir string, now time.Time) string {
-	_, _, night, nightly := lastHealth(dir)
-	t, err := time.ParseInLocation(time.DateOnly, night, time.Local)
-	if err != nil || now.Sub(t) > 48*time.Hour {
-		return ""
-	}
-	tried := map[string]int{} // a tournament's variants beside the control, from any night
-	for _, l := range readLines(healthLogFile()) {
-		if len(l) == 3 && l[1] == realDir(dir) {
-			if m := tourStarted.FindStringSubmatch(strings.TrimPrefix(l[2], nightlyLine)); len(m) > 2 && m[2] != "" {
-				n, _ := strconv.Atoi(m[2])
-				tried[m[1]] = n - 1
-			}
-		}
-	}
-	var started, ended string
-	failed, running := false, false
-	var n int
-	for _, l := range nightly {
-		if m := tourEnded.FindStringSubmatch(l); m != nil {
-			n = tried[m[1]]
-			switch {
-			case m[2] == "the control won":
-				ended = "none beat what we have"
-			case strings.Contains(l, "not shipped"):
-				ended = "one beat what we have but did not ship"
-			default:
-				ended = "one beat what we have and shipped"
-			}
-		} else if m := tourStarted.FindStringSubmatch(l); m != nil {
-			started = m[1]
-		} else if strings.HasPrefix(l, "North Star: no tournament") {
-			failed = failed || !strings.HasSuffix(l, " is still running.")
-			running = running || strings.HasSuffix(l, " is still running.")
-		}
-	}
-	switch {
-	case ended != "" && n > 0:
-		return fmt.Sprintf("Last night %d experiments ran; %s.", n, ended)
-	case ended != "":
-		return "Last night's experiments ended; " + ended + "."
-	case started != "" && tried[started] > 0:
-		return fmt.Sprintf("Last night %d experiments started.", tried[started])
-	case started != "":
-		return "Last night an experiment started."
-	case running:
-		return "Last night's experiments were still being built."
-	case failed:
-		return "Last night no experiment ran; sdlc status -v says why."
-	}
-	return ""
 }

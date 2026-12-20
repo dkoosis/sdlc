@@ -101,7 +101,7 @@ func TestScenarioHealthAsksOnSharpMove(t *testing.T) {
 			t.Errorf("the question is not under the health epic: %+v", parent)
 		}
 		for _, want := range []string{
-			"vault hit rate: 0.84 on " + days(8) + " to 0.50 on " + days(0) + ", 40% against its direction.\nRecommendation: vault hit rate stands: it moved 30% or more in only 0 of its 4 earlier weeks, so this move reads as a real change for a tournament to work on. Confidence: medium; checked: its 4 earlier weekly moves in the readings ledger.\n",
+			"vault hit rate: 0.84 on " + days(8) + " to 0.50 on " + days(0) + ", 40% against its direction.\nRecommendation: vault hit rate stands: it moved 30% or more in only 0 of its 4 earlier weeks, so this move reads as a real change. Confidence: medium; checked: its 4 earlier weekly moves in the readings ledger.\n",
 			"offer coverage: 0.4 on " + days(8) + " to 0.2 on " + days(0) + ", 50% against its direction.\nRecommendation: rewrite offer coverage: it moved 30% or more in 3 of its 4 earlier weeks, so one week's move cannot show a change; read it over more cases or a longer window. Confidence: medium; checked: its 4 earlier weekly moves in the readings ledger.\n",
 		} {
 			if !strings.Contains(q.Description, want) {

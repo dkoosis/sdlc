@@ -228,7 +228,7 @@ type loggedFailure struct{ why, date string }
 // whatever the date: it logs under the date it starts, a Sunday 22:00,
 // runs past midnight, and a Sunday the Mac is off it does not run at all.
 // The nightly run's counts on its own date only, since it logs nothing when
-// it succeeds with no tournament due.
+// its nightly checks succeed with nothing to say.
 func loggedFailures(now time.Time) map[string]loggedFailure {
 	date, failed := map[string]string{}, map[string]loggedFailure{}
 	from := map[string]string{nightlyRun: now.Format(time.DateOnly)}

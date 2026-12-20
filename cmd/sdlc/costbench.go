@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -425,4 +426,21 @@ var _ = addCommand(110, "cost-bench", "Score the builder setup in the folder STA
 
 func (c CostBench) do(ctx context.Context, e env) int {
 	return costBench.run(ctx, e.out, c.Add)
+}
+
+// spentFile is the file health names in BENCH_SPENT for one scoring run of a
+// test bench; a bench that spends model dollars adds each cost to it as it
+// is paid, so a run stopped at its limit has still said what it spent (R61).
+type spentFile struct {
+	mu   sync.Mutex
+	path string // "" when health named none: nothing is kept
+}
+
+func (f *spentFile) add(dollars float64) {
+	if f.path == "" || dollars <= 0 {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_ = os.WriteFile(f.path, []byte(strconv.FormatFloat(readSpent(f.path)+dollars, 'f', -1, 64)), 0o600)
 }

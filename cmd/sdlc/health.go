@@ -31,15 +31,12 @@ type Health struct {
 	Minutes         float64       `default:"30" help:"The longest one review but test-altitude may run, in minutes."`
 	AltitudeMinutes float64       `name:"altitude-minutes" default:"90" help:"The longest test-altitude may run, in minutes: its script runs each test of a package alone, and on sdlc's cmd/sdlc outran 30 minutes under the weekly run's load."`
 	GoReleases      string        `name:"go-releases" default:"https://go.dev/dl/?mode=json" help:"Where the newest stable Go is read, for the weekly stay-current bump."`
-	Tournaments     []string      `name:"tournaments" placeholder:"REPO" help:"Run only the tournament step, in each repo named: read its North Star, keep no reading, and score, go on with or start its tournament while --tournament-dollars covers it (launchd runs it each night, R63). No review, clutter check or bump runs."`
-	Due             bool          `help:"Run the loop check, pull each repo's beads from its Dolt remote, then start whichever of the nightly tournament step, in the repos --tournaments names, and the weekly run is due: the weekly run after Sunday 22:00, the tournament step after 02:00 each night but Monday's, each once (launchd's one sdlc-health job runs it every 15 min). The first run marks both started and starts neither."`
+	Tournaments     []string      `name:"tournaments" placeholder:"REPO" help:"Run only the nightly checks, in each repo named (launchd runs them each night, R56). No review, North Star reading, clutter check or bump runs."`
+	Due             bool          `help:"Run the loop check, pull each repo's beads from its Dolt remote, then start whichever of the nightly checks, in the repos --tournaments names, and the weekly run is due: the weekly run after Sunday 22:00, the nightly checks after 02:00 each night but Monday's, each once (launchd's one sdlc-health job runs it every 15 min). The first run marks both started and starts neither."`
 	Loops           bool          `help:"Run only the loop check, which stops each loop an agent left waiting on a finished job, in a closed session or repeating a newer loop (launchd runs it every 15 min), and nothing else."`
 	ReadingsTimeout time.Duration `name:"readings-timeout" default:"3m" hidden:"" help:"How long make northstar-readings may run in a repo: sdlc's own took 78s on 2026-11-18."`
-	DayLine         string        `name:"day-line" placeholder:"DATE" help:"Run nothing: on a Monday, print one line for each repo the last run read, for dk's day page: how many asks of dk's the ask check filed, each North Star measure better, worse, same, new or not read since 7 days before, the worst, and the tournament or bet on it. Nothing on another day; with no run in the 8 days before DATE, a line on stderr and exit 1."`
+	DayLine         string        `name:"day-line" placeholder:"DATE" help:"Run nothing: on a Monday, print one line for each repo the last run read, for dk's day page: how many asks of dk's the ask check filed, each North Star measure better, worse, same, new or not read since 7 days before, and the worst. Nothing on another day; with no run in the 8 days before DATE, a line on stderr and exit 1."`
 	DryRun          bool          `help:"Say which repos are active, what would run in each and where Bruce would start, and what clutter would be cleared and kept, and read each repo's North Star but keep no reading, and run no review, remove nothing and file nothing. It still fetches origin, so main is current."`
-
-	BenchLimit time.Duration `name:"bench-limit" default:"30m" hidden:"" help:"How long one run of a test bench may take when health scores a tournament (R64)."`
-	Tournament float64       `name:"tournament-dollars" default:"100" help:"The most tournaments on North Star measures may spend in a week, across every repo, in dollars, apart from --dollars, what their test benches spend with the builders': no builder starts that this, less one builder's $5 cap, does not cover, and no scoring it does not cover (R63)."`
 
 	fetched map[string]fetched // each repo's fetch this run, by its dir
 	vault   string             // where the project's terms are read (--vault)
@@ -178,13 +175,12 @@ func (h Health) run(ctx context.Context, out io.Writer) (err error) {
 		}
 		return err
 	}
-	if len(h.Tournaments) > 0 { // the nightly job's tournament step alone
+	if len(h.Tournaments) > 0 { // the nightly job's checks alone
 		var failed []string
 		h.failed = &failed
-		h.northStar(ctx, out, start)
 		h.nightly(ctx, out, start)
 		if len(failed) > 0 { // so launchd records the failure, and the job check tells dk
-			return fmt.Errorf("the tournament step failed in %d repos: %s", len(failed), strings.Join(failed, "; "))
+			return fmt.Errorf("the nightly checks failed in %d repos: %s", len(failed), strings.Join(failed, "; "))
 		}
 		return nil
 	}
@@ -1042,13 +1038,13 @@ func healthLine(dir string) string {
 	return healthSaid(lastHealth(dir))
 }
 
-// nightlyLine starts a health log line the nightly tournament run wrote
+// nightlyLine starts a health log line the nightly checks wrote
 // (--tournaments): it adds to the last weekly run's lines and replaces none.
 const nightlyLine = "nightly: "
 
 // lastHealth is the last date the health log holds a weekly run's lines
 // for the repo at dir, and those lines; then the date and lines of the
-// newest nightly tournament run after it. Each date is "" with none.
+// newest nightly checks after it. Each date is "" with none.
 func lastHealth(dir string) (date string, lines []string, night string, nightly []string) {
 	dir = realDir(dir)
 	for _, l := range readLines(healthLogFile()) {

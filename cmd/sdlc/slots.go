@@ -12,7 +12,7 @@ import (
 )
 
 // machineBuilders is the most builders that run at once on this machine,
-// across every repo's sweep and sdlc health's tournaments: review, not the
+// across every repo's sweep and sdlc health's Bruce: review, not the
 // machine, is the limit (sdlc-6z12).
 const machineBuilders = 5
 

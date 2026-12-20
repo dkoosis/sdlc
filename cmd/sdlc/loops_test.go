@@ -248,8 +248,8 @@ func TestHealthLoopsBanner(t *testing.T) {
 
 // TestHealthPlist: deploy/ holds one launchd job, com.dk.sdlc-health, whose
 // program is bin/sdlc-health, so Login Items lists one sdlc-health: it
-// wakes every 900 seconds and runs sdlc health --due, naming the nightly
-// tournament step's repos. install.sh loads it and boots out and removes
+// wakes every 900 seconds and runs sdlc health --due, naming the
+// nightly checks' repos. install.sh loads it and boots out and removes
 // the three jobs it replaced.
 func TestHealthPlist(t *testing.T) {
 	plists, _ := filepath.Glob("../../deploy/*.plist")
@@ -291,7 +291,7 @@ func TestHealthPlist(t *testing.T) {
 
 // TestHealthDue: sdlc health --due, every 15 minutes, runs the loop check
 // and starts each run whose time has come since it last started, once: the
-// weekly run after Sunday 22:00, the tournament step in the repos named
+// weekly run after Sunday 22:00, the nightly checks in the repos named
 // after 02:00 each night but Monday's. Its first run starts neither.
 func TestHealthDue(t *testing.T) {
 	bin := t.TempDir()

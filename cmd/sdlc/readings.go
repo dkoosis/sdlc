@@ -46,45 +46,17 @@ type ledgerReading struct {
 }
 
 // northStar runs make northstar-readings in each repo that has it, keeps its
-// readings in the ledger unless dry, and says the repo's worst measure. With
-// --tournaments it reads only the repos named, keeps no reading, since the
-// ledger's rows are a week apart (R62), and runs the tournament step alone.
+// readings in the ledger unless dry, and says the repo's worst measure.
 func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 	repos, _ := h.repos()
-	nightly := len(h.Tournaments) > 0
-	if nightly {
-		repos = h.Tournaments
-	}
 	ledger, bad := readLedger()
 	for _, dir := range repos {
-		if nightly {
-			_, _ = h.fetch(ctx, dir) // a tournament starts from origin/main
-		}
-		line, worse, cands, now := h.repoNorthStar(ctx, dir, start, ledger, bad)
-		if nightly {
-			if lines := h.tournament(ctx, dir, cands, start); lines != "" {
-				for line := range strings.SplitSeq(lines, "\n") {
-					h.say(out, start, dir, line)
-				}
-			} else if !hasReadings(dir) || len(now) == 0 {
-				h.say(out, start, dir, line) // why it has no readings
-			}
-			continue
-		}
-		unbenched := unbenchedWorst(worse)
+		line, now := h.repoNorthStar(ctx, dir, start, ledger, bad)
 		h.say(out, start, dir, line)
 		if len(now) > 0 {
 			for _, said := range progressLines(ctx, dir, now, ledger[realDir(dir)], start) {
 				h.say(out, start, dir, said)
 			}
-		}
-		if hasReadings(dir) {
-			for _, said := range h.bets(ctx, dir, now, ledger[realDir(dir)], start) {
-				h.say(out, start, dir, said)
-			}
-		}
-		for _, said := range h.closeWon(ctx, dir) {
-			h.say(out, start, dir, said)
 		}
 		for _, said := range h.cutStalledLoops(ctx, dir, now, ledger[realDir(dir)], start) {
 			h.say(out, start, dir, said)
@@ -94,16 +66,8 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 				h.say(out, start, dir, asked)
 			}
 		}
-		for _, said := range h.testBenches(ctx, dir, unbenched, start) {
-			h.say(out, start, dir, said)
-		}
-		if lines := h.tournament(ctx, dir, cands, start); lines != "" {
-			for line := range strings.SplitSeq(lines, "\n") {
-				h.say(out, start, dir, line)
-			}
-		}
 	}
-	if !nightly && !h.DryRun {
+	if !h.DryRun {
 		h.keepDue(ctx, repos, start)
 	}
 }
@@ -136,59 +100,19 @@ func (h Health) keepDue(ctx context.Context, repos []string, start time.Time) {
 	_ = appendLedger([][]string{{day, realDir(self), dueReading, value, dirDown, day, "bd", "sdlc status --due --count", ""}}) // unsaid, as the bead asks: a row not written shows as a week missing
 }
 
-// worstReading is a repo's worst measure that moved against its direction:
-// the seven fields make northstar-readings printed for it, and its value 28
-// days before.
-type worstReading struct {
-	fields []string
-	then   string
-}
-
-// tournamentMeasures is each measure of now a tournament may run on: one read, with a
-// figure and a test bench not marked broken, not a guardrail, whether or not it moved
-// against its direction. Those that moved come first, the worst first, then
-// the rest in the target's order, each with its value 7 days before, ""
-// with none.
-func tournamentMeasures(now []ledgerReading, printed [][]string, moves []move, earlier []ledgerReading, start time.Time) []worstReading {
-	today := runDay(start)
-	var out []worstReading
-	add := func(i int, then string) {
-		if w := (worstReading{printed[i], then}); w.benched() && !w.guardrail() {
-			out = append(out, w)
-		}
-	}
-	moved := map[int]bool{}
-	for _, m := range moves {
-		moved[m.i] = true
-		add(m.i, m.then)
-	}
-	for i, r := range now {
-		_, ok := figure(r.value)
-		read, _ := time.Parse(time.DateOnly, r.read)
-		if moved[i] || !isMeasure(r.name) || !ok || today.Sub(read) > staleReading {
-			continue
-		}
-		before, _ := readingBefore(earlier, r.name, today, compareDays)
-		add(i, before.value)
-	}
-	return out
-}
-
 // repoNorthStar reads the repo at dir's North Star, appends its readings to
-// the ledger unless dry or run with --tournaments, and is its line, the
-// measures that moved against their direction, the worst first, each
-// measure a tournament may run on (tournamentMeasures), and the readings it took. A
+// the ledger unless dry, and is its line and the readings it took. A
 // reading it cannot take appends nothing.
-func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, ledger map[string][]ledgerReading, bad map[string]int) (string, []worstReading, []worstReading, []ledgerReading) {
+func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, ledger map[string][]ledgerReading, bad map[string]int) (string, []ledgerReading) {
 	if !hasReadings(dir) {
-		return "North Star not read: no make northstar-readings.", nil, nil, nil
+		return "North Star not read: no make northstar-readings.", nil
 	}
 	repo := realDir(dir)
 	if n, ok := bad[repo]; ok {
-		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger()), nil, nil, nil
+		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger()), nil
 	}
 	if n, ok := bad[""]; ok {
-		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger()), nil, nil, nil
+		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger()), nil
 	}
 	printed, why := h.readingsOf(ctx, dir)
 	if why == "" && failedReading(printed) { // a source that did not answer gets one more try (sdlc-0ldn)
@@ -197,41 +121,35 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 		} // a second run that fails keeps the first's readings, its failure named
 	}
 	if why != "" {
-		return why, nil, nil, nil
+		return why, nil
 	}
 	day := start.Format(time.DateOnly)
 	var rows [][]string
 	var now []ledgerReading
-	printedRows := [][]string{}
 	for line := range strings.SplitSeq(printed, "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
 		f := strings.Split(line, "\t")
 		if len(f) != readingFields {
-			return fmt.Sprintf("North Star not read: make northstar-readings printed a line of %d fields, not %d.", len(f), readingFields), nil, nil, nil
+			return fmt.Sprintf("North Star not read: make northstar-readings printed a line of %d fields, not %d.", len(f), readingFields), nil
 		}
 		if _, err := time.Parse(time.DateOnly, f[3]); err != nil {
-			return fmt.Sprintf("North Star not read: make northstar-readings printed a date it cannot read, %q.", f[3]), nil, nil, nil
+			return fmt.Sprintf("North Star not read: make northstar-readings printed a date it cannot read, %q.", f[3]), nil
 		}
 		rows = append(rows, append([]string{day, repo}, f...))
 		now = append(now, ledgerReading{runDay(start), f[0], f[1], f[2], f[3], f[4]})
-		printedRows = append(printedRows, f)
 	}
 	if len(now) == 0 {
-		return "North Star not read: make northstar-readings printed no reading.", nil, nil, nil
+		return "North Star not read: make northstar-readings printed no reading.", nil
 	}
-	if !h.DryRun && len(h.Tournaments) == 0 {
+	if !h.DryRun {
 		if err := appendLedger(rows); err != nil {
-			return "North Star not read: the ledger was not written: " + err.Error() + ".", nil, nil, nil
+			return "North Star not read: the ledger was not written: " + err.Error() + ".", nil
 		}
 	}
-	line, moves := rankLine(now, ledger[repo], start)
-	worse := make([]worstReading, 0, len(moves))
-	for _, m := range moves {
-		worse = append(worse, worstReading{printedRows[m.i], m.then})
-	}
-	return line, worse, tournamentMeasures(now, printedRows, moves, ledger[repo], start), now
+	line, _ := rankLine(now, ledger[repo], start)
+	return line, now
 }
 
 // readingsOf is what make northstar-readings prints in the repo at dir, or
@@ -266,30 +184,6 @@ func failedReading(printed string) bool {
 		}
 	}
 	return false
-}
-
-// benched is whether w's reading names a test bench not marked broken.
-func (w worstReading) benched() bool {
-	bench := strings.TrimSpace(w.fields[6])
-	return bench != "" && !strings.HasPrefix(bench, "broken")
-}
-
-// guardrail is whether w's measure is held flat, a guardrail: no tournament
-// or test bench moves it, as it has no better way to go.
-func (w worstReading) guardrail() bool { return w.fields[2] == dirFlat }
-
-// unbenchedWorst is the measures of worse, guardrails aside, from the worst down to the
-// first whose reading names a test bench (R63): a worse measure with no bench
-// gets one built and stops no tournament on the others. When none has a
-// bench, it is every one of worse.
-func unbenchedWorst(worse []worstReading) []worstReading {
-	worse = slices.DeleteFunc(slices.Clone(worse), worstReading.guardrail)
-	for i := range worse {
-		if worse[i].benched() {
-			return worse[:i+1]
-		}
-	}
-	return worse
 }
 
 // worstLine is the line naming the worst of the readings now, against the

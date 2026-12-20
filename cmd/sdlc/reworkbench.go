@@ -77,7 +77,7 @@ func benchInputs(cases, held string) (setup, dir string, limit time.Duration) {
 	}
 	limit, err := time.ParseDuration(os.Getenv("BENCH_LIMIT"))
 	if err != nil {
-		limit = 30 * time.Minute // health's default --bench-limit
+		limit = 30 * time.Minute // a bench run's default limit
 	}
 	return setup, dir, limit
 }

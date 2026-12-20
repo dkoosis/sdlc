@@ -211,17 +211,6 @@ func shipStep(id string) string {
 	return "3. Stage the work, write its message and body with /sdlc:ship, and commit and open the PR: sdlc ship --commit <file> --closes " + id + ". Do not merge it. " + shipGate + "\n"
 }
 
-// variantPrompt is the sweep's builder prompt for a tournament's variant
-// bead b, told to stop before sdlc ship: sdlc health scores the variants
-// and ships only the winner.
-func variantPrompt(b bead, terms string, scorer []string) string {
-	step := "3. Stop before sdlc ship: commit the work on this branch, and push nothing and open no PR. This bead is one variant of a tournament; sdlc health scores each variant on the measure's test bench and ships only the winner.\n"
-	if len(scorer) > 0 {
-		step += "The test bench's command, scorer and cases are " + strings.Join(scorer, ", ") + ". Change none of them: health undoes every change to them before it scores this variant. If the bench cannot see your change, say so in your last message.\n"
-	}
-	return strings.Replace(buildPrompt(b, "", terms, limitsPrompt(variantLimit.Minutes(), builderDollars)), shipStep(b.ID), step, 1)
-}
-
 // shipGate is what a builder is told of ship's refusals (sdlc-c6t.3).
 const shipGate = "sdlc ship runs make check and a pre-push review first, and pushes nothing while make check fails, the review prints a P1 or P2, or it judges an acceptance clause not met: " +
 	"fix each in a commit, or ship again with --despite '<finding title or the clause>: <why it stands>' for each you decline."

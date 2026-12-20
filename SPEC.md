@@ -39,7 +39,7 @@ Each section is a file under `spec/`; no two hold the same number.
 - [Working while dk is away: Health](spec/health.md)
 - [Working while dk is away: Dependency bumps](spec/dependency-bumps.md)
 - [Working while dk is away: Hooks](spec/hooks.md)
-- [Working while dk is away: North Star readings and tournaments](spec/tournaments.md)
+- [Working while dk is away: North Star readings](spec/readings.md)
 
 ## Decision rules
 
