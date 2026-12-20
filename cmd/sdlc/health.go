@@ -27,7 +27,7 @@ type Health struct {
 	Lines           int           `default:"100" help:"The fewest code lines changed on main in --days for a repo to be reviewed. Only non-test Go source counts: not tests, config, scripts, docs/, .beads/, testdata/, generated files, or the commits of bots and of chore, ci, build, docs, style and test."`
 	Dollars         float64       `default:"30" help:"The most the whole run may spend, in dollars: it stops before a review when less than $1 is left."`
 	RunDollars      float64       `default:"5" help:"The most one review may spend, in dollars."`
-	Arete           float64       `name:"arete-dollars" default:"10" help:"The most one arete review, run once per 28 days a repo, may spend, in dollars."`
+	Arete           float64       `name:"arete-dollars" default:"10" help:"The most one arete review, run in a repo once 25 PRs have merged to its main since it last ran there, may spend, in dollars."`
 	Bruce           float64       `name:"bruce-dollars" default:"10" help:"The most Bruce, started on a repo's health epic when it holds a bead to build, may spend, in dollars: reviews stop at --dollars less this and less one builder's $5 cap, so he starts and his sweep's builders may spend what is left once his is kept, at least one builder's cap."`
 	Minutes         float64       `default:"30" help:"The longest one review but test-altitude may run, in minutes."`
 	AltitudeMinutes float64       `name:"altitude-minutes" default:"90" help:"The longest test-altitude may run, in minutes: its script runs each test of a package alone, and on sdlc's cmd/sdlc outran 30 minutes under the weekly run's load."`
@@ -204,13 +204,14 @@ func (h Health) run(ctx context.Context, out io.Writer) (err error) {
 	var failed error
 	h.asks(ctx, out, start, &spent, &most) // what dk asked for that no bead carries (R79)
 	// review runs a review check in each repo where it is due, each review
-	// capped at dollars: key names it in the state file, days is how often it runs.
-	review := func(key, label string, days int, dollars float64, reviews func(repoWeek) []healthReview) {
+	// capped at dollars: key names it in the state file, prs is how many PRs
+	// merged to main since it last ran make it due, 0 for any change.
+	review := func(key, label string, prs int, dollars float64, reviews func(repoWeek) []healthReview) {
 		if stop != "" || failed != nil {
 			return // the cap is spent, or no review can run
 		}
 		weekly := key == "reviewed"
-		due := h.due(ctx, out, start, key, label, days, weeks, state)
+		due := h.due(ctx, out, start, key, label, prs, weeks, state)
 		if !h.DryRun && len(due) > 0 && lintbrush == "" {
 			if lintbrush, failed = findLintbrush(ctx); failed != nil {
 				return
@@ -244,7 +245,8 @@ func (h Health) run(ctx context.Context, out io.Writer) (err error) {
 		}
 	}
 	review("reviewed", "weekly reviews", 0, h.RunDollars, h.reviews)
-	review("arete", "arete", 28, h.Arete, func(wk repoWeek) []healthReview {
+	const aretePRs = 25 // arete runs after every 25 PRs merged to a repo's main (R56)
+	review("arete", "arete", aretePRs, h.Arete, func(wk repoWeek) []healthReview {
 		if !wk.goRepo {
 			return nil // arete reads Go only
 		}
@@ -309,11 +311,11 @@ func (h Health) active(ctx context.Context, out io.Writer, start time.Time) []re
 // due is the repos of weeks where the check key is due, the one it ran in longest ago
 // first, then the most changed, so a cap that covers few repos a week still
 // reaches each in turn. A dry run says why each other is not due.
-func (h Health) due(ctx context.Context, out io.Writer, start time.Time, key, label string, days int, weeks []repoWeek, state [][]string) []repoWeek {
+func (h Health) due(ctx context.Context, out io.Writer, start time.Time, key, label string, prs int, weeks []repoWeek, state [][]string) []repoWeek {
 	var due []repoWeek
 	for i := range weeks {
 		wk := &weeks[i]
-		if why := notDue(ctx, *wk, key, days, state, start); why == "" {
+		if why := notDue(ctx, *wk, key, prs, state, start); why == "" {
 			due = append(due, *wk)
 		} else if h.DryRun {
 			h.say(out, start, wk.dir, label+" not due: "+why)
@@ -325,18 +327,14 @@ func (h Health) due(ctx context.Context, out io.Writer, start time.Time, key, la
 }
 
 // notDue is why the check key is not due in wk's repo at now, or "" when it
-// is: it is due once days have passed since it last ran there (12 hours early,
-// so a weekly job that starts a little sooner, or across a clock change, still
-// finds it due) and main has changed since.
-func notDue(ctx context.Context, wk repoWeek, key string, days int, state [][]string, now time.Time) string {
+// is: it is due once prs PRs have merged to main since it last ran there, or
+// with prs 0, once main has changed since. How long ago it ran does not count.
+func notDue(ctx context.Context, wk repoWeek, key string, prs int, state [][]string, now time.Time) string {
 	at, tip := stateAt(state, wk.dir, key)
 	if at.IsZero() {
 		return ""
 	}
 	ago := plural(int(now.Sub(at)/(24*time.Hour)), "day") + " ago"
-	if days > 0 && now.Sub(at) < time.Duration(days)*24*time.Hour-12*time.Hour {
-		return fmt.Sprintf("ran %s, every %d", ago, days)
-	}
 	// each commit on main's first-parent line is a PR merged, or squashed, to it
 	count := []string{"rev-list", "--count", "--first-parent", tip + ".." + wk.ref}
 	if tip == "" {
@@ -347,8 +345,10 @@ func notDue(ctx context.Context, wk repoWeek, key string, days int, state [][]st
 	switch {
 	case err != nil || convErr != nil:
 		return "" // main no longer holds the commit it ran on
-	case merged == 0:
+	case prs == 0 && merged == 0:
 		return "main unchanged since it ran " + ago
+	case merged < prs:
+		return fmt.Sprintf("%d of %d PRs merged since it ran %s", merged, prs, ago)
 	}
 	return ""
 }
@@ -838,8 +838,7 @@ func (h Health) reviews(wk repoWeek) []healthReview {
 // reviewRepo runs rs in a scratch worktree of wk's main and files what they
 // find; stop is the line that ends the job when the cap is reached. Each
 // review whose claude started, failed or not, is dated start, the time the job began, so
-// a weekly job finds arete due again on the 28th day and a failed one is not
-// paid again until then.
+// a failed arete is not paid again until 25 more PRs have merged.
 func (h Health) reviewRepo(ctx context.Context, wk repoWeek, key string, dollars float64, rs []healthReview, lintbrush string, start time.Time, spent *float64) (said string, cost float64, stop string) {
 	tree, remove, err := scratchTree(ctx, wk.dir, "sdlc-health-", wk.ref)
 	if err != nil {
@@ -1298,7 +1297,7 @@ func realDir(dir string) string {
 }
 
 // sdlc health is one of the commands; its place orders --help.
-var _ = addCommand(90, "health", "Review each repo whose main changed: for each git repo under --root/*/* with --lines code lines changed in --days, run lintbrush's test-altitude, test-effectiveness and bug-audit pass 1 on the packages that changed, and arete once per 28 days, and file each real finding as a bead under the repo's health epic. One line a repo, also kept for sdlc status.", func() cmd { return &Health{} })
+var _ = addCommand(90, "health", "Review each repo whose main changed: for each git repo under --root/*/* with --lines code lines changed in --days, run lintbrush's test-altitude, test-effectiveness and bug-audit pass 1 on the packages that changed, and arete once 25 PRs have merged to a repo's main since it last ran there, and file each real finding as a bead under the repo's health epic. One line a repo, also kept for sdlc status.", func() cmd { return &Health{} })
 
 func (h Health) do(ctx context.Context, e env) int {
 	h.vault = e.vault
