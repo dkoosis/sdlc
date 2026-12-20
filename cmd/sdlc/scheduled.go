@@ -101,7 +101,7 @@ func (h Health) scheduled(out io.Writer, now time.Time, spawn spawner) error {
 		key  string
 		at   runClock
 		args []string
-	}{{weeklyRun, weeklyAt, nil}, {nightlyRun, nightlyAt, tournamentArgs(h.Tournaments)}} {
+	}{{weeklyRun, weeklyAt, nil}, {nightlyRun, nightlyAt, nightlyArgs(h.Tournaments)}} {
 		if len(r.args) == 0 && r.key == nightlyRun {
 			continue // no repo named
 		}
@@ -134,7 +134,7 @@ func (h Health) scheduled(out io.Writer, now time.Time, spawn spawner) error {
 	return errors.Join(errs...)
 }
 
-func tournamentArgs(repos []string) []string {
+func nightlyArgs(repos []string) []string {
 	args := make([]string, 0, 2*len(repos))
 	for _, r := range repos {
 		args = append(args, "--tournaments", r)

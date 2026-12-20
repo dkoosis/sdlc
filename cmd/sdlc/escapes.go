@@ -229,8 +229,7 @@ func squashMerges(ctx context.Context) (map[string]string, error) {
 // fixBlame is, for each file diff (the fix merged as hash) changed, the
 // lines it deleted or changed (unextended), each blamed at hash's parent,
 // SZZ style, on the commit that wrote it, or of a line changed in part, on
-// the commit that wrote that part (past). readFixes and the rework bench
-// both blame here, so the bench's cases are the escapes --outcomes counts.
+// the commit that wrote that part (past). readFixes blames here.
 func fixBlame(ctx context.Context, hash, diff string) (map[string][]blameLine, error) {
 	spans := edits(diff)
 	out := map[string][]blameLine{}
@@ -358,7 +357,7 @@ func blamable(path, line string) bool {
 // does what it did (sdlc's fix #801 moved #793's three bd dolt pull lines
 // into doltPull), in its own file or another, even where git kept the new
 // function's copy as an unchanged line (sdlc's fix #845 moved #816's
-// changed(diff, unextended(diff)) loop from reworkbench.go into fixBlame,
+// changed(diff, unextended(diff)) loop into fixBlame,
 // which took over readFixes' own copy). Each such line excuses one old line, and a line with no
 // letter, as a lone "}", none. A line moved within its function, as a
 // reorder does, still blames. So too a Go line the added lines of one hunk,

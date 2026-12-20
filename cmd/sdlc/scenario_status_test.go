@@ -42,7 +42,7 @@ func TestScenarioStatus(t *testing.T) {
 		`{"id":"ex-e.13","title":"notes cache is cleared","status":"closed","parent":"ex-e","issue_type":"task","created_at":"2026-11-01T00:00:13Z","close_reason":"Closed"}`,
 		`{"id":"ex-e.14","title":"notes export to PDF","status":"closed","parent":"ex-e","issue_type":"task","created_at":"2026-11-01T00:00:14Z","close_reason":"won't do: duplicate of ex-e.7"}`,
 		`{"id":"ex-e.15","title":"notes import","status":"closed","parent":"ex-e","issue_type":"task","created_at":"2026-11-01T00:00:15Z","close_reason":"split into ex-e.16 and ex-e.17"}`,
-		`{"id":"ex-e.16","title":"notes variant B","status":"closed","parent":"ex-e","issue_type":"task","created_at":"2026-11-01T00:00:16Z","close_reason":"sdlc health closed tournament ex-e: no variant moved the measure"}`,
+		`{"id":"ex-e.16","title":"notes variant B","status":"closed","parent":"ex-e","issue_type":"task","created_at":"2026-11-01T00:00:16Z","close_reason":"sdlc health closed ex-e.16: no variant moved the measure"}`,
 		`{"id":"ex-e.17","title":"which notes store?","status":"closed","parent":"ex-e","issue_type":"task","created_at":"2026-11-01T00:00:17Z","close_reason":"hold ended: PR #9 merged"}`,
 		`{"id":"ox-1","title":"another epic's bead","status":"open","issue_type":"task"}`,
 		`{"id":"ox-2","title":"a bead whose question waits","status":"open","issue_type":"task"}`,

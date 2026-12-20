@@ -240,7 +240,7 @@ func TestEscapes(t *testing.T) {
 	// So too a line the fix moves into a function it adds in another file,
 	// even where git keeps that function's copy as an unchanged line
 	// (sdlc's fix #845 moved #816's "for path, hunks := range
-	// changed(diff, unextended(diff))" from reworkbench.go into fixBlame,
+	// changed(diff, unextended(diff))" into fixBlame,
 	// which took over readFixes' own copy); a line moved into a function
 	// another file already has still blames (#199), as does a short line
 	// whose like is in another file's new function (#201), and a line whose

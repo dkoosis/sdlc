@@ -61,7 +61,7 @@ func TestHealthJobs(t *testing.T) {
 		lb.WriteString("-\t0\t" + label + "\n")
 	}
 	list := lb.String()
-	appendHealthLog(now, "/Users/dk/Projects/dk/sdlc", nightlyLine+"North Star: no tournament on cost: mnemd did not answer: exit status 2")
+	appendHealthLog(now, "/Users/dk/Projects/dk/sdlc", nightlyLine+"North Star: no reading on cost: mnemd did not answer: exit status 2")
 	// the weekly run starts Sunday 22:00 and logs past midnight under its start's date
 	appendHealthLog(now.AddDate(0, 0, -2), "/Users/dk/Projects/dk/mnemd", "North Star: mnemd did not answer: exit status 2")
 	var sent []string
@@ -81,7 +81,7 @@ func TestHealthJobs(t *testing.T) {
 	check()
 	want := []string{
 		"com.dk.journal-nightly failing since 2026-11-24: has not fired since " + old.Format("01-02 15:04") + ", though due every 24h0m0s",
-		"com.dk.sdlc-health failing since 2026-11-22: mnemd: North Star: mnemd did not answer: exit status 2; nightly: sdlc: North Star: no tournament on cost: mnemd did not answer: exit status 2",
+		"com.dk.sdlc-health failing since 2026-11-22: mnemd: North Star: mnemd did not answer: exit status 2; nightly: sdlc: North Star: no reading on cost: mnemd did not answer: exit status 2",
 		"com.mnemd.nightly failing since 2026-11-23: exit 1: nightly: gog: token expired",
 	}
 	slices.Sort(sent)

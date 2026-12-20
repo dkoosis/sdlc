@@ -173,7 +173,7 @@ func prLines(prs []pr, rework map[int]string) string {
 // reworkReading is the North Star's rework: the share, in percent, of prs
 // (the last 50 merged) that rework reworked.
 func reworkReading(prs []pr, rework map[int]string) starReading {
-	r := starReading{name: "rework (%)", why: "no merged PR", direction: dirDown, source: "gh merged PRs and git log", bench: "bin/sdlc rework-bench"}
+	r := starReading{name: "rework (%)", why: "no merged PR", direction: dirDown, source: "gh merged PRs and git log"}
 	if len(prs) > 0 {
 		r.value = strconv.Itoa(len(rework) * 100 / len(prs))
 	}
