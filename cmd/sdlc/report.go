@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -472,7 +473,11 @@ func northStar(ctx context.Context, root string) link {
 
 // starText is a North Star nug's ★ headline, its bold marks dropped, and
 // the paragraph under it, its lines joined: the first lines of text after
-// the ★, up to a blank line or a heading; "" for each it lacks.
+// the ★, up to a blank line, a heading or a table; "" for each it lacks,
+// and for a bold label in the paragraph's place.
+// heading is a Markdown ATX heading line, trimmed: #s then a space.
+var heading = regexp.MustCompile(`^#{1,6}(\s|$)`)
+
 func starText(src string) (star, para string) {
 	var words []string
 	for l := range strings.Lines(src) {
@@ -482,11 +487,15 @@ func starText(src string) (star, para string) {
 			}
 			continue
 		}
-		f := strings.Fields(l)
-		if len(f) > 0 && strings.HasPrefix(f[0], "#") || len(f) == 0 && len(words) > 0 {
-			break // a heading, or the blank line that ends the paragraph: the measures are not shown
+		t := strings.TrimSpace(l)
+		if t == "" && len(words) > 0 || heading.MatchString(t) || strings.HasPrefix(t, "|") {
+			break // the paragraph's end, a heading or a table: the measures are not shown
 		}
-		words = append(words, f...)
+		words = append(words, strings.Fields(t)...)
 	}
-	return star, strings.Join(words, " ")
+	para = strings.Join(words, " ")
+	if strings.HasPrefix(para, "**") && strings.HasSuffix(para, "**") {
+		para = "" // a label such as **Measures**, not a paragraph
+	}
+	return star, para
 }

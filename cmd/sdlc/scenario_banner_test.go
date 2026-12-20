@@ -79,6 +79,10 @@ func TestScenarioBanner(t *testing.T) {
 			t.Errorf("want the headline bold and the paragraph plain: %q", l)
 		}
 	}
+	w.write("north-star.md", "---\nkind: project/north-star\nproject: work\n---\n★ **the work ships**\n\n**Measures**\n\n| m | d |\n")
+	if report, _ := w.sdlc(""); !strings.Contains(report, "▌ ★ the work ships\n\n") {
+		t.Errorf("a North Star with a label and no paragraph: want the headline alone:\n%s", report)
+	}
 	page := w.dir + "/vault/projects/work/_index.md"
 	w.write("north-star.md", "---\nkind: project/north-star\nproject: other\n---\n★ **not this repo's**\n")
 	w.write("pages"+w.work+".json", fmt.Sprintf(goalBulletLines, page))
