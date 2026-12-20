@@ -41,6 +41,16 @@ So that: "deployment frequency": one call replaces the five steps sessions did b
 - It MUST run, without -short, each test the ticked clauses name, and refuse on red.
 - It MUST then run each such test added or changed on the branch against origin/main with the branch's test files, and refuse one that passes there, naming it as under-specified, unless `--despite 'tests: <why>'` declines it. A later ship MUST skip one an earlier ship of the branch judged, red or declined, whose lines have not changed since (R40).
 - A run that cannot start refuses nothing and says so.
-- In a repo whose AGENTS.md lists its stated tests, a ticked clause names a test file by its path from the repo root in backticks, matching a listed glob, and ship MUST run it with that glob's command, its path appended, from the repo root: exit 0 passes, any other exit fails, and a named file the repo does not have refuses the push. Red before green runs each such file the branch adds or changes the same way on origin/main (sdlc-pyx5.2). A repo that lists none is tested as above.
+- In a repo that lists its stated tests (R81), R82 tests the ticked clauses in place of the bullets above.
 
 So that: "rework": a PR's clause tests ran on its branch and fail without the change.
+
+**R81.** (adds) A repo MAY list its stated tests in a `## Tests` section of its AGENTS.md, one bullet for each kind of test: a glob of its test files, from the repo root, and the command that runs them, which takes the files' paths as its last arguments. sdlc MUST read that list wherever it would otherwise assume Go, MUST name no language, runner or test framework in `cmd/sdlc/`, and MUST behave as before in a repo that lists none.
+(source: dk: 316372acdf8b, for each repo stating its test command and test files; the Tests section and its bullet form: mine)
+
+So that: "rework": a builder and a ship in a Python or dbt repo prove the change with that repo's own tests. Check: a scenario of `sdlc ship` in a repo with a Tests section and in one without.
+
+**R82.** (changes R29) In a repo that lists its stated tests (R81), a ticked clause names a test file in backticks, and `sdlc ship` MUST run each named file with the command its glob lists, without -short or its like, and refuse when a run fails or a named file does not exist. It MUST then run each such file that the branch adds or changes on a worktree of origin/main holding the branch's copy of it, and refuse a file whose run passes there, naming it as under-specified, unless `--despite 'tests: <why>'` declines it; a later ship skips a file an earlier ship of the branch judged whose lines have not changed since (R40). A run's exit status is its verdict. A run that cannot start refuses nothing and says so. A repo that lists none is tested as R29 says today.
+(source: dk: 316372acdf8b, for the test-proof check working outside Go; file-level judging: mine)
+
+So that: "rework": a PR in any repo ships only when its clause tests fail without the change. Check: `TestScenarioShipRunsClauseTests` and a sibling scenario with a Tests section.

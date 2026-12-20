@@ -32,6 +32,11 @@ Check: `fixPrompt` (`cmd/sdlc/builder.go`) for a CONFLICTING PR names a rebase; 
 
 So that: "dk's attention": dk never rebases a builder's PR.
 
+**R83.** (adds) The sweep's builder and CI-fix prompts MUST name, for running one test file, the command each glob of the repo's stated tests lists, and name `go test -run` only in a repo that lists none.
+(source: dk: 316372acdf8b, for the builder's instructions; the wording: mine)
+
+So that: "rework": a builder in a non-Go repo runs that repo's tests while it works, not a `go test` that cannot run there. Check: `TestBuildPrompt` and a fix-prompt test, with and without a Tests section.
+
 **R50.** `sdlc sweep <id>`, given an epic's id, MUST give its steps only to that epic's beads and their PRs, the epic's own check included, and stop when none is left; given a bead's id, only to that bead and its PR. Without an id it MUST work as R18 says. A sweep of one epic stopped and started again MUST NOT build a second time a bead it already shipped (source: dk: 406cd527bb93; dk: 171d5ed9fac0).
 
 So that: "dk's attention": dk hands over an epic, not each bead.
