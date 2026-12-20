@@ -10,8 +10,7 @@ import (
 
 // TestHealthDayLine runs sdlc health --day-line over a ledger: on a Monday
 // one line a repo the last run read, each in its form for dk's day page and
-// ending after its readings, though an old tournaments file is still on
-// disk; on a Tuesday nothing; with no run in the 8 days
+// ending after its readings; on a Tuesday nothing; with no run in the 8 days
 // before the date, a line on stderr and exit 1 (R68).
 func TestHealthDayLine(t *testing.T) {
 	w := newWorld(t)
@@ -44,11 +43,6 @@ func TestHealthDayLine(t *testing.T) {
 	}
 	row(before, "/p/dk/gone", "throughput", "1", "up") // not read by the last run: no line
 	w.write("state/sdlc/health/readings.tsv", ledger.String())
-	w.write("state/sdlc/health/tournaments.tsv", strings.Join([]string{
-		"/p/dk/sdlc\tsdlc-ab12\tsize: engine lines\tabc\trunning\tsdlc-ab12.2\tb2\tpending\tsdlc-ab12.3\tb3\tbuilding\tsdlc-ab12.4\tb4\tpending\tsdlc-ab12.5\tb5\tpending",
-		"/p/dk/mnemd\tmn-ab12\toffer precision\tabc\tclosed\tmn-ab12.2\tb2\tlost\tmn-ab12.3\tb3\twon #12 " + on(last) + "\tmn-ab12.4\tb4\tlost",
-		"/p/dk/ferret\tfe-ab12\tcost\tabc\tclosed\tfe-ab12.2\tb2\tlost",
-	}, "\n")+"\n")
 	dayLine := func(date string) (string, string, int) {
 		t.Helper()
 		cmd := reaped(t, exec.Command(sdlcBin, "health", "--day-line", date))

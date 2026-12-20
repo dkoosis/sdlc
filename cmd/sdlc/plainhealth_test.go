@@ -12,7 +12,7 @@ import (
 // TestPlainHealth: from a week of mnemd's real readings and health log, the
 // banner's health note is three plain sentences with no bead id, PR number
 // or measure name, and nothing of last night's run, though the log holds a
-// nightly tournament's lines; and a ledger gone stale gives the detailed
+// nightly run's lines; and a ledger gone stale gives the detailed
 // note back. A hit rate read on a changed
 // question set says so in place of a comparison; on the same set, or with
 // no set word, it compares.
@@ -39,7 +39,7 @@ func TestPlainHealth(t *testing.T) {
 	if got, want := note("2026-11-25"), week; got != want {
 		t.Errorf("the note is\n%q, want\n%q", got, want)
 	}
-	if jargon := regexp.MustCompile(`\b[a-z]+-[a-z0-9]+(\.\d+)?\b|#\d+|hit@5|swing|tournament|variant`); jargon.MatchString(note("2026-11-25")) {
+	if jargon := regexp.MustCompile(`\b[a-z]+-[a-z0-9]+(\.\d+)?\b|#\d+|hit@5|swing|variant`); jargon.MatchString(note("2026-11-25")) {
 		t.Errorf("the note holds an id or measure name: %q", jargon.FindString(note("2026-11-25")))
 	}
 	if got := note("2026-11-28"); got != week {

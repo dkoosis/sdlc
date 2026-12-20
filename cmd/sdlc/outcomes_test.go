@@ -114,7 +114,7 @@ func TestOutcomesNorthStar(t *testing.T) {
 	if got := reworkMeasure(prs[2:3], nil, now); got.none != "no PR merged in the last 60 days" {
 		t.Errorf("rework with no PR in 60 days = %+v, want no data", got)
 	}
-	// Deployment frequency is a flat guardrail with no test bench. Twelve
+	// Deployment frequency is a flat guardrail. Twelve
 	// PRs, three a week: no sharp change. sweep.go is in 8 of 12 PRs, a
 	// hotspot; SPEC.md, a requirements file and a test file, in all 12, are not.
 	steady := make([]merge, 0, 12)
@@ -128,7 +128,7 @@ func TestOutcomesNorthStar(t *testing.T) {
 		steady = append(steady, g)
 	}
 	d := deliveryMeasure(steady, nil, now)
-	if r := d.readings[0]; r.direction != "flat" || r.bench != "" || r.value != "1 flags, 2.8 PRs merged a week" {
+	if r := d.readings[0]; r.direction != "flat" || r.value != "1 flags, 2.8 PRs merged a week" {
 		t.Errorf("deployment frequency reading = %+v, want flat, no bench, 1 flag", r)
 	}
 	if !strings.HasSuffix(d.now, "; guardrail: cmd/sdlc/sweep.go changed by 8 of 12 merged PRs (66%), more than a quarter") {

@@ -9,9 +9,8 @@ import (
 )
 
 // --outcomes --readings, which make northstar-readings runs, prints six
-// lines of seven tab-separated fields, one a North Star reading, rework's,
-// cost's and lead time's naming their test bench in the seventh, deployment frequency's
-// a flat guardrail with none:
+// lines of seven tab-separated fields, one a North Star reading, the seventh
+// empty, deployment frequency's a flat guardrail:
 // each value the figure --outcomes prints for its measure, each direction
 // the North Star's; a measure whose reader has no data is not read, with
 // why (sdlc-h97f.2, sdlc-iu1g).
@@ -27,18 +26,8 @@ func TestNorthstarReadings(t *testing.T) {
 		var lines [][]string
 		for l := range strings.Lines(out) {
 			f := strings.Split(strings.TrimSuffix(l, "\n"), "\t")
-			bench := "" // only rework, cost and lead time have a test bench (R72, R73, R80)
-			switch {
-			case len(f) == 0:
-			case f[0] == "rework (%)":
-				bench = "bin/sdlc rework-bench"
-			case strings.HasPrefix(f[0], "cost"):
-				bench = "bin/sdlc cost-bench"
-			case f[0] == "lead time for changes (hours)":
-				bench = "bin/sdlc lead-bench"
-			}
-			if len(f) != 7 || f[3] != time.Now().Format(time.DateOnly) || f[5] != "bin/sdlc --outcomes" || f[6] != bench {
-				t.Errorf("not seven fields read today with --outcomes as evidence and the test bench %q: %q", bench, l)
+			if len(f) != 7 || f[3] != time.Now().Format(time.DateOnly) || f[5] != "bin/sdlc --outcomes" || f[6] != "" {
+				t.Errorf("not seven fields read today with --outcomes as evidence and the seventh empty: %q", l)
 			}
 			lines = append(lines, f)
 		}

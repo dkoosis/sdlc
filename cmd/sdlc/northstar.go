@@ -30,14 +30,13 @@ type measure struct {
 // sdlc's North Star wants it to go, and what it is read from.
 type starReading struct {
 	name, value, why, direction, source string
-	bench                               string // the test bench's command; "" for none
 }
 
 // readingLines is a line for each reading in rs, read on day: the form every
 // repo gives sdlc health, seven tab-separated fields (short name, value or
-// "not read: <why>", direction, date read, source, evidence, test bench).
-// The evidence is --outcomes, which prints the failures behind each value;
-// the test bench is empty for a measure with none.
+// "not read: <why>", direction, date read, source, evidence, and a seventh
+// kept empty, which nothing reads). The evidence is --outcomes, which prints
+// the failures behind each value.
 func readingLines(day string, rs ...starReading) string {
 	var b strings.Builder
 	for _, r := range rs {
@@ -45,7 +44,7 @@ func readingLines(day string, rs ...starReading) string {
 		if value == "" {
 			value = "not read: " + r.why
 		}
-		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\tbin/sdlc --outcomes\t%s\n", r.name, value, r.direction, day, r.source, r.bench)
+		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\tbin/sdlc --outcomes\t\n", r.name, value, r.direction, day, r.source)
 	}
 	return b.String()
 }
@@ -218,7 +217,7 @@ func lastMonth(at, now time.Time) bool { return window(at, now) == 0 }
 func valueMeasure(s sessions, closed []bead, earlier []ledgerReading, now time.Time) measure {
 	m := measure{name: "dk's attention and cost", readings: [3]starReading{
 		{name: "dk's attention: minutes per closed bead", why: "no closed bead in the last 30 days", direction: dirDown, source: "Claude Code transcripts and bd closed beads"},
-		{name: "cost", why: "no list-price dollar or closed bead in the last 30 days", direction: dirDown, source: "Claude Code transcripts priced at API list rates, not dk's bill, and bd closed beads", bench: "bin/sdlc cost-bench"},
+		{name: "cost", why: "no list-price dollar or closed bead in the last 30 days", direction: dirDown, source: "Claude Code transcripts priced at API list rates, not dk's bill, and bd closed beads"},
 	}}
 	m.monthAgo(earlier, now, "%s of dk's minutes a closed bead", "$%s a closed bead at list price")
 	var hours, dollars float64
@@ -526,11 +525,11 @@ func merges(ctx context.Context, now time.Time) ([]merge, error) {
 // merge is our deploy: the next session installs it. Deployment frequency
 // is a guardrail, held flat: its reading's value starts with the count of
 // its flags (guardrail), so health ranks it only when one is raised or
-// cleared, and it has no test bench.
+// cleared.
 func deliveryMeasure(ms []merge, earlier []ledgerReading, now time.Time) measure {
 	m := measure{name: "deployment frequency and lead time for changes", readings: [3]starReading{
 		{name: "deployment frequency", direction: dirFlat, source: "gh merged PRs and their files"},
-		{name: "lead time for changes (hours)", direction: dirDown, source: "gh merged PRs and their first commits", bench: "bin/sdlc lead-bench"},
+		{name: "lead time for changes (hours)", direction: dirDown, source: "gh merged PRs and their first commits"},
 	}}
 	m.monthAgo(earlier, now, "deployment frequency %s", "%s hours lead time")
 	var leads []float64
