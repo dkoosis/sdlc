@@ -74,8 +74,9 @@ func TestScenarioHealthAsksOnSharpMove(t *testing.T) {
 
 	t.Run("a limit worsened sharply", func(t *testing.T) {
 		w, app, health, asks := setup(t,
-			starLine("limit: cost", "4.50", "down", "")+starLine("vault hit rate", "0.80", "up", ""))
-		w.write("state/sdlc/health/readings.tsv", ledgerFor(app, row(8, "limit: cost", "3.23", "down"), row(8, "vault hit rate", "0.84", "up")))
+			starLine("limit: cost", "4.50", "down", "")+starLine("vault hit rate", "0.80", "up", "")+
+				starLine("limit: lead time for changes (hours)", "0.9", "down", days(15))) // read 15 days ago: not this week's move
+		w.write("state/sdlc/health/readings.tsv", ledgerFor(app, row(8, "limit: cost", "3.23", "down"), row(8, "vault hit rate", "0.84", "up"), row(8, "limit: lead time for changes (hours)", "0.4", "down")))
 		out := health()
 		worst := "dk/app: North Star: 0 of 1 readings moving the right way; worst: vault hit rate, 0.84 to 0.80; weekly swing unknown.\n"
 		limit := "dk/app: North Star limit: cost worsened from 3.23 to 4.50 in a week (39%).\n"
@@ -84,6 +85,9 @@ func TestScenarioHealthAsksOnSharpMove(t *testing.T) {
 		}
 		if n := len(asks()); n != 0 {
 			t.Errorf("a limit's sharp move asked dk %d times:\n%s", n, out)
+		}
+		if strings.Contains(out, "limit: lead time") {
+			t.Errorf("a limit read 15 days ago is flagged as this week's move:\n%s", out)
 		}
 	})
 

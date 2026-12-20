@@ -359,13 +359,14 @@ func isMeasure(name string) bool {
 const limitPrefix = "limit: "
 
 // limitLines is a line for each limit in now that moved sharpShare or more
-// against its direction since its reading 7 days before, in earlier.
+// against its direction since its reading 7 days before, in earlier. A
+// reading read over 14 days ago is not this week's, so it says nothing.
 func limitLines(now, earlier []ledgerReading, start time.Time) []string {
 	today := runDay(start)
 	var lines []string
 	for _, r := range now {
 		name, ok := strings.CutPrefix(r.name, limitPrefix)
-		if !ok {
+		if read, err := time.Parse(time.DateOnly, r.read); !ok || err != nil || today.Sub(read) > staleReading {
 			continue
 		}
 		before, found := readingBefore(earlier, r.name, today, compareDays)
