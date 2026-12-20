@@ -683,6 +683,7 @@ cp "$WORLD/prs/open/$n.json" "$WORLD/gh/pr-view-$n"; regen; result 0.10`)
 	if rebuilt, _ := os.ReadFile(w.dir + "/rebuilt"); len(rebuilt) > 0 {
 		t.Errorf("built again after its PR opened: %s", rebuilt)
 	}
+	// ex-e.2 stopped twice, so its ledger records a rescue (sdlc-4o2t.4)
 	runs, _ := os.ReadFile(w.dir + "/state/sdlc/sweep/runs.jsonl")
 	var done []string
 	for line := range strings.Lines(string(runs)) {
@@ -691,7 +692,7 @@ cp "$WORLD/prs/open/$n.json" "$WORLD/gh/pr-view-$n"; regen; result 0.10`)
 		done = append(done, r.Bead+" "+r.Outcome)
 	}
 	slices.Sort(done)
-	if want := []string{"ex-e-check done", "ex-e.1 done", "ex-e.2 done", "ex-e.2 limit", "ex-e.2 limit", "ex-e.3 done", "triage-ex-e.2 settled"}; !slices.Equal(done, want) {
+	if want := []string{"ex-e-check done", "ex-e.1 done", "ex-e.2 done", "ex-e.2 limit", "ex-e.2 limit", "ex-e.2 rescued", "ex-e.3 done", "triage-ex-e.2 settled"}; !slices.Equal(done, want) {
 		t.Errorf("runs: %v, want %v", done, want)
 	}
 	merged, _ := filepath.Glob(w.dir + "/prs/merged/*.json")
