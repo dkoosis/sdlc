@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dkoosis/sdlc"
@@ -107,6 +108,45 @@ func specialistPaths(path string) ([]string, error) {
 		return paths, nil
 	}
 	return nil, nil
+}
+
+// specialistProbe is the applies_when of the lintbrush file at path, from
+// its frontmatter: the shell command that says whether it applies to a repo,
+// or "" when it names none.
+func specialistProbe(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(string(b), "\n")
+	if strings.TrimSpace(lines[0]) != "---" {
+		return ""
+	}
+	for _, l := range lines[1:] {
+		if strings.TrimSpace(l) == "---" {
+			break
+		}
+		if v, ok := strings.CutPrefix(l, "applies_when:"); ok {
+			return unquoteYAML(strings.TrimSpace(v))
+		}
+	}
+	return ""
+}
+
+// unquoteYAML is a YAML scalar's value: a double-quoted one unescaped, a
+// single-quoted one with its ” as ', and a plain one as it is. Only the
+// one outer pair of quotes goes, so a probe's own quotes stay.
+func unquoteYAML(v string) string {
+	switch {
+	case len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"':
+		if u, err := strconv.Unquote(v); err == nil {
+			return u
+		}
+		return v[1 : len(v)-1] // an escape Go does not know, such as \|, is kept
+	case len(v) >= 2 && v[0] == '\'' && v[len(v)-1] == '\'':
+		return strings.ReplaceAll(v[1:len(v)-1], "''", "'")
+	}
+	return v
 }
 
 // specialistRead runs s on the diff of HEAD against r.Base, under a cap of
