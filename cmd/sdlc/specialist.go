@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dkoosis/sdlc"
@@ -154,21 +155,23 @@ func skillSection(skill, heading string) string {
 }
 
 // specialistReads runs each specialist in ss, the first specialistsMost by
-// file name, each on an even share of what is left of specialistDollars
-// after spent and the reads before it, and returns by seat what each read that ran cost, the
-// findings of each that finished, and the section's lines for each that
-// did not run or finish, and whether one failed. A read that failed
-// refuses nothing.
-func (r Review) specialistReads(ctx context.Context, ss []specialist, spent float64) (costs map[string]float64, found map[string][]finding, notes string, failed bool) {
+// file name, but those in done, which read since the last whole read, each
+// on an even share of what is left of specialistDollars after spent and the
+// reads before it, and returns by seat what each read that ran cost, the
+// findings of each that finished, the section's lines for each that did
+// not run or finish, and whether one failed. A read that failed refuses
+// nothing.
+func (r Review) specialistReads(ctx context.Context, ss []specialist, done []string, spent float64) (costs map[string]float64, found map[string][]finding, notes string, failed bool) {
 	costs, found = map[string]float64{}, map[string][]finding{}
 	if len(ss) == 0 {
 		return costs, found, "", false
 	}
 	var said strings.Builder
-	run := ss[:min(len(ss), specialistsMost)]
+	run := ss[:min(len(ss), specialistsMost)] // the cap is taken before done, so a retry runs no specialist it left out
 	for _, s := range ss[len(run):] {
 		fmt.Fprintf(&said, "%s not run: %d specialist reviews already share the $%.0f a PR allows\n", s.seat(), specialistsMost, specialistDollars)
 	}
+	run = slices.DeleteFunc(slices.Clone(run), func(s specialist) bool { return slices.Contains(done, s.seat()) })
 	for i, s := range run {
 		share := (specialistDollars - spent) / float64(len(run)-i) // what is left, shared by those still to run
 		if share < 0.01 {

@@ -1464,10 +1464,13 @@ func TestScenarioShipKeepsSpecialistNotRun(t *testing.T) {
 }
 
 // A specialist whose read failed reads again on the next ship, on what is
-// left of the $1, and one that finished does not (sdlc-ldgq.1).
+// left of the $1; one that finished does not, nor one the cap of four left
+// out, whose line stays (sdlc-ldgq.1).
 func TestScenarioShipRetriesAFailedSpecialist(t *testing.T) {
 	w, bead := specialistWorld(t)
-	w.write("lintbrush/linters/py2.md", "---\nname: py2\npaths: [\"**/*.py\"]\n---\n\nYou review it.\n")
+	for _, n := range []string{"py2", "z1", "z2", "z3"} { // z3 is the fifth by name, which the cap of four leaves out
+		w.write("lintbrush/linters/"+n+".md", "---\nname: "+n+"\npaths: [\"**/*.py\"]\n---\n\nYou review it.\n")
+	}
 	w.write("fail-py2", "")
 	args := []string{"ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "load returns the read error: it stands"}
 	if got, err := w.sdlc(proofBody, args...); err != nil {
@@ -1481,10 +1484,11 @@ func TestScenarioShipRetriesAFailedSpecialist(t *testing.T) {
 	}
 	ran, _ := os.ReadFile(w.dir + "/specialists")
 	lines := strings.Split(strings.TrimSpace(string(ran)), "\n")
-	if len(lines) != 3 || !strings.HasPrefix(lines[2], "py2 ") || !strings.Contains(lines[2], "--max-budget-usd 0.69") {
-		t.Errorf("want python once and py2 again on the $0.69 left:\n%s", ran)
+	if len(lines) != 5 || !strings.HasPrefix(lines[4], "py2 ") || !strings.Contains(lines[4], "--max-budget-usd 0.07") || strings.Contains(string(ran), "z3 ") {
+		t.Errorf("want py2 alone again, on the $0.07 left, and z3 never:\n%s", ran)
 	}
-	if body, _ := os.ReadFile(w.dir + "/gh/body"); strings.Contains(string(body), "did not run") || !strings.Contains(string(body), "\nlintbrush:py2, $0.31: ") {
+	if body, _ := os.ReadFile(w.dir + "/gh/body"); strings.Contains(string(body), "did not run") || !strings.Contains(string(body), "\nlintbrush:py2, $0.31: ") ||
+		!strings.Contains(string(body), "\nlintbrush:z3 not run: 4 specialist reviews already share the $1 a PR allows\n") {
 		t.Errorf("the body does not show py2's read:\n%s", body)
 	}
 }

@@ -138,14 +138,13 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 			st.LintDone, st.LintP3s = nil, nil
 		}
 		ss, notes := matchedSpecialists(ctx, r.Base)
-		ss = slices.DeleteFunc(ss, func(s specialist) bool { return slices.Contains(st.LintDone, s.seat()) })
 		spent := 0.0
 		for m, c := range st.Modes {
 			if strings.HasPrefix(m, specialistMark) {
 				spent += c.Spent
 			}
 		}
-		costs, found, more, failed := r.specialistReads(ctx, ss, spent)
+		costs, found, more, failed := r.specialistReads(ctx, ss, st.LintDone, spent)
 		st.LintSaid = notes + more
 		st.Lint = notes == "" && !failed // a missing lintbrush or a failed read is tried again
 		if st.LintP3s == nil {
