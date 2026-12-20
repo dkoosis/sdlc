@@ -1290,6 +1290,19 @@ func TestScenarioShipRunsStatedTests(t *testing.T) {
 			t.Fatalf("ship did not refuse a failing and a missing test file: %v\n%s", err, got)
 		}
 	})
+	t.Run("fails beside a runner that cannot start", func(t *testing.T) {
+		w := setup(t, "runtest")
+		w.write("work/AGENTS.md", "# Agents\n\n## Tests\n\n- `tests/test_*.py`: `runtest`\n- `other/test_*.py`: `sdlc-no-such-runner`\n")
+		w.write("work/other/test_x.py", "exit 0\n")
+		w.write("work/tests/test_untracked.py", "exit 0\n")
+		w.git("add", "AGENTS.md", "other")
+		w.git("commit", "-q", "-m", "a second runner")
+		got, err := ship(w, "`tests/test_fail.py` `other/test_x.py` `tests/test_untracked.py`")
+		if err == nil || !strings.Contains(got, "a ticked clause's test file fails: tests/test_fail.py") ||
+			!strings.Contains(got, "this repo does not have: tests/test_untracked.py") || strings.Contains(w.calls(), "pr create") {
+			t.Fatalf("a runner that cannot start let a failing or untracked test file ship: %v\n%s", err, got)
+		}
+	})
 	t.Run("passes on main", func(t *testing.T) {
 		w := setup(t, "runtest")
 		got, err := ship(w, "`tests/test_green.py`")

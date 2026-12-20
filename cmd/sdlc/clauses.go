@@ -313,8 +313,12 @@ func copyOnto(root, dir, f string) error {
 	case errors.Is(err, os.ErrNotExist): // the branch deletes it
 		err = os.Remove(filepath.Join(dir, f))
 	case err == nil:
-		if err = os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755); err == nil {
-			err = os.WriteFile(filepath.Join(dir, f), b, 0o600) //nolint:gosec // f is a path from the branch's own diff, written under a scratch worktree
+		to := filepath.Join(dir, f)
+		if err = os.MkdirAll(filepath.Dir(to), 0o755); err == nil {
+			err = os.WriteFile(to, b, 0o600) //nolint:gosec // f is a path from the branch's own diff, written under a scratch worktree
+		}
+		if info, serr := os.Stat(filepath.Join(root, f)); err == nil && serr == nil {
+			err = os.Chmod(to, info.Mode().Perm()) // an executable test stays executable
 		}
 	}
 	if errors.Is(err, os.ErrNotExist) {

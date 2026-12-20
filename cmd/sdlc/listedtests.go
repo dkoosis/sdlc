@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -76,20 +77,24 @@ func listedClauseTests(ctx context.Context, root string, files []string, tests [
 		return "", nil
 	}
 	var failed, missing []string
+	unrun := "" // why a run could not start or finish, said only when nothing failed
 	for _, f := range files {
-		if _, err := os.Stat(filepath.Join(root, f)); err != nil {
+		if tracked, _ := command(ctx, "git", "-C", root, "ls-files", "--", f); tracked == "" { // an untracked file is not the repo's
 			missing = append(missing, f)
 			continue
 		}
 		pass, late, err := runListed(ctx, root, f, tests)
 		switch {
 		case late:
-			return "clause tests did not finish in " + clauseWait.String() + ": stopped; shipped untested\n", nil
+			unrun = cmp.Or(unrun, "clause tests did not finish in "+clauseWait.String()+": stopped; shipped untested\n")
 		case err != nil:
-			return "clause tests did not run, so this push goes unchecked: " + err.Error() + "\n", nil //nolint:nilerr // advice-only: the report says what was skipped
+			unrun = cmp.Or(unrun, "clause tests did not run, so this push goes unchecked: "+err.Error()+"\n")
 		case !pass:
 			failed = append(failed, f)
 		}
+	}
+	if unrun != "" && len(failed)+len(missing) == 0 {
+		return unrun, nil
 	}
 	var faults []string
 	if len(failed) > 0 {
@@ -176,18 +181,22 @@ func listedOnMain(ctx context.Context, root string, changed, touched []string, t
 		}
 	}
 	var green []string
+	var unrun error // why a run could not start or finish, said only when none passed
 	for _, f := range touched {
 		pass, late, err := runListed(ctx, dir, f, tests)
 		switch {
 		case late:
-			return nil, errors.New("it did not finish in " + clauseWait.String())
+			unrun = cmp.Or(unrun, errors.New("it did not finish in "+clauseWait.String()))
 		case err != nil:
-			return nil, err
+			unrun = cmp.Or(unrun, err)
 		case pass:
 			green = append(green, f)
 		}
 	}
-	return green, nil
+	if len(green) > 0 {
+		return green, nil
+	}
+	return nil, unrun
 }
 
 var tickedPath = regexp.MustCompile("`([^`\\s]+)`")
