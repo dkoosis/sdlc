@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -60,30 +59,10 @@ func (h Health) keepDocuments(dir string, start time.Time) ledgerReading {
 	value := strconv.Itoa(len(dead.found))
 	if !h.DryRun {
 		evidence := documentsEvidence(dir)
-		_ = writeByRename(evidence, strings.Join(append(dead.found, dead.unread...), "\n")+"\n") // the row is the reading; its evidence is a help
+		_ = writeWhole(evidence, []byte(strings.Join(append(dead.found, dead.unread...), "\n")+"\n")) // the row is the reading; its evidence is a help
 		_ = appendLedger([][]string{{day, realDir(dir), documentsReading, value, dirDown, day, "repo documents", evidence, ""}})
 	}
 	return ledgerReading{runDay(start), documentsReading, value, dirDown, day, "repo documents"}
-}
-
-// writeByRename writes body to path through a file beside it, so a reader
-// never sees half of it.
-func writeByRename(path, body string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	_, err = tmp.WriteString(body)
-	if err = errors.Join(err, tmp.Close()); err == nil {
-		err = os.Rename(tmp.Name(), path)
-	}
-	if err != nil {
-		_ = os.Remove(tmp.Name())
-	}
-	return err
 }
 
 // dead is what deadReferences found: each dead reference as
