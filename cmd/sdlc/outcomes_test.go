@@ -60,7 +60,7 @@ func TestOutcomesNorthStar(t *testing.T) {
 	ago := func(d int) time.Time { return now.AddDate(0, 0, -d) }
 	prs := []pr{{Number: 1, MergedAt: ago(2)}, {Number: 2, MergedAt: ago(40)}, {Number: 3, MergedAt: ago(70)}, {Number: 4, MergedAt: ago(45)}}
 	got := starLines(deliveryMeasure(nil, nil, now), valueMeasure(sessions{}, nil, nil, now), reworkMeasure(prs, map[int]string{1: "fixed by #9", 2: "fixed by #9", 3: "fixed by #9"}, now), asksMeasure(sessions{}, nil, now))
-	want := "North Star, deployment frequency and lead time for changes: no data, no PR merged to main in the last 30 days; no earlier reading\n" +
+	want := "North Star, lead time for changes: no data, no PR merged to main in the last 30 days; no earlier reading\n" +
 		"North Star, dk's attention and cost: no data, no session time in the last 30 days; no earlier reading\n" +
 		"North Star, rework, DORA's deployment rework rate: 1 of 1 PRs reworked in the last 30 days; 1 of 2 in the 30 before\n" +
 		"North Star, dk's attention: replies that only confirmed: no data, no reply of dk's in the last 30 days; no earlier reading\n"
@@ -80,9 +80,10 @@ func TestOutcomesNorthStar(t *testing.T) {
 		return ledgerReading{run: ago(d), name: name, value: value}
 	}
 	const asks = "dk's attention: replies that only confirmed (%)"
+	const lead = "limit: lead time for changes (hours)"
 	ledger := []ledgerReading{
-		kept(40, "deployment frequency", "9.9"), kept(33, "deployment frequency", "8.8"), kept(30, "deployment frequency", "0.2"), kept(20, "deployment frequency", "7.7"),
-		kept(30, "cost", "2.00"), kept(30, asks, "14"), kept(20, asks, "77"),
+		kept(40, lead, "9.9"), kept(33, lead, "8.8"), kept(30, lead, "0.2"), kept(20, lead, "7.7"),
+		kept(30, "limit: cost", "2.00"), kept(30, asks, "14"), kept(20, asks, "77"),
 	}
 	// Three PRs merged to main in the last 30 days, 2, 6 and 1 hours after
 	// their first commits, and one 40 days back that counts nowhere.
@@ -99,7 +100,7 @@ func TestOutcomesNorthStar(t *testing.T) {
 	}
 	ms := []merge{merged(1, 2), merged(5, 6), merged(9, 1), merged(40, 100)}
 	got = starLines(deliveryMeasure(ms, ledger, now), valueMeasure(ss, closed, ledger, now), asksMeasure(ss, ledger, now))
-	want = "North Star, deployment frequency and lead time for changes: 3 PRs merged to main (0.7 a week) in the last 30 days, 2.0 hours from first commit to merge, the median of 3; guardrail: 2 PRs merged in the last 7 days, over twice the 0.3 a week of the 21 days before; about 30 days before, deployment frequency 0.2 (sdlc health, 2026-09-24)\n" +
+	want = "North Star, lead time for changes: 3 PRs merged to main in the last 30 days, 2.0 hours from first commit to merge, the median of 3; about 30 days before, 0.2 hours lead time (sdlc health, 2026-09-24)\n" +
 		"North Star, dk's attention and cost: 2 beads closed in 1.0 session hours, 2.00 an hour, 8.5 of dk's minutes a closed bead (p90 0.0) in the last 30 days; about 30 days before, $2.00 a closed bead at list price (sdlc health, 2026-09-24)\n" +
 		"North Star, dk's attention: replies that only confirmed: 1 of 3 replies only confirmed a recommendation (33%) in the last 30 days; about 30 days before, 14% (sdlc health, 2026-09-24)\n"
 	if got != want {
@@ -113,32 +114,6 @@ func TestOutcomesNorthStar(t *testing.T) {
 	}
 	if got := reworkMeasure(prs[2:3], nil, now); got.none != "no PR merged in the last 60 days" {
 		t.Errorf("rework with no PR in 60 days = %+v, want no data", got)
-	}
-	// Deployment frequency is a flat guardrail. Twelve
-	// PRs, three a week: no sharp change. sweep.go is in 8 of 12 PRs, a
-	// hotspot; SPEC.md, a requirements file and a test file, in all 12, are not.
-	steady := make([]merge, 0, 12)
-	for i := range 12 {
-		g := merged(1+i*2, 1)
-		for _, p := range []string{"SPEC.md", "spec/review.md", "cmd/sdlc/a_test.go", "cmd/sdlc/sweep.go"}[:3+min(1, max(0, 8-i))] {
-			g.Files.Nodes = append(g.Files.Nodes, struct {
-				Path string `json:"path"`
-			}{p})
-		}
-		steady = append(steady, g)
-	}
-	d := deliveryMeasure(steady, nil, now)
-	if r := d.readings[0]; r.direction != "flat" || r.value != "1 flags, 2.8 PRs merged a week" {
-		t.Errorf("deployment frequency reading = %+v, want flat, no bench, 1 flag", r)
-	}
-	if !strings.HasSuffix(d.now, "; guardrail: cmd/sdlc/sweep.go changed by 8 of 12 merged PRs (66%), more than a quarter") {
-		t.Errorf("hotspot: %q", d.now)
-	}
-	if d := deliveryMeasure(steady[1:], nil, now); !strings.HasSuffix(d.now, "; guardrail: no sharp change, no file in more than a quarter of merged PRs") {
-		t.Errorf("no flag: %q", d.now)
-	}
-	if d := deliveryMeasure(steady[3:], nil, now); !strings.Contains(d.now, "; guardrail: 0 PRs merged in the last 7 days, under half the 3.0 a week of the 21 days before") {
-		t.Errorf("a quiet week: %q", d.now)
 	}
 	// dk's 17 minutes in the session 2 days back go to the two beads closed
 	// while it ran, 8.5 each; the bead closed 3 days back, in no session of

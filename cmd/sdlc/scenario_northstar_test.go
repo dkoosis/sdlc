@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// --outcomes --readings, which make northstar-readings runs, prints six
+// --outcomes --readings, which make northstar-readings runs, prints five
 // lines of seven tab-separated fields, one a North Star reading, the seventh
-// empty, deployment frequency's a flat guardrail:
+// empty, lead time's and cost's named as limits and no deployment frequency:
 // each value the figure --outcomes prints for its measure, each direction
 // the North Star's; a measure whose reader has no data is not read, with
 // why (sdlc-h97f.2, sdlc-iu1g).
@@ -31,12 +31,17 @@ func TestNorthstarReadings(t *testing.T) {
 			}
 			lines = append(lines, f)
 		}
-		if len(lines) != 6 {
-			t.Fatalf("want six lines, size not among them:\n%s", out)
+		if len(lines) != 5 {
+			t.Fatalf("want five lines, size and deployment frequency not among them:\n%s", out)
+		}
+		for i, name := range map[int]string{0: "limit: lead time for changes (hours)", 3: "limit: cost"} {
+			if lines[i][0] != name {
+				t.Errorf("line %d is %q, want %q:\n%s", i, lines[i][0], name, out)
+			}
 		}
 		return lines
 	}
-	directions := []string{"flat", "down", "down", "down", "down", "down"}
+	directions := []string{"down", "down", "down", "down", "down"}
 
 	t.Run("read", func(t *testing.T) { readAll(t, readings, directions, "") })
 	t.Run("read in a worktree's sessions", func(t *testing.T) { readAll(t, readings, directions, "/.claude/worktrees/b") })
@@ -85,7 +90,7 @@ func TestNorthstarReadings(t *testing.T) {
 	})
 	t.Run("no data", func(t *testing.T) {
 		for i, f := range readings(newWorld(t)) { // each reader has no data, and says why
-			why := map[int]string{0: "no PR merged to main in the last 30 days", 1: "no PR merged to main in the last 30 days", 2: "no session time in the last 30 days", 3: "no reply of dk's in the last 30 days", 4: "no session time in the last 30 days", 5: "no merged PR"}[i]
+			why := map[int]string{0: "no PR merged to main in the last 30 days", 1: "no session time in the last 30 days", 2: "no reply of dk's in the last 30 days", 3: "no session time in the last 30 days", 4: "no merged PR"}[i]
 			if f[2] != directions[i] || f[1] != "not read: "+why {
 				t.Errorf("with no data, %q: want not read: %s, direction %s", f, why, directions[i])
 			}
@@ -116,20 +121,16 @@ func readAll(t *testing.T, readings func(*world) [][]string, directions []string
 	if err != nil {
 		t.Fatalf("--outcomes: %v\n%s", err, out)
 	}
-	figure := []string{"(%s a week) in the last 30 days", ", %s hours from first commit to merge, the median of 2", ", %s of dk's minutes a closed bead", "(%s%%) in the last 30 days", "$%s a closed bead", "of the last 2 (%s%%)"}
+	figure := []string{", %s hours from first commit to merge, the median of 2", ", %s of dk's minutes a closed bead", "(%s%%) in the last 30 days", "$%s a closed bead", "of the last 2 (%s%%)"}
 	read := readings(w)
-	if read[1][1] != "1.5" || read[2][1] != "10.0" { // the median of 3 hours and none; one gap of 25 minutes, capped at 10
-		t.Errorf("lead time %q and dk's minutes %q, want 1.5 and 10.0", read[1][1], read[2][1])
+	if read[0][1] != "1.5" || read[1][1] != "10.0" { // the median of 3 hours and none; one gap of 25 minutes, capped at 10
+		t.Errorf("lead time %q and dk's minutes %q, want 1.5 and 10.0", read[0][1], read[1][1])
 	}
 	for i, f := range read {
 		if f[2] != directions[i] {
 			t.Errorf("%s: direction %q, want %q", f[0], f[2], directions[i])
 		}
-		v := f[1]
-		if i == 0 { // deployment frequency: its flags, then the rate --outcomes prints
-			_, v, _ = strings.Cut(strings.TrimSuffix(v, " PRs merged a week"), " flags, ")
-		}
-		if strings.HasPrefix(f[1], "not read") || !strings.Contains(out, fmt.Sprintf(figure[i], v)) {
+		if strings.HasPrefix(f[1], "not read") || !strings.Contains(out, fmt.Sprintf(figure[i], f[1])) {
 			t.Errorf("%s: value %q is not the figure --outcomes prints:\n%s", f[0], f[1], out)
 		}
 	}

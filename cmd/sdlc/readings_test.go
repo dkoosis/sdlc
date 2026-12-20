@@ -58,7 +58,7 @@ func TestScenarioHealthReadings(t *testing.T) {
 	})
 	releases := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(releases.Close)
-	w.write("projects/dk/alpha/readings", starLine("throughput", "12", "up", "")+starLine("cost", "$2.50", "down", "")+starLine("size: engine lines", "12244", "flat", ""))
+	w.write("projects/dk/alpha/readings", starLine("throughput", "12", "up", "")+starLine("cost", "$2.50", "down", "")+starLine("lands as meant (%)", "12244", "flat", ""))
 	w.write("projects/dk/beta/readings", starLine("a", "5", "up", "")+starLine("b", "7", "up", days(15)))
 	w.write("projects/dk/gamma/readings", starLine("throughput", "12", "up", "")+starLine("dk minutes per closed bead", "not read: no reader", "down", ""))
 	w.write("projects/dk/delta/readings", starLine("throughput", "12", "up", "")+starLine("cost", "$2", "down", ""))
@@ -73,8 +73,8 @@ func TestScenarioHealthReadings(t *testing.T) {
 		ago     int
 		name, v string
 	}{
-		{alpha, 9, "throughput", "10"}, {alpha, 9, "cost", "$3.00"}, {alpha, 28, "size: engine lines", "5491"},
-		{alpha, 21, "size: engine lines", "5600"}, {alpha, 14, "size: engine lines", "5900"}, {alpha, 7, "size: engine lines", "6000"},
+		{alpha, 9, "throughput", "10"}, {alpha, 9, "cost", "$3.00"}, {alpha, 28, "lands as meant (%)", "5491"},
+		{alpha, 21, "lands as meant (%)", "5600"}, {alpha, 14, "lands as meant (%)", "5900"}, {alpha, 7, "lands as meant (%)", "6000"},
 		{beta, 9, "a", "10"}, {beta, 9, "b", "7"},
 		// an unread value is no figure: its "30 days" is not a reading of 30
 		{delta, 9, "throughput", "not read: no session time in the last 30 days"}, {delta, 9, "cost", "$3"},
@@ -86,7 +86,7 @@ func TestScenarioHealthReadings(t *testing.T) {
 	w.write("state/sdlc/health/readings.tsv", ledger.String())
 	ledgerPath := w.dir + "/state/sdlc/health/readings.tsv"
 	want := []string{
-		"dk/alpha: North Star: 2 of 3 readings moving the right way; worst: size: engine lines, 6000 to 12244; weekly swing 300.",
+		"dk/alpha: North Star: 2 of 3 readings moving the right way; worst: lands as meant (%), 6000 to 12244; weekly swing 300.",
 		"dk/beta: North Star: not read: b (last read " + days(15) + "); 0 of 1 readings moving the right way; worst: a, 10 to 5; weekly swing unknown.",
 		"dk/gamma: North Star: not read: dk minutes per closed bead (no reader); no reading from 7 days before to compare with yet.",
 		"dk/delta: North Star: every reading holds.",

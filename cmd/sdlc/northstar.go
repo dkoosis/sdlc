@@ -27,9 +27,21 @@ type measure struct {
 // starReading is one figure of a measure over the last 30 days, as
 // make northstar-readings prints it: its short name, its value as
 // --outcomes prints it, or, with none, why it was not read, the direction
-// sdlc's North Star wants it to go, and what it is read from.
+// sdlc's North Star wants it to go, and what it is read from. A limit can
+// stop work but never justifies it: health flags its sharp worsening and
+// never ranks it (R92, R93).
 type starReading struct {
 	name, value, why, direction, source string
+	limit                               bool
+}
+
+// label is r's name as its readings line gives it: a limit's starts
+// limitPrefix.
+func (r *starReading) label() string {
+	if r.limit {
+		return limitPrefix + r.name
+	}
+	return r.name
 }
 
 // readingLines is a line for each reading in rs, read on day: the form every
@@ -39,12 +51,13 @@ type starReading struct {
 // the failures behind each value.
 func readingLines(day string, rs ...starReading) string {
 	var b strings.Builder
-	for _, r := range rs {
+	for i := range rs {
+		r := &rs[i]
 		value := r.value
 		if value == "" {
 			value = "not read: " + r.why
 		}
-		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\tbin/sdlc --outcomes\t\n", r.name, value, r.direction, day, r.source)
+		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\tbin/sdlc --outcomes\t\n", r.label(), value, r.direction, day, r.source)
 	}
 	return b.String()
 }
@@ -73,7 +86,7 @@ func (m *measure) monthAgo(earlier []ledgerReading, now time.Time, forms ...stri
 	var parts []string
 	var read time.Time
 	for i, form := range forms {
-		r, ok := readingBefore(earlier, m.readings[i].name, runDay(now), 28)
+		r, ok := readingBefore(earlier, m.readings[i].label(), runDay(now), 28)
 		if !ok {
 			continue
 		}
@@ -81,7 +94,7 @@ func (m *measure) monthAgo(earlier []ledgerReading, now time.Time, forms ...stri
 			read = r.run
 		}
 		if why, unread := strings.CutPrefix(r.value, "not read: "); unread {
-			parts = append(parts, m.readings[i].name+" not read ("+why+")")
+			parts = append(parts, m.readings[i].label()+" not read ("+why+")")
 			continue
 		}
 		parts = append(parts, fmt.Sprintf(form, r.value))
@@ -217,7 +230,7 @@ func lastMonth(at, now time.Time) bool { return window(at, now) == 0 }
 func valueMeasure(s sessions, closed []bead, earlier []ledgerReading, now time.Time) measure {
 	m := measure{name: "dk's attention and cost", readings: [3]starReading{
 		{name: "dk's attention: minutes per closed bead", why: "no closed bead in the last 30 days", direction: dirDown, source: "Claude Code transcripts and bd closed beads"},
-		{name: "cost", why: "no list-price dollar or closed bead in the last 30 days", direction: dirDown, source: "Claude Code transcripts priced at API list rates, not dk's bill, and bd closed beads"},
+		{name: "cost", limit: true, why: "no list-price dollar or closed bead in the last 30 days", direction: dirDown, source: "Claude Code transcripts priced at API list rates, not dk's bill, and bd closed beads"},
 	}}
 	m.monthAgo(earlier, now, "%s of dk's minutes a closed bead", "$%s a closed bead at list price")
 	var hours, dollars float64
@@ -492,8 +505,7 @@ func reworkMeasure(prs []pr, rework map[int]string, now time.Time) measure {
 	return m
 }
 
-// merge is a PR merged to main: when, its first commit's author date and
-// the files it changed.
+// merge is a PR merged to main: when, and its first commit's author date.
 type merge struct {
 	MergedAt time.Time `json:"mergedAt"`
 	Commits  struct {
@@ -503,113 +515,50 @@ type merge struct {
 			} `json:"commit"`
 		} `json:"nodes"`
 	} `json:"commits"`
-	Files struct {
-		Nodes []struct {
-			Path string `json:"path"`
-		} `json:"nodes"`
-	} `json:"files"`
 }
 
 // merges is each PR merged to main in the 30 days before now, with its
-// first commit and its files: one GraphQL search, as gh pr list --json
-// commits asks GitHub for more nodes than it allows.
+// first commit: one GraphQL search, as gh pr list --json commits asks
+// GitHub for more nodes than it allows.
 func merges(ctx context.Context, now time.Time) ([]merge, error) {
 	q := "repo:{owner}/{repo} is:pr is:merged base:" + branchMain + " merged:>=" + now.AddDate(0, 0, -30).UTC().Format(time.DateOnly)
-	return searchPRsIn[merge](ctx, "", q, "mergedAt commits(first: 1) { nodes { commit { authoredDate } } } files(first: 100) { nodes { path } }")
+	return searchPRsIn[merge](ctx, "", q, "mergedAt commits(first: 1) { nodes { commit { authoredDate } } }")
 }
 
-// deliveryMeasure is DORA's deployment frequency, PRs merged to main a
-// week, and lead time for changes, the median hours from a PR's first
-// commit to its merge, over ms merged in the 30 days before now, beside the
-// readings sdlc health kept in earlier about 30 days before (monthAgo). A
-// merge is our deploy: the next session installs it. Deployment frequency
-// is a guardrail, held flat: its reading's value starts with the count of
-// its flags (guardrail), so health ranks it only when one is raised or
-// cleared.
+// deliveryMeasure is DORA's lead time for changes, the median hours from a
+// PR's first commit to its merge, over ms merged in the 30 days before now,
+// beside the readings sdlc health kept in earlier about 30 days before
+// (monthAgo). Lead time is a limit: health flags it when it worsens sharply
+// and never ranks it.
 func deliveryMeasure(ms []merge, earlier []ledgerReading, now time.Time) measure {
-	m := measure{name: "deployment frequency and lead time for changes", readings: [3]starReading{
-		{name: "deployment frequency", direction: dirFlat, source: "gh merged PRs and their files"},
-		{name: "lead time for changes (hours)", direction: dirDown, source: "gh merged PRs and their first commits"},
+	m := measure{name: "lead time for changes", readings: [3]starReading{
+		{name: "lead time for changes (hours)", limit: true, direction: dirDown, source: "gh merged PRs and their first commits"},
 	}}
-	m.monthAgo(earlier, now, "deployment frequency %s", "%s hours lead time")
+	m.monthAgo(earlier, now, "%s hours lead time")
 	var leads []float64
-	var recent []merge
+	n := 0
 	for i := range ms {
 		g := &ms[i]
 		if !lastMonth(g.MergedAt, now) {
 			continue
 		}
-		recent = append(recent, *g)
+		n++
 		if c := g.Commits.Nodes; len(c) > 0 {
 			leads = append(leads, g.MergedAt.Sub(c[0].Commit.Authored).Hours())
 		}
 	}
-	n := len(recent)
 	if n == 0 {
 		m.none = "no PR merged to main in the last 30 days"
 		return m
 	}
-	rate := fmt.Sprintf("%.1f", float64(n)*7/30)
-	flags := guardrail(recent, now)
-	m.readings[0].value = fmt.Sprintf("%d flags, %s PRs merged a week", len(flags), rate)
-	m.now = fmt.Sprintf("%d PRs merged to main (%s a week) in the last 30 days", n, rate)
+	m.now = fmt.Sprintf("%d PRs merged to main in the last 30 days", n)
 	if len(leads) == 0 {
-		m.readings[1].why = "no merged PR has a commit"
-	} else {
-		slices.Sort(leads)
-		median := (leads[(len(leads)-1)/2] + leads[len(leads)/2]) / 2
-		m.readings[1].value = fmt.Sprintf("%.1f", median)
-		m.now += fmt.Sprintf(", %s hours from first commit to merge, the median of %d", m.readings[1].value, len(leads))
+		m.readings[0].why = "no merged PR has a commit"
+		return m
 	}
-	if len(flags) == 0 {
-		flags = []string{"no sharp change, no file in more than a quarter of merged PRs"}
-	}
-	m.now += "; guardrail: " + strings.Join(flags, "; ")
+	slices.Sort(leads)
+	median := (leads[(len(leads)-1)/2] + leads[len(leads)/2]) / 2
+	m.readings[0].value = fmt.Sprintf("%.1f", median)
+	m.now += fmt.Sprintf(", %s hours from first commit to merge, the median of %d", m.readings[0].value, len(leads))
 	return m
 }
-
-// guardrail is deployment frequency's flags over ms, the PRs merged in the
-// 30 days before now: a sharp change, when the last 7 days' merges are
-// under half or over twice the weekly mean of the 21 days before them; and
-// a hotspot, when the file the most of ms changed, test files and the spec (SPEC.md,
-// spec/) aside, as every bead touches them, was changed by more than a quarter of
-// them and at least hotspotPRs.
-func guardrail(ms []merge, now time.Time) []string {
-	var flags []string
-	week, before := 0, 0
-	byPath := map[string]int{}
-	for i := range ms {
-		switch age := now.Sub(ms[i].MergedAt); {
-		case age < 7*24*time.Hour:
-			week++
-		case age < 28*24*time.Hour:
-			before++
-		}
-		for _, f := range ms[i].Files.Nodes {
-			if !strings.HasSuffix(f.Path, "_test.go") && f.Path != "SPEC.md" && !strings.HasPrefix(f.Path, "spec/") {
-				byPath[f.Path]++
-			}
-		}
-	}
-	mean := float64(before) / 3
-	switch w := float64(week); {
-	case w < mean/2:
-		flags = append(flags, fmt.Sprintf("%d PRs merged in the last 7 days, under half the %.1f a week of the 21 days before", week, mean))
-	case w > 2*mean:
-		flags = append(flags, fmt.Sprintf("%d PRs merged in the last 7 days, over twice the %.1f a week of the 21 days before", week, mean))
-	}
-	top, most := "", 0
-	for path, c := range byPath {
-		if c > most || c == most && path < top {
-			top, most = path, c
-		}
-	}
-	if most >= hotspotPRs && 4*most > len(ms) {
-		flags = append(flags, fmt.Sprintf("%s changed by %d of %d merged PRs (%d%%), more than a quarter", top, most, len(ms), most*100/len(ms)))
-	}
-	return flags
-}
-
-// hotspotPRs is the fewest merged PRs one file must be in to be a hotspot:
-// in a quiet month, 2 of 5 is no pile-up.
-const hotspotPRs = 8
