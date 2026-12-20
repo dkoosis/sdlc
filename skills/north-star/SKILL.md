@@ -1,19 +1,27 @@
 ---
 name: north-star
-description: Writes the project's North Star, its goal and measures. The goal is one headline, and each measure it moves points in a direction. Use when a project has no North Star, or its goal has changed.
+description: Writes the project's North Star in three parts, a headline, a paragraph and three to seven measures, each measure pointing in a direction. Use when a project has no North Star, or its goal has changed.
 ---
 
 Stored in the vault, not the repo, as a nug of kind `project/north-star` whose
 `project` is the repo's name; `sdlc` finds it through mnemd by those two. The
 exemplar is `references/exemplar.md`.
 
-1. Read the exemplar. It is a headline and its measures, about 15 lines, not a
+A North Star has three parts, in this order:
+
+- **the headline**: one sentence of purpose on a line that starts with `★`;
+- **one paragraph** under it, which says what the headline's words mean;
+- **three to seven measures**, each with a definition, a unit and a direction.
+
+1. Read the exemplar. It is those three parts and nothing else, not a
    description of the project.
-2. Write one sentence of purpose on a line that starts with `★`. The banner
-   shows that line at the start of every session.
-3. Write about five measures. Each has a definition, a unit and a direction.
-4. Write nothing else: no rules, no description. A rule belongs in the repo's
-   spec.
+2. Write the headline on the `★` line. The banner shows that line at the start
+   of every session.
+3. Write the paragraph. It says what the headline's words mean: the standard
+   they set and where care is spent. It holds no rules and no description of
+   the project; a rule belongs in the repo's spec.
+4. Write three to seven measures, as the exemplar's table. Each has a
+   definition, a unit and a direction. Write nothing else.
 5. Show dk the draft. It steers every session, so it is dk's to approve;
    once dk has, write it with
 
@@ -29,7 +37,8 @@ When the repo has no North Star and dk is not here to write one (the banner's
 Next says "North Star is missing"), draft one:
 
 1. Read the README, the code's layout, recent commits and the beads. Write the
-   goal and measures as steps 1 to 4 above, for what the repo is evidently for.
+   headline, paragraph and measures as steps 1 to 4 above, for what the repo
+   is evidently for.
 2. Mark it a draft: `status: draft` in the nug's frontmatter and
    `DRAFT, awaiting dk` after the `★` headline. Capture it as in step 5.
 3. File the bead the banner will name until it closes:
