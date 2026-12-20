@@ -49,6 +49,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		Lint     bool                  `json:"Lint"`      // the specialists' last reads all finished
 		LintP3s  map[string][]finding  `json:"LintP3s"`   // each specialist's P3s from its last read, by seat
 		LintSaid string                `json:"LintSaid"`  // the lines for the specialists the last look did not run, kept for each later read's section
+		LintDone []string              `json:"LintDone"`  // the specialists read since the last whole read
 	}
 	_ = readJSON(answered, &st)
 	if st.Rounds >= reviewRounds {
@@ -131,12 +132,13 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 	// each lintbrush specialist whose paths the branch changes reads it as
 	// the second read does (R84, R85): its own seat, its P1 and P2 refusing
 	// the push, all within specialistDollars a PR
-	readNow, lint := []string{now}, maps.Clone(st.LintP3s)
-	if lint == nil {
-		lint = map[string][]finding{}
-	}
+	readNow, fresh := []string{now}, map[string][]finding{}
 	if lvl, _, _ := strings.Cut(rd.rating, ":"); lvl == levelMedium && (!st.Lint || whole) {
+		if whole { // a whole read reads every specialist again; a retry, only those not yet read
+			st.LintDone, st.LintP3s = nil, nil
+		}
 		ss, notes := matchedSpecialists(ctx, r.Base)
+		ss = slices.DeleteFunc(ss, func(s specialist) bool { return slices.Contains(st.LintDone, s.seat()) })
 		spent := 0.0
 		for m, c := range st.Modes {
 			if strings.HasPrefix(m, specialistMark) {
@@ -146,15 +148,20 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		costs, found, more, failed := r.specialistReads(ctx, ss, spent)
 		st.LintSaid = notes + more
 		st.Lint = notes == "" && !failed // a missing lintbrush or a failed read is tried again
-		st.LintP3s = map[string][]finding{}
+		if st.LintP3s == nil {
+			st.LintP3s = map[string][]finding{}
+		}
 		for seat, c := range costs {
 			st.Modes[seat] = &modeReads{Spent: c + cmp.Or(st.Modes[seat], &modeReads{}).Spent}
 		}
 		for seat, fs := range found {
-			readNow, lint[seat] = append(readNow, seat), fs
+			readNow, fresh[seat], st.LintDone = append(readNow, seat), fs, append(st.LintDone, seat)
 			st.LintP3s[seat] = slices.DeleteFunc(slices.Clone(fs), finding.blocks)
 		}
 	}
+	lint := map[string][]finding{} // each specialist's findings: this read's, else its last read's P3s
+	maps.Copy(lint, st.LintP3s)
+	maps.Copy(lint, fresh)
 	listed.WriteString(st.LintSaid)
 	type byReader struct {
 		f    finding

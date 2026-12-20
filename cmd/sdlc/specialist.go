@@ -58,7 +58,7 @@ func matchedSpecialists(ctx context.Context, base string) (ss []specialist, note
 		}
 		args := []string{"diff", "--name-only", base + "...HEAD", "--"}
 		for _, p := range s.paths {
-			args = append(args, ":(glob)"+p)
+			args = append(args, ":(top,glob)"+p) // from the repo's root, wherever ship runs
 		}
 		names, err := command(ctx, "git", args...)
 		if err != nil {
@@ -155,7 +155,7 @@ func skillSection(skill, heading string) string {
 
 // specialistReads runs each specialist in ss, the first specialistsMost by
 // file name, each on an even share of what is left of specialistDollars
-// after spent, and returns by seat what each read that ran cost, the
+// after spent and the reads before it, and returns by seat what each read that ran cost, the
 // findings of each that finished, and the section's lines for each that
 // did not run or finish, and whether one failed. A read that failed
 // refuses nothing.
@@ -169,8 +169,8 @@ func (r Review) specialistReads(ctx context.Context, ss []specialist, spent floa
 	for _, s := range ss[len(run):] {
 		fmt.Fprintf(&said, "%s not run: %d specialist reviews already share the $%.0f a PR allows\n", s.seat(), specialistsMost, specialistDollars)
 	}
-	share := (specialistDollars - spent) / float64(max(len(run), 1))
-	for _, s := range run {
+	for i, s := range run {
+		share := (specialistDollars - spent) / float64(len(run)-i) // what is left, shared by those still to run
 		if share < 0.01 {
 			fmt.Fprintf(&said, "%s not run: the $%.0f a PR allows its specialist reviews is spent\n", s.seat(), specialistDollars)
 			continue
@@ -184,6 +184,7 @@ func (r Review) specialistReads(ctx context.Context, ss []specialist, spent floa
 		if err == nil || g.cost > 0 { // a failed read that cost nothing never ran
 			costs[s.seat()] = g.cost
 		}
+		spent += g.cost
 	}
 	return costs, found, said.String(), failed
 }

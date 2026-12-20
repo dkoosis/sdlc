@@ -1362,13 +1362,16 @@ func TestScenarioShipRunsStatedTests(t *testing.T) {
 
 // lintbrushClaude is a claude with lintbrush installed under the world,
 // whose specialist reads log their name and argv to specialists and answer
-// specialist-answer; every other read answers answer.
+// specialist-answer, or fail once while fail-<name> is there; every other
+// read answers answer.
 const lintbrushClaude = `case "$*" in plugin*--json) printf '[{"id":"lintbrush@cc-plugins","version":"1","enabled":true,"installPath":"%s/lintbrush","scope":"user"}]' "$WORLD"; exit;; plugin*) exit;; esac
 in=$(cat)
 case "$in" in
 *"You are the lintbrush specialist "*)
 	name=${in#*You are the lintbrush specialist }
-	printf '%s %s\n' "${name%%.*}" "$*" >> "$WORLD/specialists"
+	name=${name%%.*}
+	printf '%s %s\n' "$name" "$*" >> "$WORLD/specialists"
+	[ -e "$WORLD/fail-$name" ] && { rm "$WORLD/fail-$name"; exit 1; }
 	cat "$WORLD/specialist-answer"
 	exit;;
 esac
@@ -1454,8 +1457,35 @@ func TestScenarioShipKeepsSpecialistNotRun(t *testing.T) {
 			t.Errorf("ship %d: the body lacks %q:\n%s", read, line, body)
 		}
 	}
-	if ran, _ := os.ReadFile(w.dir + "/specialists"); strings.Count(string(ran), "--max-budget-usd 0.25") != 4 {
-		t.Errorf("want four runs on $0.25 each:\n%s", ran)
+	// each takes an even share of what is left: $0.25, then $0.69 / 3
+	if ran, _ := os.ReadFile(w.dir + "/specialists"); strings.Count(string(ran), "\n") != 4 || !strings.Contains(string(ran), "--max-budget-usd 0.25\n") || !strings.Contains(string(ran), "--max-budget-usd 0.23\n") {
+		t.Errorf("want four runs, the first on $0.25 and the next on $0.23:\n%s", ran)
+	}
+}
+
+// A specialist whose read failed reads again on the next ship, on what is
+// left of the $1, and one that finished does not (sdlc-ldgq.1).
+func TestScenarioShipRetriesAFailedSpecialist(t *testing.T) {
+	w, bead := specialistWorld(t)
+	w.write("lintbrush/linters/py2.md", "---\nname: py2\npaths: [\"**/*.py\"]\n---\n\nYou review it.\n")
+	w.write("fail-py2", "")
+	args := []string{"ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "load returns the read error: it stands"}
+	if got, err := w.sdlc(proofBody, args...); err != nil {
+		t.Fatalf("a failed specialist stopped the push: %v\n%s", err, got)
+	}
+	if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\nlintbrush:py2 did not run, so it refused nothing: ") {
+		t.Fatalf("the body does not say py2 did not run:\n%s", body)
+	}
+	if got, err := w.sdlc(proofBody, args...); err != nil {
+		t.Fatalf("the second ship: %v\n%s", err, got)
+	}
+	ran, _ := os.ReadFile(w.dir + "/specialists")
+	lines := strings.Split(strings.TrimSpace(string(ran)), "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[2], "py2 ") || !strings.Contains(lines[2], "--max-budget-usd 0.69") {
+		t.Errorf("want python once and py2 again on the $0.69 left:\n%s", ran)
+	}
+	if body, _ := os.ReadFile(w.dir + "/gh/body"); strings.Contains(string(body), "did not run") || !strings.Contains(string(body), "\nlintbrush:py2, $0.31: ") {
+		t.Errorf("the body does not show py2's read:\n%s", body)
 	}
 }
 
