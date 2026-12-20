@@ -33,3 +33,7 @@ Two readers): three fields and a numbered list. The exemplar is
        bd lint <id>
 
    lint requires Steps to Reproduce and acceptance criteria.
+   When dk says merged work is wrong or not what he meant, the bead's goal
+   quotes his words and it is created with `--labels dk-correction
+   --metadata '{"corrects":"#<PR>"}'`, naming the merged PR, so `sdlc
+   --outcomes` counts that PR against lands as meant (R94).

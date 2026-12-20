@@ -49,8 +49,8 @@ func TestRework(t *testing.T) {
 }
 
 // The report ends with a line for each North Star measure, in its order.
-// Rework counts the PRs merged in each 30-day window and the reworked
-// among them (#3, 70 days back, is in neither); a measure with no input,
+// Lands as meant counts the PRs merged in each 30-day window and those
+// neither reworked nor corrected by dk (#4 is corrected, #2 both) (#3, 70 days back, is in neither); a measure with no input,
 // no session time or Next or transcripts not read, says
 // so, never 0. dk's minutes and replies are read from transcripts for the last
 // 30 days only, and print beside them the newest reading sdlc health kept
@@ -59,10 +59,10 @@ func TestOutcomesNorthStar(t *testing.T) {
 	now := time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)
 	ago := func(d int) time.Time { return now.AddDate(0, 0, -d) }
 	prs := []pr{{Number: 1, MergedAt: ago(2)}, {Number: 2, MergedAt: ago(40)}, {Number: 3, MergedAt: ago(70)}, {Number: 4, MergedAt: ago(45)}}
-	got := starLines(deliveryMeasure(nil, nil, now), valueMeasure(sessions{}, nil, nil, now), reworkMeasure(prs, map[int]string{1: "fixed by #9", 2: "fixed by #9", 3: "fixed by #9"}, now), asksMeasure(sessions{}, nil, now))
+	got := starLines(deliveryMeasure(nil, nil, now), valueMeasure(sessions{}, nil, nil, now), landsMeasure(prs, map[int]string{1: "fixed by #9", 2: "fixed by #9", 3: "fixed by #9"}, map[int]string{4: "corrected in b-1"}, now), asksMeasure(sessions{}, nil, now))
 	want := "North Star, lead time for changes: no data, no PR merged to main in the last 30 days; no earlier reading\n" +
 		"North Star, dk's attention and cost: no data, no session time in the last 30 days; no earlier reading\n" +
-		"North Star, rework, DORA's deployment rework rate: 1 of 1 PRs reworked in the last 30 days; 1 of 2 in the 30 before\n" +
+		"North Star, lands as meant: 0 of 1 PRs landed as meant in the last 30 days (1 reworked, 0 corrected by dk); 0 of 2 in the 30 before\n" +
 		"North Star, dk's attention: replies that only confirmed: no data, no reply of dk's in the last 30 days; no earlier reading\n"
 	if got != want {
 		t.Errorf("starLines =\n%s\nwant\n%s", got, want)
@@ -112,8 +112,8 @@ func TestOutcomesNorthStar(t *testing.T) {
 			t.Errorf("with no reading 27 to 34 days old, line = %q, want it to end \"no earlier reading\"", line)
 		}
 	}
-	if got := reworkMeasure(prs[2:3], nil, now); got.none != "no PR merged in the last 60 days" {
-		t.Errorf("rework with no PR in 60 days = %+v, want no data", got)
+	if got := landsMeasure(prs[2:3], nil, nil, now); got.none != "no PR merged in the last 60 days" {
+		t.Errorf("lands as meant with no PR in 60 days = %+v, want no data", got)
 	}
 	// dk's 17 minutes in the session 2 days back go to the two beads closed
 	// while it ran, 8.5 each; the bead closed 3 days back, in no session of

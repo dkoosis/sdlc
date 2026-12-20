@@ -475,11 +475,12 @@ func asksMeasure(s sessions, earlier []ledgerReading, now time.Time) measure {
 	return m
 }
 
-// reworkMeasure is the share of prs reworked (rework), by when each merged:
-// in the 30 days before now, and in the 30 before those.
-func reworkMeasure(prs []pr, rework map[int]string, now time.Time) measure {
-	m := measure{name: "rework, DORA's deployment rework rate"}
-	var redone, total [2]int
+// landsMeasure is the share of prs that landed as meant, neither reworked
+// (rework) nor corrected by dk (corrected), by when each merged: in the 30
+// days before now, and in the 30 before those.
+func landsMeasure(prs []pr, rework, corrected map[int]string, now time.Time) measure {
+	m := measure{name: "lands as meant"}
+	var landed, total, redone, fixed [2]int
 	for ip := range prs {
 		p := &prs[ip]
 		w := window(p.MergedAt, now)
@@ -487,8 +488,16 @@ func reworkMeasure(prs []pr, rework map[int]string, now time.Time) measure {
 			continue
 		}
 		total[w]++
-		if _, ok := rework[p.Number]; ok {
+		_, r := rework[p.Number]
+		_, c := corrected[p.Number]
+		if r {
 			redone[w]++
+		}
+		if c {
+			fixed[w]++
+		}
+		if !r && !c {
+			landed[w]++
 		}
 	}
 	if total[0]+total[1] == 0 {
@@ -497,10 +506,10 @@ func reworkMeasure(prs []pr, rework map[int]string, now time.Time) measure {
 	}
 	m.now, m.before = "no PR merged in the last 30 days", "none in the 30 before"
 	if total[0] > 0 {
-		m.now = fmt.Sprintf("%d of %d PRs reworked in the last 30 days", redone[0], total[0])
+		m.now = fmt.Sprintf("%d of %d PRs landed as meant in the last 30 days (%d reworked, %d corrected by dk)", landed[0], total[0], redone[0], fixed[0])
 	}
 	if total[1] > 0 {
-		m.before = fmt.Sprintf("%d of %d in the 30 before", redone[1], total[1])
+		m.before = fmt.Sprintf("%d of %d in the 30 before", landed[1], total[1])
 	}
 	return m
 }

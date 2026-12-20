@@ -10,7 +10,8 @@ import (
 
 // --outcomes --readings, which make northstar-readings runs, prints five
 // lines of seven tab-separated fields, one a North Star reading, the seventh
-// empty, lead time's and cost's named as limits and no deployment frequency:
+// empty, lead time's and cost's named as limits, lands as meant last and no
+// deployment frequency or rework:
 // each value the figure --outcomes prints for its measure, each direction
 // the North Star's; a measure whose reader has no data is not read, with
 // why (sdlc-h97f.2, sdlc-iu1g).
@@ -34,14 +35,14 @@ func TestNorthstarReadings(t *testing.T) {
 		if len(lines) != 5 {
 			t.Fatalf("want five lines, size and deployment frequency not among them:\n%s", out)
 		}
-		for i, name := range map[int]string{0: "limit: lead time for changes (hours)", 3: "limit: cost"} {
+		for i, name := range map[int]string{0: "limit: lead time for changes (hours)", 3: "limit: cost", 4: "lands as meant (%)"} {
 			if lines[i][0] != name {
 				t.Errorf("line %d is %q, want %q:\n%s", i, lines[i][0], name, out)
 			}
 		}
 		return lines
 	}
-	directions := []string{"down", "down", "down", "down", "down"}
+	directions := []string{"down", "down", "down", "down", "up"}
 
 	t.Run("read", func(t *testing.T) { readAll(t, readings, directions, "") })
 	t.Run("read in a worktree's sessions", func(t *testing.T) { readAll(t, readings, directions, "/.claude/worktrees/b") })
@@ -96,6 +97,53 @@ func TestNorthstarReadings(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Lands as meant is the share of the last 50 merged PRs with no fix within
+// 30 days and no correction from dk after the merge: a bead labelled
+// dk-correction whose metadata corrects names the PR. Of 50, #1 fixed by #3
+// and #2 corrected read 96; a correction of #1 too counts it once, and a
+// bead with no label names nothing. --outcomes
+// still prints R30's count, which AGENTS.md's gate reads (sdlc-4o2t.3).
+func TestScenarioLandsAsMeant(t *testing.T) {
+	w := newWorld(t)
+	for _, c := range []struct{ subject, v string }{{"feat: a (#1)", "1"}, {"fix: a (#3)", "2"}} {
+		w.write("work/a.go", "package main\n\nfunc A() int {\n\treturn "+c.v+"\n}\n")
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", c.subject)
+	}
+	w.git("push", "-q", "origin", "main")
+	ago := func(h int) string { return time.Now().UTC().Add(-time.Duration(h) * time.Hour).Format(time.RFC3339) }
+	prs := []string{`{"number":3,"title":"fix: a","body":"","mergedAt":"` + ago(1) + `"}`}
+	for n := 60; n > 13; n-- {
+		prs = append(prs, fmt.Sprintf(`{"number":%d,"title":"feat: n","body":"","mergedAt":%q}`, n, ago(2)))
+	}
+	prs = append(prs, `{"number":2,"title":"feat: b","body":"","mergedAt":"`+ago(3)+`"}`, `{"number":1,"title":"feat: a","body":"","mergedAt":"`+ago(3)+`"}`)
+	w.write("gh/pr-list-merged", "["+strings.Join(prs, ",")+"]")
+	correct := func(pr string, labels ...string) {
+		w.bd(append([]string{"create", "dk: not what I meant", "-t", "task", "--silent", "--metadata", `{"corrects":"` + pr + `"}`}, labels...)...)
+	}
+	correct("#2", "--labels", "dk-correction")
+	correct("#14") // no label: not a correction
+	lands := func(want string) {
+		t.Helper()
+		out, err := w.sdlc("", "--outcomes", "--readings")
+		if err != nil {
+			t.Fatalf("--outcomes --readings: %v\n%s", err, out)
+		}
+		if !strings.Contains(out, "lands as meant (%)\t"+want+"\tup\t") || strings.Contains(out, "rework (%)") {
+			t.Errorf("want lands as meant (%%) %s, up, and no rework (%%):\n%s", want, out)
+		}
+	}
+	lands("96")                                                           // #1 fixed and #2 corrected: 48 of 50
+	correct("https://github.com/o/r/pull/1", "--labels", "dk-correction") // fixed and corrected: once
+	lands("96")
+	out, err := w.sdlc("", "--outcomes")
+	for _, want := range []string{"reworked within 30 days: 1 of the last 50", "lands as meant: 48 of the last 50 (96%): 1 reworked, 2 corrected by dk\n", "North Star, lands as meant: 48 of 50 PRs landed as meant in the last 30 days (1 reworked, 2 corrected by dk)"} {
+		if err != nil || !strings.Contains(out, want) {
+			t.Errorf("--outcomes: %v, want %q:\n%s", err, want, out)
+		}
+	}
 }
 
 // readAll is TestNorthstarReadings in a world where every reader has data,
