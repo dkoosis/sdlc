@@ -1,0 +1,186 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/dkoosis/sdlc"
+)
+
+// What a PR's specialist reads may spend in all, how many run on one read,
+// and the prefix of each one's seat in the Pre-push review section (R84,
+// R85): a specialist's line is "lintbrush:<name>, $…", which --outcomes
+// counts as its own reviewer (prePushBy).
+const (
+	specialistDollars = 1.0
+	specialistsMost   = 4
+	specialistMark    = "lintbrush:"
+)
+
+// specialist is a lintbrush review file that lists, under paths: in its
+// frontmatter, the changed files it reviews.
+type specialist struct {
+	name, file string
+	paths      []string
+}
+
+// seat is the specialist's line's name in the section.
+func (s specialist) seat() string { return specialistMark + s.name }
+
+// notRunNoLintbrush is the section's line when lintbrush is not installed.
+const notRunNoLintbrush = "specialist reviews not run on this machine: lintbrush is not installed (claude plugin list)\n"
+
+// matchedSpecialists is each lintbrush specialist whose paths the diff of
+// HEAD against base changes, by file name, and the section's lines for
+// those that could not be looked at: lintbrush missing, a file unreadable,
+// a git that failed. None of them refuses the push.
+func matchedSpecialists(ctx context.Context, base string) (ss []specialist, notes string) {
+	lintbrush, err := findLintbrush(ctx)
+	if err != nil {
+		return nil, notRunNoLintbrush
+	}
+	files, _ := filepath.Glob(filepath.Join(lintbrush, "linters", "*.md")) // sorted by name
+	var said strings.Builder
+	for _, f := range files {
+		s := specialist{name: strings.TrimSuffix(filepath.Base(f), ".md"), file: f}
+		if s.paths, err = specialistPaths(f); err != nil {
+			fmt.Fprintf(&said, "%s did not run, so it refused nothing: %s\n", s.seat(), oneLine(err.Error()))
+			continue
+		}
+		if len(s.paths) == 0 {
+			continue // not a specialist
+		}
+		args := []string{"diff", "--name-only", base + "...HEAD", "--"}
+		for _, p := range s.paths {
+			args = append(args, ":(glob)"+p)
+		}
+		names, err := command(ctx, "git", args...)
+		if err != nil {
+			fmt.Fprintf(&said, "%s did not run, so it refused nothing: git diff failed: %s\n", s.seat(), oneLine(err.Error()))
+			continue
+		}
+		if strings.TrimSpace(names) != "" {
+			ss = append(ss, s)
+		}
+	}
+	return ss, said.String()
+}
+
+// specialistPaths is the paths: of the lintbrush file at path, from its
+// frontmatter: a JSON list on the line (paths: ["**/*.x"]) or a YAML list
+// under it (- "**/*.x"). A file with no frontmatter, or none, lists none.
+func specialistPaths(path string) ([]string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(string(b), "\n")
+	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
+		return nil, nil
+	}
+	for i := 1; i < len(lines) && strings.TrimSpace(lines[i]) != "---"; i++ {
+		v, ok := strings.CutPrefix(lines[i], "paths:")
+		if !ok {
+			continue
+		}
+		var paths []string
+		if v = strings.TrimSpace(v); v != "" {
+			if err := json.Unmarshal([]byte(v), &paths); err != nil {
+				return nil, fmt.Errorf("its paths: is not a list: %s", v)
+			}
+			return paths, nil
+		}
+		for _, l := range lines[i+1:] {
+			item, ok := strings.CutPrefix(strings.TrimSpace(l), "- ")
+			if !ok {
+				break
+			}
+			paths = append(paths, strings.Trim(strings.TrimSpace(item), `"'`))
+		}
+		return paths, nil
+	}
+	return nil, nil
+}
+
+// specialistRead runs s on the diff of HEAD against r.Base, under a cap of
+// dollars, on the model its file names, and returns what it found. It may
+// read the repo and change nothing.
+func (r Review) specialistRead(ctx context.Context, s specialist, dollars float64) (reading, error) {
+	ctx, cancel := context.WithTimeout(ctx, reviewWait)
+	defer cancel()
+	direction, err := os.ReadFile(s.file)
+	if err != nil {
+		return reading{}, err
+	}
+	skill, err := fs.ReadFile(sdlc.ReviewSkill, "skills/review/SKILL.md")
+	if err != nil {
+		return reading{}, fmt.Errorf("no review skill: %w", err)
+	}
+	diff, err := command(ctx, "git", "diff", r.Base+"...HEAD")
+	if err != nil {
+		return reading{}, fmt.Errorf("git diff failed: %w", err)
+	}
+	settings, err := sdlcOnly(ctx, "lintbrush@")
+	if err != nil {
+		return reading{}, err
+	}
+	model := reviewModel(s.file)
+	prompt := "You are the lintbrush specialist " + s.name + ". sdlc ship has you read a branch's diff against " + r.Base + " before it pushes, and no one is watching: ask nothing, change no file.\n" +
+		"Your direction, from " + s.file + ":\n\n" + string(direction) + "\n\n" +
+		"Report each finding as sdlc's review skill says:\n\n" + skillSection(string(skill), "## A finding") + "\n" + skillSection(string(skill), "## The output") +
+		"\nThe diff:\n\n" + diff
+	argv := claudeArgv(settings, model, dollars, "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob")
+	return r.readBy(ctx, reader{name: s.seat(), model: model, ext: ".log", argv: argv, in: prompt, answer: func(stream io.Reader) (string, float64, string) {
+		_, result, cost := narrate(stream, io.Discard)
+		return result, cost, ""
+	}})
+}
+
+// skillSection is the section of a skill under heading, to the next
+// heading of its level.
+func skillSection(skill, heading string) string {
+	_, after, ok := strings.Cut(skill, "\n"+heading+"\n")
+	if !ok {
+		return ""
+	}
+	body, _, _ := strings.Cut(after, "\n## ")
+	return heading + "\n" + body
+}
+
+// specialistReads runs each specialist in ss, the first specialistsMost by
+// file name, each on an even share of what is left of specialistDollars
+// after spent, and returns by seat what each read that ran cost, the
+// findings of each that finished, and the section's lines for each that
+// did not run or finish, and whether one failed. A read that failed
+// refuses nothing.
+func (r Review) specialistReads(ctx context.Context, ss []specialist, spent float64) (costs map[string]float64, found map[string][]finding, notes string, failed bool) {
+	var said strings.Builder
+	run := ss[:min(len(ss), specialistsMost)]
+	for _, s := range ss[len(run):] {
+		fmt.Fprintf(&said, "%s not run: %d specialist reviews already share the $%.0f a PR allows\n", s.seat(), specialistsMost, specialistDollars)
+	}
+	costs, found = map[string]float64{}, map[string][]finding{}
+	share := (specialistDollars - spent) / float64(max(len(run), 1))
+	for _, s := range run {
+		if share < 0.01 {
+			fmt.Fprintf(&said, "%s not run: the $%.0f a PR allows its specialist reviews is spent\n", s.seat(), specialistDollars)
+			continue
+		}
+		g, err := r.specialistRead(ctx, s, share)
+		if failed = failed || err != nil; err != nil {
+			fmt.Fprintf(&said, "%s did not run, so it refused nothing: %s\n", s.seat(), oneLine(err.Error()))
+		} else {
+			found[s.seat()] = g.findings
+		}
+		if err == nil || g.cost > 0 { // a failed read that cost nothing never ran
+			costs[s.seat()] = g.cost
+		}
+	}
+	return costs, found, said.String(), failed
+}
