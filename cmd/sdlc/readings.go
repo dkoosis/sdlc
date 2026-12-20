@@ -51,7 +51,8 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 	repos, _ := h.repos()
 	ledger, bad := readLedger()
 	for _, dir := range repos {
-		line, now := h.repoNorthStar(ctx, dir, start, ledger, bad)
+		docs := h.keepDocuments(dir, start)
+		line, now := h.repoNorthStar(ctx, dir, start, ledger, bad, docs)
 		h.say(out, start, dir, line)
 		for _, said := range limitLines(now, ledger[realDir(dir)], start) {
 			h.say(out, start, dir, said)
@@ -177,9 +178,9 @@ func (h Health) keepDue(ctx context.Context, repos []string, start time.Time) {
 }
 
 // repoNorthStar reads the repo at dir's North Star, appends its readings to
-// the ledger unless dry, and is its line and the readings it took. A
-// reading it cannot take appends nothing.
-func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, ledger map[string][]ledgerReading, bad map[string]int) (string, []ledgerReading) {
+// the ledger unless dry, and is its line and the readings it took, docs
+// among them. A reading it cannot take appends nothing.
+func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, ledger map[string][]ledgerReading, bad map[string]int, docs ledgerReading) (string, []ledgerReading) {
 	if !hasReadings(dir) {
 		return "North Star not read: no make northstar-readings.", nil
 	}
@@ -224,6 +225,7 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 			return "North Star not read: the ledger was not written: " + err.Error() + ".", nil
 		}
 	}
+	now = append(now, docs) // kept by keepDocuments, ranked here with the target's
 	line, _ := rankLine(now, ledger[repo], start)
 	return line, now
 }
