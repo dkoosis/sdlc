@@ -77,10 +77,11 @@ var (
 	ruleRef = regexp.MustCompile(`\bR(\d+[a-z]?)\b`)
 	ruleDef = regexp.MustCompile(`\*\*R(\d+[a-z]?)\.\*\*`)
 	// otherSpec names a repo's SPEC: "sdlc SPEC R61", "mnemd's SPEC".
-	otherSpec = regexp.MustCompile(`\b([A-Za-z0-9_-]+)(?:'s)? SPEC\b`)
-	// sdlcCall is an sdlc command line in a span, from sdlc to the next
-	// shell joint.
-	sdlcCall = regexp.MustCompile(`(?:^|[\s(;&|])(?:\./)?(?:bin/)?sdlc(\s[^;&|]*)?(?:[;&|]|$)`)
+	otherSpec = regexp.MustCompile(`\b([A-Za-z0-9_-]+)(?:'s)? SPEC(?:[\s,;:)]|$)`)
+	// sdlcCall is an sdlc command line in a span, from sdlc at the span's
+	// start or after a shell joint to the next joint: in "mnemd --filer
+	// sdlc --clear" sdlc is an argument, not the command.
+	sdlcCall = regexp.MustCompile(`(?:^|[(;&|]\s*)(?:\./)?(?:bin/)?sdlc(\s[^;&|]*)?(?:[;&|]|$)`)
 	cmdWord  = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	longFlag = regexp.MustCompile(`(?:^|\s)--([a-z][a-z0-9-]*)`)
 	// scheme starts a URL; pathExt is a file extension a document names.
@@ -132,13 +133,13 @@ func lineDead(dir, file, line string, rules map[string]bool, model *kong.Node, n
 			continue
 		}
 		if p, ok := pathRef(text); ok && !docExists(dir, filepath.Dir(file), p, names) {
-			found = append(found, text+": no such file")
+			found = append(found, "`"+text+"`: no such file")
 		}
 	}
 	for _, m := range docLink.FindAllStringSubmatch(line, -1) {
 		target, _, _ := strings.Cut(m[1], "#")
 		if p, ok := pathRef(target); ok && !docExists(dir, filepath.Dir(file), p, names) {
-			found = append(found, target+": no such file")
+			found = append(found, "`"+target+"`: no such file")
 		}
 	}
 	if rules != nil && !namesOtherSpec(line, filepath.Base(dir)) {
@@ -174,8 +175,8 @@ func docExists(dir, from, p string, names map[string]bool) bool {
 	if !strings.Contains(p, "/") {
 		return names[p]
 	}
-	first, _, _ := strings.Cut(strings.TrimPrefix(p, "./"), "/")
-	ours := false
+	first, _, nested := strings.Cut(strings.TrimPrefix(p, "./"), "/")
+	ours := !nested // ./missing.md is this repo's; a folder such as projects/ may be any place's
 	for _, base := range []string{dir, filepath.Join(dir, from)} {
 		if _, err := os.Stat(filepath.Join(base, p)); err == nil { //nolint:gosec // a stat only, of a path a document in dk's own repo names
 			return true
@@ -212,12 +213,18 @@ func namesOtherSpec(line, repo string) bool {
 	return false
 }
 
-// rulesOf is each rule number SPEC.md and spec/*.md in the repo at dir
+// rulesOf is each rule number SPEC.md and spec/**/*.md in the repo at dir
 // define, or nil when they define none, so no R-number is read.
 func rulesOf(dir string) map[string]bool {
-	files, _ := filepath.Glob(filepath.Join(dir, "spec", "*.md"))
+	files := []string{filepath.Join(dir, "SPEC.md")}
+	_ = filepath.WalkDir(filepath.Join(dir, "spec"), func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".md") {
+			files = append(files, path)
+		}
+		return nil
+	})
 	rules := map[string]bool{}
-	for _, f := range append(files, filepath.Join(dir, "SPEC.md")) {
+	for _, f := range files {
 		data, _ := os.ReadFile(f)
 		for _, m := range ruleDef.FindAllStringSubmatch(string(data), -1) {
 			rules[m[1]] = true
@@ -247,14 +254,23 @@ func callDead(text string, model *kong.Node) []string {
 	for _, m := range sdlcCall.FindAllStringSubmatch(text, -1) {
 		args := strings.Fields(m[1])
 		node, say := model, "sdlc"
-		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		if len(args) > 0 && strings.HasPrefix(args[0], "-") {
+			// a top-level flag first, as sdlc --vault ~/v health: the
+			// command is the first word that names one
+			for _, a := range args {
+				if c := child(model, a); c != nil {
+					node, say = c, "sdlc "+a
+					break
+				}
+			}
+		} else if len(args) > 0 {
 			word := args[0]
 			if !cmdWord.MatchString(word) {
 				continue // a placeholder or a path, not a command
 			}
 			node = child(model, word)
 			if node == nil {
-				found = append(found, "sdlc "+word+": sdlc has no "+word+" command")
+				found = append(found, "`sdlc "+word+"`: sdlc has no "+word+" command")
 				continue
 			}
 			say = "sdlc " + word
@@ -262,7 +278,7 @@ func callDead(text string, model *kong.Node) []string {
 		have := flagsOf(node, model)
 		for _, f := range longFlag.FindAllStringSubmatch(m[1], -1) {
 			if !have[f[1]] {
-				found = append(found, say+" --"+f[1]+": "+say+" has no --"+f[1]+" flag")
+				found = append(found, "`"+say+" --"+f[1]+"`: "+say+" has no --"+f[1]+" flag")
 			}
 		}
 	}
@@ -303,4 +319,19 @@ func flagsOf(node, top *kong.Node) map[string]bool {
 	}
 	have["help"] = true
 	return have
+}
+
+// withTarget is rs without its lead: rows and without each documents row
+// from a run that read no target reading for the repo: a repo with no
+// target, or whose target failed, has only that row from the run, which is
+// not its North Star read (repoStar, dayLine).
+func withTarget(rs []ledgerReading) []ledgerReading {
+	rs = withoutLeads(rs)
+	read := map[time.Time]bool{}
+	for _, r := range rs {
+		if r.name != documentsReading {
+			read[r.run] = true
+		}
+	}
+	return slices.DeleteFunc(rs, func(r ledgerReading) bool { return r.name == documentsReading && !read[r.run] })
 }

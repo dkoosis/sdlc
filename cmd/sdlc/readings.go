@@ -418,8 +418,8 @@ type lastReadings struct {
 // repoStar is the repo at dir's North Star as the last health run that read
 // it found, from the readings ledger alone: the banner runs no target.
 func repoStar(dir string) lastReadings {
-	ledger, _ := readLedger()                  // a line it cannot read is health's to say
-	rows := withoutLeads(ledger[realDir(dir)]) // health writes a lead: row for a repo with no target, or whose target failed
+	ledger, _ := readLedger()                // a line it cannot read is health's to say
+	rows := withTarget(ledger[realDir(dir)]) // health writes a lead: or documents row for a repo with no target, or whose target failed
 	if len(rows) == 0 {
 		return lastReadings{none: !hasReadings(dir)} // with the target, health has yet to read it
 	}
