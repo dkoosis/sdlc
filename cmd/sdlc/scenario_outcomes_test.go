@@ -46,7 +46,7 @@ func TestScenarioOutcomesReadsWindowsByMergeDate(t *testing.T) {
 func TestScenarioOutcomes(t *testing.T) {
 	w := newWorld(t)
 	got, err := w.sdlc("", "--outcomes")
-	if err != nil || !strings.Contains(got, "reworked within 30 days: 0 of the last 0") || !strings.Contains(got, "North Star, rework, DORA's deployment rework rate:") || !strings.Contains(got, "North Star, lead time for changes:") {
+	if err != nil || !strings.Contains(got, "reworked within 30 days: 0 of the last 0") || !strings.Contains(got, "North Star, lands as meant:") || !strings.Contains(got, "North Star, lead time for changes:") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if strings.Contains(got, "proposed step taken") {

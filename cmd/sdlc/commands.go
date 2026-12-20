@@ -19,7 +19,7 @@ type CLI struct {
 	Report    struct{}         `cmd:"" default:"1" hidden:""`
 	Version   kong.VersionFlag `help:"Print the version and exit."`
 	Hook      bool             `help:"Print the report as SessionStart hook JSON."`
-	Outcomes  bool             `help:"Print whether changes hold, review is worth its cost and dk's attention is spent well: rework on the last 50 merged PRs, each reviewer's findings and escapes, and each North Star measure over the last 30 days beside its value about 30 days before."`
+	Outcomes  bool             `help:"Print whether changes hold, review is worth its cost and dk's attention is spent well: rework and lands as meant on the last 50 merged PRs, each reviewer's findings and escapes, and each North Star measure over the last 30 days beside its value about 30 days before."`
 	Readings  bool             `help:"Implies --outcomes: print only each North Star reading over the last 30 days, one a line of seven tab-separated fields."`
 	Attention bool             `help:"Implies --outcomes --readings: print only dk's two attention readings, from transcripts and closed beads, reading no PR from GitHub."`
 	Vault     string           `help:"The vault; a session at its root opens on dk's daily brief." env:"SDLC_VAULT" default:"~/nugbases/dk" type:"path"`

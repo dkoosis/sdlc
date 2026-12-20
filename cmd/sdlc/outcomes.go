@@ -82,7 +82,13 @@ func outcomes(ctx context.Context, readings, attention bool) (string, error) {
 	}
 	undone := reverts(log, all)
 	rework := reworked(prs, undone, es)
+	beads, err := allBeads(ctx)
+	if err != nil {
+		return "", err
+	}
+	fixed := corrected(prs, beads)
 	b.WriteString(prLines(prs, rework))
+	b.WriteString(landsLine(prs, rework, fixed))
 	b.WriteString(costLines(prs))
 	b.WriteString(addressed(own, all, remarks, commits, es))
 	b.WriteString(noReviewer(prs, remarks, es))
@@ -100,13 +106,13 @@ func outcomes(ctx context.Context, readings, attention bool) (string, error) {
 	value, asks := valueMeasure(ss, closed, earlier, now), asksMeasure(ss, earlier, now)
 	if readings {
 		vs := value.unread()
-		rs := slices.Concat(delivery.unread(), vs[:1], asks.unread(), []starReading{vs[1], reworkReading(prs, rework)})
+		rs := slices.Concat(delivery.unread(), vs[:1], asks.unread(), []starReading{vs[1], landsReading(prs, rework, fixed)})
 		return readingLines(now.Format(time.DateOnly), rs...), nil
 	}
 	b.WriteString(starLines(
 		delivery,
 		value,
-		reworkMeasure(recent, reworked(recent, undone, es), now),
+		landsMeasure(recent, reworked(recent, undone, es), corrected(recent, beads), now),
 		asks,
 	))
 	b.WriteString(costliest(ss, closed, now))
@@ -158,8 +164,8 @@ func prLines(prs []pr, rework map[int]string) string {
 		fmt.Fprintf(&b, "#%d %s: %s, %s\n", p.Number, p.Title, cmp.Or(level, "-"), cmp.Or(by, "clean"))
 	}
 	fmt.Fprintf(&b, "reworked within %d days: %d of the last %d", int(escapeWindow.Hours()/24), len(rework), len(prs))
-	if r := reworkReading(prs, rework); r.value != "" {
-		fmt.Fprintf(&b, " (%s%%)", r.value)
+	if len(prs) > 0 {
+		fmt.Fprintf(&b, " (%d%%)", len(rework)*100/len(prs))
 	}
 	b.WriteString("\n")
 	for _, level := range slices.Sorted(maps.Keys(rated)) {
@@ -170,14 +176,71 @@ func prLines(prs []pr, rework map[int]string) string {
 	return b.String()
 }
 
-// reworkReading is the North Star's rework: the share, in percent, of prs
-// (the last 50 merged) that rework reworked.
-func reworkReading(prs []pr, rework map[int]string) starReading {
-	r := starReading{name: "rework (%)", why: "no merged PR", direction: dirDown, source: "gh merged PRs and git log"}
+// correctionLabel marks the bead a session files when dk says merged work
+// is wrong or not what he meant; its goal quotes him and its metadata
+// corrects names the PR, as "#N", "N" or the PR's URL (sdlc-4o2t.1).
+const correctionLabel = "dk-correction"
+
+var correctsPR = regexp.MustCompile(`(?:^#?|/pull/)(\d+)$`)
+
+// corrected is each of prs a correction from dk names after its merge: a
+// bead labelled correctionLabel, filed after the PR merged, whose
+// metadata corrects names it.
+func corrected(prs []pr, beads []bead) map[int]string {
+	out := map[int]string{}
+	for ib := range beads {
+		b := &beads[ib]
+		v, ok := b.Metadata["corrects"]
+		if !ok || !slices.Contains(b.Labels, correctionLabel) {
+			continue
+		}
+		m := correctsPR.FindStringSubmatch(strings.TrimSpace(fmt.Sprint(v)))
+		at, err := time.Parse(time.RFC3339, b.CreatedAt)
+		if m == nil || err != nil {
+			continue
+		}
+		n, _ := strconv.Atoi(m[1])
+		for ip := range prs {
+			if p := &prs[ip]; p.Number == n && at.After(p.MergedAt) {
+				out[n] = "corrected in " + b.ID
+			}
+		}
+	}
+	return out
+}
+
+// missed is how many of prs were reworked or corrected, each PR once.
+func missed(prs []pr, rework, corrected map[int]string) int {
+	n := 0
+	for ip := range prs {
+		_, r := rework[prs[ip].Number]
+		_, c := corrected[prs[ip].Number]
+		if r || c {
+			n++
+		}
+	}
+	return n
+}
+
+// landsReading is the North Star's lands as meant: the share, in percent,
+// of prs (the last 50 merged) that neither rework nor corrected names.
+func landsReading(prs []pr, rework, corrected map[int]string) starReading {
+	r := starReading{name: "lands as meant (%)", why: "no merged PR", direction: dirUp, source: "gh merged PRs, git log and bd " + correctionLabel + " beads"}
 	if len(prs) > 0 {
-		r.value = strconv.Itoa(len(rework) * 100 / len(prs))
+		r.value = strconv.Itoa((len(prs) - missed(prs, rework, corrected)) * 100 / len(prs))
 	}
 	return r
+}
+
+// landsLine is landsReading as --outcomes prints it, with both halves'
+// counts.
+func landsLine(prs []pr, rework, corrected map[int]string) string {
+	r := landsReading(prs, rework, corrected)
+	if r.value == "" {
+		return "lands as meant: " + r.why + "\n"
+	}
+	return fmt.Sprintf("lands as meant: %d of the last %d (%s%%): %d reworked, %d corrected by dk\n",
+		len(prs)-missed(prs, rework, corrected), len(prs), r.value, len(rework), len(corrected))
 }
 
 // undo is a revert: the PR it reverts, what reverted it and when.

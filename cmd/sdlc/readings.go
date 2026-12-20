@@ -27,7 +27,10 @@ func readingsLedger() string { return filepath.Join(stateDir(), "health", "readi
 const readingFields = 7
 
 // dirDown is the direction of a measure that should fall.
-const dirDown = "down"
+const (
+	dirDown = "down"
+	dirUp   = "up"
+)
 
 // ledgerFields is how many fields a ledger line holds: the run's date, the
 // repo, and a reading's seven.
