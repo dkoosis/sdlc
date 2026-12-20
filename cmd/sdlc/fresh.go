@@ -338,7 +338,8 @@ func (r Review) review(ctx context.Context) (reading, error) {
 	}
 	if prove {
 		dir, remove, tests, err := scratchCopy(ctx)
-		switch n := p.linesIn(test); {
+		// a stated test is a test too, though test knows only Go's and TypeScript's
+		switch n := p.linesIn(func(path string) bool { return test(path) || statedCommand(tests, path) != "" }); {
 		case err == nil && n > proofTestLines:
 			remove()
 			readOnly = fmt.Sprintf("the diff changes %d test lines, over the %d a read with proof tests finishes in its limit", n, proofTestLines)

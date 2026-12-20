@@ -507,6 +507,12 @@ exec `+realGit+` "$@"`)
 			w.git("add", "-A")
 			w.git("commit", "-q", "-m", "tests")
 		}},
+		{name: "over the limit in stated test lines", set: func(w *world, _ string) {
+			w.write("work/AGENTS.md", "# W\n\n## Tests\n\n- `tests/test_*.py`: `./run-tests`\n")
+			w.write("work/tests/test_big.py", strings.Repeat("#\n", proofTestLines+1))
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "tests")
+		}, says: "read-only, no scratch copy: the diff changes 501 test lines"},
 		{name: "rated low", moduled: true, set: func(w *world, bead string) {
 			w.git("reset", "-q", "--hard", "origin/main")
 			w.write("work/cmd/x.go", "package main\n// small\n")
