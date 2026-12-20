@@ -160,8 +160,9 @@ func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64
 // no one to ask, and terms, the project's terms as termsPrompt lists them.
 // stopped is the note keep left when a limit stopped the bead's last
 // builder, "" when none did, so this one goes on from that builder's work.
-// limits is limitsPrompt of the run's time and dollar caps.
-func buildPrompt(b bead, stopped, terms, limits string) string {
+// limits is limitsPrompt of the run's time and dollar caps. tests are the
+// repo's stated tests, which name how it runs one test; none names Go's.
+func buildPrompt(b bead, stopped, terms, limits string, tests ...statedTest) string {
 	if stopped != "" {
 		stopped = "An earlier builder was stopped before it finished. Its work is committed on the bead's branch, which sdlc start takes up: read what it did there and go on from it. Its note: " + stopped + "\n"
 	}
@@ -172,7 +173,7 @@ func buildPrompt(b bead, stopped, terms, limits string) string {
 	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" + stopped + limits +
 		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main in the worktree whose path it prints; work there.\n" +
 		"2. Before you edit, gather what the bead needs in as few turns as you can: put independent reads and searches in one command or in parallel tool calls, read a function by grep -n -A or sed -n on its lines rather than a whole file with cat, and trim test output to what failed (tail, grep FAIL). Each turn resends the whole context, so cost grows with the square of the turns (sdlc-wquq.3). " +
-		"Write the tests its acceptance criteria name, then the code, until they pass. While you work, run only the tests you write or touch (go test -run '^TestName$' ./<package>); sdlc ship runs make check, the one full run (R40). " +
+		"Write the tests its acceptance criteria name, then the code, until they pass. While you work, run only the tests you write or touch (" + testRun(tests) + "); sdlc ship runs make check, the one full run (R40). " +
 		"When a criterion's letter and the bead's Goal conflict, serve the Goal, say so in the PR body, and ship with --despite '<the clause>: <why>'. " +
 		"Test at the highest boundary that proves the behaviour: the binary's run(), else the exported API. " +
 		"Test an internal function only for a parser, an injected fault or a race. " +
@@ -228,8 +229,9 @@ const shipGate = "sdlc ship runs make check and a pre-push review first, and pus
 // fixPrompt is what the sweep says it is doing on the branch of a PR merge
 // refuses, and what the builder is told: rebase it onto main when it
 // conflicts, fix CI when it fails, else answer every finding; then push.
-// limits is limitsPrompt of the run's caps.
-func fixPrompt(p pr, limits string) (doing, prompt string) {
+// limits is limitsPrompt of the run's caps; tests are the repo's stated
+// tests, as buildPrompt takes them.
+func fixPrompt(p pr, limits string, tests ...statedTest) (doing, prompt string) {
 	n := strconv.Itoa(p.Number)
 	title := strings.ReplaceAll(p.Title, "'", `'\''`)
 	checkedOut := " (" + p.Title + "). Its branch, " + p.Branch + ", is checked out. No one is watching, so ask no questions.\n" + limits
@@ -241,7 +243,7 @@ func fixPrompt(p pr, limits string) (doing, prompt string) {
 			"2. Push: sdlc ship --closes none --title '" + title + "' < /dev/null." + tail
 	case p.ci() == "failing":
 		return "fixing its CI", "Fix the failing CI on PR #" + n + checkedOut +
-			"1. Read why it fails: gh pr checks " + n + ", then gh run view <run id> --log-failed. Reproduce it with the failing test alone (go test -run '^TestName$' ./<package>), not make check, and fix the cause, not the check. If the failure is not in the code (a flaky check, an outage), change nothing: rerun it with gh run rerun <run id> --failed, wait for it with gh run watch <run id>, and stop.\n" +
+			"1. Read why it fails: gh pr checks " + n + ", then gh run view <run id> --log-failed. Reproduce it with the failing test alone (" + testRun(tests) + "), not make check, and fix the cause, not the check. If the failure is not in the code (a flaky check, an outage), change nothing: rerun it with gh run rerun <run id> --failed, wait for it with gh run watch <run id>, and stop.\n" +
 			"2. Stage the fix, write its message with /sdlc:ship, then commit and push: sdlc ship --commit <file> --closes none --title '" + title + "' < /dev/null." + tail
 	}
 	return "answering its review", "Answer every review finding on PR #" + n + checkedOut +

@@ -5,6 +5,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"syscall"
@@ -73,6 +75,11 @@ func TestBuildPrompt(t *testing.T) {
 	}
 	if replayed := buildPrompt(bead{ID: "e.7", Acceptance: "- [ ] recall holds.\nReplay: `make replay`"}, "", "", ""); !strings.Contains(replayed, "`make replay`") {
 		t.Errorf("the prompt does not name the bead's replay: %q", replayed)
+	}
+	// a repo's stated tests name how it runs one test, and Go's -run is not named (sdlc-pyx5.1)
+	stated := buildPrompt(bead{ID: "e.7"}, "", "", "", statedTest{"tests/test_*.py", "pytest -q"})
+	if !strings.Contains(stated, "`pytest -q` for tests/test_*.py") || strings.Contains(stated, "go test") {
+		t.Errorf("the prompt does not run the stated tests alone:\n%s", stated)
 	}
 }
 
@@ -167,6 +174,43 @@ func TestFixPromptFitsTheWait(t *testing.T) {
 		}
 		if strings.Contains(prompt, "run make check") || strings.Contains(prompt, "Reproduce it with make check") {
 			t.Errorf("%s: the prompt runs the full gate, which sdlc ship runs (R40): %q", tt.name, prompt)
+		}
+	}
+	// failing CI is reproduced with the repo's stated tests, else Go's -run (sdlc-pyx5.1)
+	failing := pr{Number: 9, Checks: []check{{Status: "COMPLETED", Conclusion: "FAILURE"}}}
+	if _, prompt := fixPrompt(failing, ""); !strings.Contains(prompt, "go test -run '^TestName$'") {
+		t.Errorf("with no stated tests the CI fix does not name go test -run: %q", prompt)
+	}
+	if _, prompt := fixPrompt(failing, "", statedTest{"tests/test_*.py", "pytest -q"}); !strings.Contains(prompt, "`pytest -q`") || strings.Contains(prompt, "go test") {
+		t.Errorf("with stated tests the CI fix does not run them alone: %q", prompt)
+	}
+}
+
+// statedTests reads the Tests section of a repo's AGENTS.md; a missing file
+// or section, or a malformed bullet, reads as no list, so the Go prompt.
+func TestStatedTests(t *testing.T) {
+	for _, tt := range []struct {
+		name, agents string
+		want         []statedTest
+	}{
+		{"no AGENTS.md", "", nil},
+		{"no Tests section", "# Rules\n\n- `a/*.py`: `pytest -q`\n", nil},
+		{"malformed bullet", "## Tests\n\n- a/*.py: pytest -q\n- `b/*.py`: `uv run`x\n- `c/*.py`: ``\n", nil},
+		{"stated", "# Repo\n\n## Tests\n\n- `windmill/tests/test_*.py`: `uv run pytest -q`\n- bad\n- `t/*.ts`: `npx vitest run`\n\n## Next\n\n- `x/*`: `y`\n",
+			[]statedTest{{"windmill/tests/test_*.py", "uv run pytest -q"}, {"t/*.ts", "npx vitest run"}}},
+	} {
+		root := t.TempDir()
+		if tt.agents != "" {
+			if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte(tt.agents), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got := statedTests(root)
+		if !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: read %v, want %v", tt.name, got, tt.want)
+		}
+		if tt.want == nil && !strings.Contains(buildPrompt(bead{ID: "e.7"}, "", "", "", got...), "go test -run") {
+			t.Errorf("%s: the prompt does not fall back to go test -run", tt.name)
 		}
 	}
 }
