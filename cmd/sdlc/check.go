@@ -101,6 +101,15 @@ func makeCheck(ctx context.Context, out io.Writer, root string) error {
 	return nil
 }
 
+// checkPassed reports whether makeCheck recorded a pass at HEAD, which a
+// check it skipped does not.
+func checkPassed(ctx context.Context) bool {
+	head, _ := command(ctx, "git", "rev-parse", "HEAD")
+	gitDir, _ := command(ctx, "git", "rev-parse", "--absolute-git-dir")
+	b, _ := os.ReadFile(filepath.Join(gitDir, "sdlc-check-passed"))
+	return head != "" && strings.TrimSpace(string(b)) == head
+}
+
 // docsSet is repo-standard's docs-only set (rule ci-docs-skip), the same
 // pattern as the repo's CI detect step in .github/workflows/check.yml: a diff
 // whose every path matches it runs no make check.

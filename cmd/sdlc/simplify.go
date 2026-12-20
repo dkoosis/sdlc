@@ -1,0 +1,220 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dkoosis/sdlc"
+)
+
+// simplifyFloor is the fewest code lines a branch must add since it was last
+// simplified for ship to run the simplify step on it.
+const simplifyFloor = 25
+
+// simplifyModel and simplifyDollars are what the simplify step runs on and
+// may spend: dk doubts haiku can simplify well (sdlc-4uqt.1).
+const (
+	simplifyModel   = "opus"
+	simplifyDollars = 1.0
+)
+
+// simplified is a branch's record of its simplify runs, kept so a re-push
+// counts each run once: the code lines cut, the code lines the branch added
+// before the cuts, what the runs cost, and the commit last simplified.
+type simplified struct {
+	Runs  int     `json:"runs"`
+	Cut   int     `json:"cut"`
+	Last  int     `json:"last"` // the last run's cut, which a failed make check takes back
+	Added int     `json:"added"`
+	Cost  float64 `json:"cost"`
+	At    string  `json:"at"`
+}
+
+// line is the Pre-push review's simplify line for the runs so far.
+func (st simplified) line() string {
+	return fmt.Sprintf("simplify %s, $%.2f: cut %d of %d added lines", simplifyModel, st.Cost, st.Cut, st.Added)
+}
+
+// simplify runs the simplify skill in cut mode on Opus over the code lines
+// the branch adds, when it adds simplifyFloor or more since the commit last
+// simplified, and commits what it cut (R89). It returns the Pre-push
+// review's simplify line, and the commit before the cut when it made one,
+// so a make check that fails on the cut can drop it (dropCuts). A run that
+// fails, times out or changes nothing leaves the branch as it was.
+// SDLC_SIMPLIFY=off skips it, and its line: the scenarios of other steps set it.
+// noCheck skips the run: a cut no make check verifies is not pushed.
+func simplify(ctx context.Context, out io.Writer, root, branch string, noCheck bool) (line, before string) {
+	if os.Getenv("SDLC_SIMPLIFY") == "off" {
+		return "", ""
+	}
+	if noCheck {
+		return fmt.Sprintf("simplify %s: not run: --no-check skips the make check a cut needs", simplifyModel), ""
+	}
+	path := reviewPath(branch, ".simplified")
+	var st simplified
+	_ = readJSON(path, &st)
+	since := "origin/main...HEAD"
+	if st.At != "" {
+		if _, err := command(ctx, "git", "merge-base", "--is-ancestor", st.At, "HEAD"); err == nil {
+			since = st.At + "..HEAD"
+		}
+	}
+	if n := addedCode(ctx, since); n < simplifyFloor {
+		if st.Runs > 0 {
+			return st.line(), ""
+		}
+		return fmt.Sprintf("simplify %s: not run: the branch adds %d code lines, under %d", simplifyModel, n, simplifyFloor), ""
+	}
+	head, err := command(ctx, "git", "rev-parse", "HEAD")
+	if err != nil {
+		return notSimplified(st, "git rev-parse failed: "+oneLine(err.Error())), ""
+	}
+	base, _ := command(ctx, "git", "merge-base", "origin/main", "HEAD")
+	addedBefore := addedCode(ctx, "origin/main...HEAD")
+	kept := untracked(ctx) // files that were not the branch's before the run, and stay out of its commit
+	undo := func() {       // the branch as it was, without what the run wrote
+		_, _ = command(ctx, "git", "reset", "-q", "--hard", head)
+		for _, f := range untracked(ctx) {
+			if !slices.Contains(kept, f) {
+				_ = os.Remove(filepath.Join(root, f))
+			}
+		}
+	}
+	fmt.Fprintf(out, "simplify: %s reads the %d code lines the branch adds, to cut what its task does not need\n", simplifyModel, addedBefore)
+	cost, err := cutRun(ctx, root, branch)
+	st.Cost += cost
+	if err != nil {
+		undo()
+		return notSimplified(saveSimplified(path, st), err.Error()), ""
+	}
+	_, _ = command(ctx, "git", "reset", "-q", "--soft", head) // a commit the run made is ship's to make
+	_, _ = command(ctx, "git", "-C", root, "add", "-A")       // a cut may move code to a new file
+	for _, f := range kept {
+		_, _ = command(ctx, "git", "-C", root, "reset", "-q", "--", f) // f is from the root
+	}
+	cut := addedBefore - stagedAdded(ctx, base)
+	st.Runs, st.Last = st.Runs+1, 0
+	st.Added = max(st.Added, addedBefore+st.Cut)
+	if cut <= 0 { // a change that cuts no added code line is not a cut
+		undo()
+		st.At = head
+		return saveSimplified(path, st).line(), ""
+	}
+	if _, err := command(ctx, "git", "commit", "-q", "-m", fmt.Sprintf("refactor: simplify cuts %d added lines", cut)); err != nil {
+		undo()
+		st.Runs--
+		return notSimplified(saveSimplified(path, st), "git commit failed: "+err.Error()), ""
+	}
+	st.At, _ = command(ctx, "git", "rev-parse", "HEAD")
+	st.Cut, st.Last = st.Cut+cut, cut
+	return saveSimplified(path, st).line(), head
+}
+
+// untracked is the files git does not track and does not ignore.
+func untracked(ctx context.Context) []string {
+	out, _ := command(ctx, "git", "ls-files", "--others", "--exclude-standard", "--full-name", ":/")
+	return strings.FieldsFunc(out, func(r rune) bool { return r == '\n' })
+}
+
+// dropCuts resets the branch to before, the commit before the simplify
+// commit, when make check failed on the cut or did not run on it, and keeps
+// the run with 0 cut; why ends its line.
+func dropCuts(ctx context.Context, branch, before, why string) (string, error) {
+	path := reviewPath(branch, ".simplified")
+	var st simplified
+	_ = readJSON(path, &st)
+	if _, err := command(ctx, "git", "reset", "-q", "--hard", before); err != nil {
+		return "", fmt.Errorf("not shipped: make check failed on the simplify commit, which could not be dropped: %w", err)
+	}
+	st.Cut -= st.Last
+	st.Last = 0
+	st.At = before
+	st = saveSimplified(path, st)
+	return st.line() + "; cuts dropped, " + why, nil
+}
+
+// notSimplified is the line for a run that did not cut: why, then what
+// earlier runs cut.
+func notSimplified(st simplified, why string) string {
+	line := fmt.Sprintf("simplify %s: not run: %s", simplifyModel, oneLine(why))
+	if st.Runs > 0 {
+		line += fmt.Sprintf("; cut %d of %d added lines on earlier runs", st.Cut, st.Added)
+	}
+	return line
+}
+
+func saveSimplified(path string, st simplified) simplified {
+	if b, err := json.Marshal(st); err == nil {
+		_ = os.WriteFile(path, b, 0o600)
+	}
+	return st
+}
+
+// cutRun runs claude on simplifyModel in root with the simplify skill in cut
+// mode, under reviewWait and simplifyDollars, and returns what it cost.
+func cutRun(ctx context.Context, root, branch string) (float64, error) {
+	settings, err := sdlcOnly(ctx)
+	if err != nil {
+		return 0, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, reviewWait)
+	defer cancel()
+	log, err := os.Create(reviewPath(branch+time.Now().Format("-20060102-150405.000"), ".simplify"))
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = log.Close() }()
+	prompt := "You are sdlc ship's simplify step, before its make check and pre-push review. No one is watching: ask nothing. " +
+		"Follow this skill in its cut mode. The base is origin/main. Run tests with " + testRun(statedTests(root)) + ". " +
+		"Commit nothing and push nothing: ship commits what you change.\n\n" + sdlc.SimplifySkill
+	argv := claudeArgv(settings, simplifyModel, simplifyDollars, "--permission-mode", "bypassPermissions",
+		"--disallowedTools", "Bash(git commit:*)", "Bash(git push:*)", "Bash(git reset:*)", "Bash(git checkout:*)")
+	var cost float64
+	err = spawn(ctx, root, argv, prompt, log, func(stream io.Reader) { _, _, cost = narrate(stream, io.Discard) })
+	var exit *exec.ExitError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return cost, fmt.Errorf("stopped at the time limit (%s)", reviewWait)
+	case errors.As(err, &exit):
+		return cost, fmt.Errorf("claude exited %d", exit.ExitCode())
+	case err != nil:
+		return cost, fmt.Errorf("claude failed: %s", oneLine(err.Error()))
+	}
+	return cost, nil
+}
+
+// addedCode is the code lines the diff of what adds, by git diff --numstat
+// over the files code accepts.
+func addedCode(ctx context.Context, what string) int {
+	stat, _ := command(ctx, "git", "diff", "--numstat", "--no-renames", what)
+	return sumCode(stat)
+}
+
+// stagedAdded is the code lines the branch adds against base, its merge
+// base with origin/main, with what is staged.
+func stagedAdded(ctx context.Context, base string) int {
+	stat, _ := command(ctx, "git", "diff", "--numstat", "--no-renames", "--cached", base)
+	return sumCode(stat)
+}
+
+func sumCode(stat string) int {
+	n := 0
+	for line := range strings.Lines(stat) {
+		f := strings.SplitN(strings.TrimSuffix(line, "\n"), "\t", 3)
+		if len(f) == 3 && code(f[2]) {
+			a, _ := strconv.Atoi(f[0])
+			n += a
+		}
+	}
+	return n
+}

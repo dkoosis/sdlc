@@ -512,12 +512,13 @@ func (r Review) readBy(ctx context.Context, rd reader) (reading, error) {
 const logsKept = 30 * 24 * time.Hour
 
 // pruneLogs removes the logs in dir last written before cutoff, the first
-// read's and the second's, so a log a read keeps does not stay for good. The
+// read's, the second's and the simplify step's, so a log a read keeps does not stay for good. The
 // .red and .answered files there are state, and stay.
 func pruneLogs(dir string, cutoff time.Time) {
 	logs, _ := filepath.Glob(filepath.Join(dir, "*.log"))
 	second, _ := filepath.Glob(filepath.Join(dir, "*.second"))
-	for _, l := range append(logs, second...) {
+	cuts, _ := filepath.Glob(filepath.Join(dir, "*.simplify"))
+	for _, l := range slices.Concat(logs, second, cuts) {
 		if fi, err := os.Stat(l); err == nil && fi.ModTime().Before(cutoff) {
 			_ = os.Remove(l)
 		}

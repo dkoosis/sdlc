@@ -20,3 +20,9 @@ var TitleRules string
 //
 //go:embed skills/triage/SKILL.md
 var TriageSkill string
+
+// SimplifySkill is skills/simplify/SKILL.md, built into sdlc, so ship's
+// simplify step cuts by the one recipe from any directory.
+//
+//go:embed skills/simplify/SKILL.md
+var SimplifySkill string
