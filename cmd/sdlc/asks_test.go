@@ -108,7 +108,7 @@ func TestScenarioHealthAsks(t *testing.T) {
 	// a repo last week's run read, and this week's did not, is not on this Monday's line
 	w.write("state/sdlc/health/log.tsv", readLog(t, w)+monday.AddDate(0, 0, -8).Format(time.DateOnly)+"\t"+root+"/dk/old\tasks: read 1 main session; 1 filed (old-1) ($2.00)\n")
 	out, _ := w.run(app, "", sdlcBin, "health", "--day-line", monday.Format(time.DateOnly)) // no North Star read: exit 1
-	if want := "app asks: 1 filed this week (" + bs[0].ID + ")\n"; !strings.HasPrefix(out, want) || strings.Contains(out, "old") {
+	if want := "app asks: 1 filed this week (" + bs[0].ID + ")\n"; !strings.HasPrefix(out, want) || strings.Contains(out, "old asks") {
 		t.Errorf("Monday's line:\n%s\nwant it to start:\n%s", out, want)
 	}
 	// a run whose bd create fails, or whose confirmed ask has no title, says each was not filed,

@@ -74,20 +74,7 @@ type exited int
 // parse reads args into cli and a fresh copy of each command, and returns
 // the command chosen: bare sdlc, or any command with --outcomes, is the report.
 func parse(cli *CLI, args []string, out, errOut io.Writer) (cmd, error) {
-	list := slices.SortedStableFunc(slices.Values(commands), func(a, b listed) int { return cmp.Compare(a.place, b.place) })
-	made := map[string]cmd{}
-	opts := make([]kong.Option, 0, 4+len(list))
-	opts = append(opts,
-		kong.Description("What are we doing, and what is the next step? With no command, sdlc prints the report: the North Star, the current epic, the last session's recap and the next step."),
-		kong.Vars{"version": version},
-		kong.Writers(out, errOut),
-		kong.Exit(func(code int) { panic(exited(code)) }),
-	)
-	for _, c := range list {
-		made[c.name] = c.fresh()
-		opts = append(opts, kong.DynamicCommand(c.name, c.help, "", made[c.name], c.tags...))
-	}
-	k, err := kong.New(cli, opts...)
+	k, made, err := newKong(cli, out, errOut)
 	if err != nil {
 		return nil, err
 	}
@@ -104,6 +91,26 @@ func parse(cli *CLI, args []string, out, errOut io.Writer) (cmd, error) {
 		return made[n.Name], nil
 	}
 	return bare{cli}, nil
+}
+
+// newKong is sdlc's command model over cli and a fresh copy of each
+// command, by name.
+func newKong(cli *CLI, out, errOut io.Writer) (*kong.Kong, map[string]cmd, error) {
+	list := slices.SortedStableFunc(slices.Values(commands), func(a, b listed) int { return cmp.Compare(a.place, b.place) })
+	made := map[string]cmd{}
+	opts := make([]kong.Option, 0, 4+len(list))
+	opts = append(opts,
+		kong.Description("What are we doing, and what is the next step? With no command, sdlc prints the report: the North Star, the current epic, the last session's recap and the next step."),
+		kong.Vars{"version": version},
+		kong.Writers(out, errOut),
+		kong.Exit(func(code int) { panic(exited(code)) }),
+	)
+	for _, c := range list {
+		made[c.name] = c.fresh()
+		opts = append(opts, kong.DynamicCommand(c.name, c.help, "", made[c.name], c.tags...))
+	}
+	k, err := kong.New(cli, opts...)
+	return k, made, err
 }
 
 // bare is sdlc with no command: the report, as hook JSON with --hook, or

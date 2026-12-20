@@ -119,7 +119,7 @@ func TestScenarioHealthReadings(t *testing.T) {
 			rows[strings.TrimPrefix(l[1], root+"/dk/")]++
 		}
 	}
-	if rows["alpha"] != 3 || rows["beta"] != 2 || rows["gamma"] != 2 || rows["delta"] != 2 || rows["epsilon"] != 1 || rows["zeta"] != 2 || rows["eta"] != 1 || rows["nomake"] != 0 {
+	if rows["alpha"] != 4 || rows["beta"] != 3 || rows["gamma"] != 3 || rows["delta"] != 3 || rows["epsilon"] != 2 || rows["zeta"] != 3 || rows["eta"] != 2 || rows["nomake"] != 1 { // each with its documents row
 		t.Errorf("today's ledger rows by repo: %v", rows)
 	}
 	if got, _ := os.ReadFile(ledgerPath); !strings.HasPrefix(string(got), ledger.String()) {
@@ -202,7 +202,9 @@ func TestScenarioHealthReadingsFailSafe(t *testing.T) {
 			}
 		})
 	}
-	if got, _ := os.ReadFile(w.dir + "/state/sdlc/health/readings.tsv"); string(got) != earlier {
+	got, _ := os.ReadFile(w.dir + "/state/sdlc/health/readings.tsv")
+	kept := slices.DeleteFunc(strings.SplitAfter(string(got), "\n"), func(l string) bool { return strings.Contains(l, "\tdocuments hold: dead references\t") }) // read from the documents, not the target
+	if strings.Join(kept, "") != earlier {
 		t.Errorf("the ledger is not as it was:\n%s", got)
 	}
 }
@@ -351,5 +353,89 @@ func TestScenarioHealthBloatReading(t *testing.T) {
 		"broken": "not read: gh pr list --state merged --search merged:>=" + days(7) + " --limit 500 --json number,body,mergedAt: exit status 4: To get started with GitHub CLI, please run: gh auth login Alternatively, populate the GH_TOKEN"}
 	if got := bloat(); !maps.Equal(got, want) {
 		t.Errorf("bloat rows: %v, want %v", got, want)
+	}
+}
+
+// TestScenarioHealthDeadReferences: each health run counts the references in
+// a repo's documents to a path, an sdlc command or flag, or a rule number
+// that no longer exists, keeps the count as "documents hold: dead
+// references" and each one in the repo's evidence file, and ranks the row
+// with the repo's other readings (sdlc-4o2t.5). A placeholder, a glob, a
+// URL and a line naming another repo's SPEC count none; a repo with no SPEC
+// counts no R-number; a repo with no target still gets the row.
+func TestScenarioHealthDeadReferences(t *testing.T) {
+	w, root := readingsWorld(t, map[string]string{"docs": "cat readings", "specs": "", "broken": "exit 2", "sdlc": ""}) // sdlc, so "sdlc SPEC" names a repo
+	releases := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(releases.Close)
+	w.write("projects/dk/docs/readings", starLine("throughput", "12", "up", ""))
+	w.write("projects/dk/docs/docs/kept.md", "kept\n")
+	w.write("projects/dk/docs/README.md", "# docs\n\n"+
+		"See `docs/kept.md` and [the layout](docs/kept.md#top).\n"+
+		"The old map was `docs/layout.md`.\n"+
+		"Skip review with `sdlc ship --no-review`, or ship with `sdlc ship --commit <file>`.\n"+
+		"Not paths: `<file>.md`, `skills/*.md`, `$HOME/x.md`, [site](https://example.com/gone.md).\n"+
+		"R12 is no rule here: this repo has no SPEC.\n"+
+		"Not sdlc's: `mnemd-refine answers --filer sdlc --clear`; a top-level flag first: `sdlc --vault v health --dry-run`; a second command: `sdlc status; sdlc health --dry-run`.\n")
+	w.write("projects/dk/specs/SPEC.md", "**R1.** A rule.\n")
+	w.write("projects/dk/specs/spec/sub/more.md", "**R2.** A nested rule.\n")
+	w.write("projects/dk/specs/AGENTS.md", "R1 holds; R12 does not.\nsdlc SPEC R61 is another repo's.\nRun `sdlc nosuch`.\nSee SPEC.md R13 and R2, and `./missing.md`.\nPer SPEC R14; `sdlc status | sdlc ship --gone`.\n")
+	alpha := root + "/dk/docs"
+	w.write("state/sdlc/health/readings.tsv",
+		days(9)+"\t"+alpha+"\t"+strings.TrimSuffix(starLine("throughput", "10", "up", days(9)), "\n")+"\n"+
+			days(9)+"\t"+alpha+"\t"+strings.TrimSuffix(starLine("documents hold: dead references", "0", "down", days(9)), "\n")+"\n")
+	ledger := w.dir + "/state/sdlc/health/readings.tsv"
+	evidence := func(repo string) string { return w.dir + "/state/sdlc/health/documents/" + repo + ".txt" }
+	health := func(args ...string) string {
+		t.Helper()
+		out, err := w.run(w.work, "", sdlcBin, append([]string{"health", "--root", root, "--go-releases", releases.URL}, args...)...)
+		if err != nil {
+			t.Fatalf("sdlc health: %v\n%s", err, out)
+		}
+		return out
+	}
+	rows := func() map[string][]string {
+		got := map[string][]string{}
+		for _, l := range readLines(ledger) {
+			if len(l) == 9 && l[0] == days(0) && l[2] == "documents hold: dead references" {
+				got[strings.TrimPrefix(l[1], root+"/dk/")] = l[3:]
+			}
+		}
+		return got
+	}
+	health("--dry-run")
+	if got := rows(); len(got) != 0 {
+		t.Errorf("--dry-run kept rows: %v", got)
+	}
+	if _, err := os.Stat(evidence("docs")); err == nil {
+		t.Error("--dry-run wrote the evidence file")
+	}
+	out := health()
+	got := rows()
+	if r := got["docs"]; len(r) != 6 || r[0] != "2" || r[1] != "down" || r[3] != "repo documents" || r[4] != evidence("docs") {
+		t.Errorf("docs row: %v", r)
+	}
+	if r := got["specs"]; len(r) != 6 || r[0] != "6" {
+		t.Errorf("specs row, a repo with no target: %v", r)
+	}
+	for repo, want := range map[string]string{
+		"docs":  "README.md:4: `docs/layout.md`: no such file\nREADME.md:5: `sdlc ship --no-review`: sdlc ship has no --no-review flag\n",
+		"specs": "AGENTS.md:1: R12: no rule R12 in SPEC.md or spec/\nAGENTS.md:3: `sdlc nosuch`: sdlc has no nosuch command\nAGENTS.md:4: `./missing.md`: no such file\nAGENTS.md:4: R13: no rule R13 in SPEC.md or spec/\nAGENTS.md:5: `sdlc ship --gone`: sdlc ship has no --gone flag\nAGENTS.md:5: R14: no rule R14 in SPEC.md or spec/\n",
+	} {
+		if b, _ := os.ReadFile(evidence(repo)); string(b) != want {
+			t.Errorf("%s evidence:\n%s\nwant:\n%s", repo, b, want)
+		}
+	}
+	if line := "dk/docs: North Star: 1 of 2 readings moving the right way; worst: documents hold: dead references, 0 to 2; weekly swing unknown.\n"; !strings.Contains(out, line) {
+		t.Errorf("no line %q:\n%s", line, out)
+	}
+	// a documents row alone is no North Star read: Monday's line names
+	// neither the repo with no target nor the one whose target failed
+	monday := time.Now()
+	for monday.Weekday() != time.Monday {
+		monday = monday.AddDate(0, 0, 1)
+	}
+	day, _ := w.run(w.work, "", sdlcBin, "health", "--day-line", monday.Format(time.DateOnly))
+	if !strings.Contains(day, "docs North Star: ") || strings.Contains(day, "specs North Star") || strings.Contains(day, "broken North Star") {
+		t.Errorf("Monday's line:\n%s", day)
 	}
 }

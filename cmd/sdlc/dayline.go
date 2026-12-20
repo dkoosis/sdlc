@@ -33,8 +33,8 @@ func (h Health) dayLine(out, errOut io.Writer) int {
 		_, _ = fmt.Fprintln(out, l)
 	}
 	ledger, _ := readLedger()      // a line it cannot read is health's to say
-	for repo, rs := range ledger { // health writes a lead: row for a repo whose North Star it did not read
-		if ledger[repo] = withoutLeads(rs); len(ledger[repo]) == 0 {
+	for repo, rs := range ledger { // health writes a lead: or documents row for a repo whose North Star it did not read
+		if ledger[repo] = withTarget(rs); len(ledger[repo]) == 0 {
 			delete(ledger, repo)
 		}
 	}
