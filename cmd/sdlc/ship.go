@@ -132,14 +132,8 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	if !fresh {
 		ticked = open[0].Body
 	}
-	names := tickedTests(ticked)
-	ran, err := clauseTests(ctx, root, names)
-	if werr := write(out, ran); err != nil || werr != nil {
-		return cmp.Or(err, werr)
-	}
-	ran, err = s.redFirst(ctx, root, branch, names)
-	if werr := write(out, ran); err != nil || werr != nil {
-		return cmp.Or(err, werr)
+	if err := s.tickedClauses(ctx, out, root, branch, ticked); err != nil {
+		return err
 	}
 	ts := projectTerms(ctx, s.vault)
 	if len(ts) > 0 {
@@ -531,4 +525,33 @@ var _ = addCommand(60, "ship", "Push the branch and open its PR from its bead; t
 func (s Ship) do(ctx context.Context, e env) int {
 	s.vault = e.vault
 	return fail(e, s.run(ctx, e.in, e.out))
+}
+
+// tickedClauses runs the tests the ticked clauses of body name and sees
+// each the branch adds or changes red on origin/main: with the commands the
+// repo's stated tests list, else as Go tests (R29, R82).
+func (s Ship) tickedClauses(ctx context.Context, out io.Writer, root, branch, body string) error {
+	var ran string
+	var err error
+	if st := statedTests(root); len(st) > 0 {
+		files := tickedFiles(body, st)
+		if ran, err = listedClauseTests(ctx, root, files, st); err == nil {
+			if werr := write(out, ran); werr != nil {
+				return werr
+			}
+			ran, err = s.listedRedFirst(ctx, root, branch, files, st)
+		}
+	} else {
+		names := tickedTests(body)
+		if ran, err = clauseTests(ctx, root, names); err == nil {
+			if werr := write(out, ran); werr != nil {
+				return werr
+			}
+			ran, err = s.redFirst(ctx, root, branch, names)
+		}
+	}
+	if werr := write(out, ran); err != nil || werr != nil {
+		return cmp.Or(err, werr)
+	}
+	return nil
 }

@@ -1248,3 +1248,80 @@ cat "$WORLD/answer"`)
 		})
 	}
 }
+
+// In a repo whose AGENTS.md lists its stated tests, ship runs each test file
+// a ticked clause names with the listed command and refuses one that fails or
+// that the repo does not have; it refuses a file the branch changes that also
+// passes on origin/main, unless --despite 'tests: …' declines it, and judges
+// such a file there once while it is unchanged; a listed command that is not
+// installed ships and says so (sdlc-pyx5.2, R82).
+func TestScenarioShipRunsStatedTests(t *testing.T) {
+	setup := func(t *testing.T, runner string) *world {
+		t.Helper()
+		w, bead := gateWorld(t, `{"findings":0}`)
+		// the stub runner runs a test file as shell, and logs where it ran
+		w.script("runtest", `pwd >> "$WORLD/runs"; exec sh "$1"`)
+		w.write("work/AGENTS.md", "# Agents\n\n## Tests\n\n- `tests/test_*.py`: `"+runner+"`\n")
+		w.write("work/src/load.py", "loaded\n")
+		w.write("work/tests/test_load.py", "grep -q loaded src/load.py\n") // fails on main, which has no src/load.py
+		w.write("work/tests/test_green.py", "exit 0\n")
+		w.write("work/tests/test_fail.py", "exit 1\n")
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", "tests")
+		w.write("gh/pr-view-"+bead+"-gate", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+		return w
+	}
+	ship := func(w *world, files string, despite ...string) (string, error) {
+		args := append(make([]string, 0, 5+2*len(despite)), "ship", "--closes", beadID, "--title", "feat: ship gates the push")
+		for _, d := range despite {
+			args = append(args, "--despite", d)
+		}
+		return w.sdlc("Ship runs the stated tests.\n\nMeets R82.\n\n- [x] ship reviews first. "+files+"\n- [ ] not ticked. `tests/test_fail.py`\n", args...)
+	}
+	onMain := func(w *world) int {
+		runs, _ := os.ReadFile(w.dir + "/runs")
+		return strings.Count(string(runs), "sdlc-main-")
+	}
+	t.Run("fails or missing", func(t *testing.T) {
+		w := setup(t, "runtest")
+		got, err := ship(w, "`tests/test_fail.py` `tests/test_gone.py`")
+		if err == nil || !strings.Contains(got, "not shipped: a ticked clause's test file fails: tests/test_fail.py") ||
+			!strings.Contains(got, "not shipped: a ticked clause names a test file this repo does not have: tests/test_gone.py") || strings.Contains(w.calls(), "pr create") {
+			t.Fatalf("ship did not refuse a failing and a missing test file: %v\n%s", err, got)
+		}
+	})
+	t.Run("passes on main", func(t *testing.T) {
+		w := setup(t, "runtest")
+		got, err := ship(w, "`tests/test_green.py`")
+		if err == nil || !strings.Contains(got, "not shipped: red before green: tests/test_green.py, a ticked clause's test file, also passes on origin/main, so it does not test the change; make it fail there, or ship again with --despite 'tests: <why it passes there>'") || strings.Contains(w.calls(), "pr create") {
+			t.Fatalf("ship did not refuse a test file that passes on origin/main: %v\n%s", err, got)
+		}
+		got, err = ship(w, "`tests/test_green.py`", "tests: it pins today's behaviour")
+		if err != nil || !strings.Contains(w.calls(), "pr create") {
+			t.Fatalf("--despite 'tests: …' did not ship it: %v\n%s", err, got)
+		}
+	})
+	t.Run("red before green", func(t *testing.T) {
+		w := setup(t, "runtest")
+		got, err := ship(w, "`tests/test_load.py`")
+		if err != nil || !strings.Contains(got, "clause tests pass: tests/test_load.py") || !strings.Contains(got, "red before green: tests/test_load.py fails on origin/main, as it should") || !strings.Contains(w.calls(), "pr create") {
+			t.Fatalf("a test file red on main and green on the branch did not ship: %v\n%s", err, got)
+		}
+		if onMain(w) != 1 {
+			t.Fatalf("want one run on origin/main, got %d", onMain(w))
+		}
+		w.write("gh/pr-list-open", `[{"number":9}]`)
+		w.fixed("cmd/x.go")
+		got, err = ship(w, "`tests/test_load.py`")
+		if err != nil || onMain(w) != 1 {
+			t.Fatalf("a second ship ran the unchanged test file on origin/main again (%d runs there): %v\n%s", onMain(w), err, got)
+		}
+	})
+	t.Run("not installed", func(t *testing.T) {
+		w := setup(t, "sdlc-no-such-runner -q")
+		got, err := ship(w, "`tests/test_load.py`")
+		if err != nil || !strings.Contains(got, "clause tests did not run, so this push goes unchecked: sdlc-no-such-runner: command not found") || !strings.Contains(w.calls(), "pr create") {
+			t.Fatalf("a listed command not installed stopped the ship, or went unsaid: %v\n%s", err, got)
+		}
+	})
+}

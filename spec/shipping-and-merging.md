@@ -41,5 +41,6 @@ So that: "deployment frequency": one call replaces the five steps sessions did b
 - It MUST run, without -short, each test the ticked clauses name, and refuse on red.
 - It MUST then run each such test added or changed on the branch against origin/main with the branch's test files, and refuse one that passes there, naming it as under-specified, unless `--despite 'tests: <why>'` declines it. A later ship MUST skip one an earlier ship of the branch judged, red or declined, whose lines have not changed since (R40).
 - A run that cannot start refuses nothing and says so.
+- In a repo whose AGENTS.md lists its stated tests, a ticked clause names a test file by its path from the repo root in backticks, matching a listed glob, and ship MUST run it with that glob's command, its path appended, from the repo root: exit 0 passes, any other exit fails, and a named file the repo does not have refuses the push. Red before green runs each such file the branch adds or changes the same way on origin/main (sdlc-pyx5.2). A repo that lists none is tested as above.
 
 So that: "rework": a PR's clause tests ran on its branch and fail without the change.
