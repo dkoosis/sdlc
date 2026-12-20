@@ -82,7 +82,7 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 
 // bloatReading is the North Star reading of bloat: of the lines a week's
 // merged PRs added, the share their simplify step cut (sdlc-4uqt.3). A
-// measure, ranked with the repo's others (sdlc-4o2t.6, R97).
+// measure, ranked with the repo's others (sdlc-4o2t.6, R91).
 const bloatReading = "bloat (% of added lines cut)"
 
 // simplifyCut finds the simplify line in a PR body's Pre-push review
@@ -234,7 +234,7 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 			return "North Star not read: the ledger was not written: " + err.Error() + ".", nil
 		}
 	}
-	now = append(now, kept...) // kept by keepDocuments and keepBloat, ranked here with the target's
+	now = append(kept, now...) // kept by keepDocuments and keepBloat, ranked here with the target's in the ledger's order, so a tie names the one the banner names
 	line, _ := rankLine(now, ledger[repo], start)
 	return line, now
 }

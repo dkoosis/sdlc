@@ -302,8 +302,7 @@ func TestScenarioHealthEpicProgress(t *testing.T) {
 }
 
 // TestScenarioHealthBloatReading: sdlc health keeps, for each repo, the
-// share of the week's merged PRs' added lines their simplify step cut, as a
-// lead: row; a repo whose merged PRs carry no simplify line keeps not read,
+// share of the week's merged PRs' added lines their simplify step cut; a repo whose merged PRs carry no simplify line keeps not read,
 // a repo with no PR merged in the week, or no remote, keeps no row, a gh
 // failure keeps not read on one line, and --dry-run keeps none
 // (sdlc-4uqt.3). The reading is ranked with the repo's others, so health
@@ -366,6 +365,16 @@ func TestScenarioHealthBloatReading(t *testing.T) {
 		"broken": "not read: gh pr list --state merged --search merged:>=" + days(7) + " --limit 500 --json number,body,mergedAt: exit status 4: To get started with GitHub CLI, please run: gh auth login Alternatively, populate the GH_TOKEN"}
 	if got := bloat(); !maps.Equal(got, want) {
 		t.Errorf("bloat rows: %v, want %v", got, want)
+	}
+	// a bloat row alone is no North Star read: Monday's line names only
+	// the repo with a target
+	monday := time.Now()
+	for monday.Weekday() != time.Monday {
+		monday = monday.AddDate(0, 0, 1)
+	}
+	day, _ := w.run(w.work, "", sdlcBin, "health", "--day-line", monday.Format(time.DateOnly))
+	if !strings.Contains(day, "cuts North Star: ") || strings.Contains(day, "bare North Star") || strings.Contains(day, "earlier North Star") {
+		t.Errorf("Monday's line:\n%s", day)
 	}
 }
 
