@@ -324,17 +324,19 @@ func flagsOf(node, top *kong.Node) map[string]bool {
 	return have
 }
 
-// withTarget is rs without its lead: rows and without each documents row
-// from a run that read no target reading for the repo: a repo with no
-// target, or whose target failed, has only that row from the run, which is
-// not its North Star read (repoStar, dayLine).
+// withTarget is rs without its lead: rows and without each row health
+// keeps itself (documents, bloat) from a run that read no target reading
+// for the repo: a repo with no target, or whose target failed, has only
+// those rows from the run, which are not its North Star read (repoStar,
+// dayLine).
 func withTarget(rs []ledgerReading) []ledgerReading {
 	rs = withoutLeads(rs)
+	own := func(r ledgerReading) bool { return r.name == documentsReading || r.name == bloatReading }
 	read := map[time.Time]bool{}
 	for _, r := range rs {
-		if r.name != documentsReading {
+		if !own(r) {
 			read[r.run] = true
 		}
 	}
-	return slices.DeleteFunc(rs, func(r ledgerReading) bool { return r.name == documentsReading && !read[r.run] })
+	return slices.DeleteFunc(rs, func(r ledgerReading) bool { return own(r) && !read[r.run] })
 }

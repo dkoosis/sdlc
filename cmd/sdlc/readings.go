@@ -50,9 +50,13 @@ type ledgerReading struct {
 func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 	repos, _ := h.repos()
 	ledger, bad := readLedger()
-	for _, dir := range repos {
-		docs := h.keepDocuments(dir, start)
-		line, now := h.repoNorthStar(ctx, dir, start, ledger, bad, docs)
+	bloat := bloatsIn(ctx, repos, start)
+	for i, dir := range repos {
+		kept := []ledgerReading{h.keepDocuments(dir, start)}
+		if r, ok := h.keepBloat(dir, start, bloat[i]); ok {
+			kept = append(kept, r)
+		}
+		line, now := h.repoNorthStar(ctx, dir, start, ledger, bad, kept)
 		h.say(out, start, dir, line)
 		for _, said := range limitLines(now, ledger[realDir(dir)], start) {
 			h.say(out, start, dir, said)
@@ -73,14 +77,13 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 	}
 	if !h.DryRun {
 		h.keepDue(ctx, repos, start)
-		keepBloat(ctx, repos, start)
 	}
 }
 
-// bloatReading is the leading reading of bloat: of the lines a week's merged
-// PRs added, the share their simplify step cut (sdlc-4uqt.3). A lead until
-// dk rules on the North Star's measures, so it is ranked with none.
-const bloatReading = leadPrefix + "bloat (% of added lines cut)"
+// bloatReading is the North Star reading of bloat: of the lines a week's
+// merged PRs added, the share their simplify step cut (sdlc-4uqt.3). A
+// measure, ranked with the repo's others (sdlc-4o2t.6, R91).
+const bloatReading = "bloat (% of added lines cut)"
 
 // simplifyCut finds the simplify line in a PR body's Pre-push review
 // section: "simplify opus, $0.41: cut 12 of 184 added lines", or, when a
@@ -88,23 +91,29 @@ const bloatReading = leadPrefix + "bloat (% of added lines cut)"
 // added lines on earlier runs".
 var simplifyCut = regexp.MustCompile(`(?m)^simplify [^\n]*[:;] cut (\d+) of (\d+) added lines`)
 
-// keepBloat appends each repo's bloat reading to the ledger: Σ cut × 100 /
-// Σ added, rounded down, over the PRs merged in the 7 days before start
-// that carry a simplify line, read with one gh call a repo. A repo with no
-// PR merged in the week appends nothing.
-func keepBloat(ctx context.Context, repos []string, start time.Time) {
-	rows := make([][]string, len(repos))
-	day := start.Format(time.DateOnly)
+// bloatsIn is each repo's bloat value for the week before start, as
+// bloatIn's, read with one gh call a repo, the repos in parallel.
+func bloatsIn(ctx context.Context, repos []string, start time.Time) []string {
+	values := make([]string, len(repos))
 	_ = inParallel(len(repos), func(i int) error {
-		if value := bloatIn(ctx, repos[i], start); value != "" {
-			rows[i] = []string{day, realDir(repos[i]), bloatReading, value, dirDown, day, "gh merged PRs' simplify lines", "gh pr view <n> --json body", ""}
-		}
+		values[i] = bloatIn(ctx, repos[i], start)
 		return nil
 	})
-	rows = slices.DeleteFunc(rows, func(r []string) bool { return r == nil })
-	if len(rows) > 0 {
-		_ = appendLedger(rows) // unsaid, as keepDue's: a row not written shows as a week missing
+	return values
+}
+
+// keepBloat is the repo at dir's bloat reading from value, bloatIn's, and
+// unless dry appends its row to the ledger. A value of "" (no PR merged in
+// the week) is no reading.
+func (h Health) keepBloat(dir string, start time.Time, value string) (ledgerReading, bool) {
+	if value == "" {
+		return ledgerReading{}, false
 	}
+	day := start.Format(time.DateOnly)
+	if !h.DryRun {
+		_ = appendLedger([][]string{{day, realDir(dir), bloatReading, value, dirDown, day, "gh merged PRs' simplify lines", "gh pr view <n> --json body", ""}}) // unsaid: a row not written shows as a week missing
+	}
+	return ledgerReading{runDay(start), bloatReading, value, dirDown, day, "gh merged PRs' simplify lines"}, true
 }
 
 // bloatIn is the repo at dir's bloat value for the week before start, "not
@@ -178,9 +187,9 @@ func (h Health) keepDue(ctx context.Context, repos []string, start time.Time) {
 }
 
 // repoNorthStar reads the repo at dir's North Star, appends its readings to
-// the ledger unless dry, and is its line and the readings it took, docs
+// the ledger unless dry, and is its line and the readings it took, kept
 // among them. A reading it cannot take appends nothing.
-func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, ledger map[string][]ledgerReading, bad map[string]int, docs ledgerReading) (string, []ledgerReading) {
+func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, ledger map[string][]ledgerReading, bad map[string]int, kept []ledgerReading) (string, []ledgerReading) {
 	if !hasReadings(dir) {
 		return "North Star not read: no make northstar-readings.", nil
 	}
@@ -225,7 +234,7 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 			return "North Star not read: the ledger was not written: " + err.Error() + ".", nil
 		}
 	}
-	now = append(now, docs) // kept by keepDocuments, ranked here with the target's
+	now = append(kept, now...) // kept by keepDocuments and keepBloat, ranked here with the target's in the ledger's order, so a tie names the one the banner names
 	line, _ := rankLine(now, ledger[repo], start)
 	return line, now
 }
