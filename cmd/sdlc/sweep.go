@@ -1469,7 +1469,7 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) strin
 	if stops >= 2 {
 		return "stopped twice; fix it in a session"
 	}
-	_, prompt := fixPrompt(p, limitsPrompt(s.Minutes, s.Dollars))
+	_, prompt := fixPrompt(p, limitsPrompt(s.Minutes, s.Dollars), statedTests(dir)...)
 	if onTop {
 		prompt = "An earlier builder was stopped before it finished. Its work is on this branch, up to the wip commit on top: read it and go on from it.\n" + prompt
 	}
@@ -1504,7 +1504,7 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) strin
 func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (string, int, bool) {
 	last, counted := stopNotes(ctx, b.ID)
 	began := time.Now()
-	fail, took := s.runBuilder(ctx, out, dir, b.ID, buildPrompt(b, last, termsPrompt(projectTerms(ctx, s.vault)), limitsPrompt(s.Minutes, s.Dollars)))
+	fail, took := s.runBuilder(ctx, out, dir, b.ID, buildPrompt(b, last, termsPrompt(projectTerms(ctx, s.vault)), limitsPrompt(s.Minutes, s.Dollars), statedTests(dir)...))
 	// GitHub, not the builder's end, says what shipped: dk may merge b's PR
 	// while its builder runs, and a wip commit on a merged branch is junk
 	// that a session pushes again (sdlc-a4pe)
