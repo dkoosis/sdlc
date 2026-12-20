@@ -123,10 +123,20 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	if err := bumpPlugins(ctx, root); err != nil {
 		return err
 	}
+	cutLine, cutFrom := simplify(ctx, out, root, branch)
 	if s.NoCheck {
 		fmt.Fprintln(out, "make check skipped (--no-check): CI runs it")
 	} else if err := makeCheck(ctx, out, root); err != nil {
-		return err
+		if cutFrom == "" {
+			return err
+		}
+		fmt.Fprintf(out, "%v\nsimplify: make check failed on the cuts, so they are dropped and make check runs again\n", err)
+		if cutLine, err = dropCuts(ctx, branch, cutFrom); err != nil {
+			return err
+		}
+		if err := makeCheck(ctx, out, root); err != nil {
+			return err
+		}
 	}
 	ticked := string(text)
 	if !fresh {
@@ -160,6 +170,9 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		return errors.New("not shipped: a golden file adds a line its bead does not quote: quote it on the bead for dk's yes, or ship again with --despite '<path>: <line>: <why it stands>'")
 	}
 	section, reviewed, refused := s.review(ctx, branch, clauses, words.String())
+	if cutLine != "" {
+		section += cutLine + "\n"
+	}
 	if refused {
 		_ = write(out, reviewed)
 		return errors.New("not shipped: fix each in a commit, or ship again with --despite '<finding title or clause>: <why it stands>' for each you decline")

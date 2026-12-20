@@ -408,7 +408,8 @@ func newWorld(t *testing.T) *world {
 		// a fake gh on a loaded runner took over the 3s a real one gets, and
 		// the banner named a read that ran out (sdlc-c5i6); a test of one
 		// that runs out sets its own
-		"SDLC_SOURCE_WAIT=10s")
+		"SDLC_SOURCE_WAIT=10s",
+		"SDLC_SIMPLIFY=off") // ship's simplify step runs in its own scenario alone
 	for name, script := range fakes {
 		w.script(name, script)
 	}
