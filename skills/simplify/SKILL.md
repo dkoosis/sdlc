@@ -53,7 +53,7 @@ someone else:
    tests the prompt names (R81), or in a Go repo `go test` on the
    packages you changed. When a run fails on a cut, undo that cut.
 4. Commit nothing, push nothing: ship commits what you leave changed,
-   and drops it all if its make check fails.
+   and drops it all if its make check fails or does not run.
 5. Print the output below, one line for each cut you made.
 
 ## The output

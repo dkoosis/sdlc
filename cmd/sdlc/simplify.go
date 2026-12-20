@@ -52,9 +52,13 @@ func (st simplified) line() string {
 // so a make check that fails on the cut can drop it (dropCuts). A run that
 // fails, times out or changes nothing leaves the branch as it was.
 // SDLC_SIMPLIFY=off skips it, and its line: the scenarios of other steps set it.
-func simplify(ctx context.Context, out io.Writer, root, branch string) (line, before string) {
+// noCheck skips the run: a cut no make check verifies is not pushed.
+func simplify(ctx context.Context, out io.Writer, root, branch string, noCheck bool) (line, before string) {
 	if os.Getenv("SDLC_SIMPLIFY") == "off" {
 		return "", ""
+	}
+	if noCheck {
+		return fmt.Sprintf("simplify %s: not run: --no-check skips the make check a cut needs", simplifyModel), ""
 	}
 	path := reviewPath(branch, ".simplified")
 	var st simplified
@@ -123,8 +127,9 @@ func untracked(ctx context.Context) []string {
 }
 
 // dropCuts resets the branch to before, the commit before the simplify
-// commit, after make check failed on the cut, and keeps the run with 0 cut.
-func dropCuts(ctx context.Context, branch, before string) (string, error) {
+// commit, when make check failed on the cut or did not run on it, and keeps
+// the run with 0 cut; why ends its line.
+func dropCuts(ctx context.Context, branch, before, why string) (string, error) {
 	path := reviewPath(branch, ".simplified")
 	var st simplified
 	_ = readJSON(path, &st)
@@ -135,7 +140,7 @@ func dropCuts(ctx context.Context, branch, before string) (string, error) {
 	st.Last = 0
 	st.At = before
 	st = saveSimplified(path, st)
-	return st.line() + "; cuts dropped, make check failed on them", nil
+	return st.line() + "; cuts dropped, " + why, nil
 }
 
 // notSimplified is the line for a run that did not cut: why, then what

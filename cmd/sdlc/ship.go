@@ -123,7 +123,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	if err := bumpPlugins(ctx, root); err != nil {
 		return err
 	}
-	cutLine, cutFrom := simplify(ctx, out, root, branch)
+	cutLine, cutFrom := simplify(ctx, out, root, branch, s.NoCheck)
 	if s.NoCheck {
 		fmt.Fprintln(out, "make check skipped (--no-check): CI runs it")
 	} else if err := makeCheck(ctx, out, root); err != nil {
@@ -131,10 +131,15 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 			return err
 		}
 		fmt.Fprintf(out, "%v\nsimplify: make check failed on the cuts, so they are dropped and make check runs again\n", err)
-		if cutLine, err = dropCuts(ctx, branch, cutFrom); err != nil {
+		if cutLine, err = dropCuts(ctx, branch, cutFrom, "make check failed on them"); err != nil {
 			return err
 		}
 		if err := makeCheck(ctx, out, root); err != nil {
+			return err
+		}
+	} else if cutFrom != "" && !checkPassed(ctx) { // a check skipped for the test lock or a missing Makefile verified no cut
+		fmt.Fprintln(out, "simplify: make check did not run on the cuts, so they are dropped")
+		if cutLine, err = dropCuts(ctx, branch, cutFrom, "make check did not run on them"); err != nil {
 			return err
 		}
 	}

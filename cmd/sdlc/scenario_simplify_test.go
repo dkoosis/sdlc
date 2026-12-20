@@ -84,6 +84,35 @@ esac`)
 			t.Errorf("the section lacks the cuts-dropped line:\n%s", b)
 		}
 	})
+	t.Run("a ship with --no-check runs no cut", func(t *testing.T) {
+		w := cutWorld(t, 40, "true", helperless)
+		head := w.git("rev-parse", "HEAD")
+		if got, err := w.sdlc("Ships slim.\n", "ship", "--no-check", "--closes", "none", "--title", "feat: ship slims"); err != nil {
+			t.Fatalf("%v\n%s", err, got)
+		}
+		if _, err := os.Stat(w.dir + "/simplify-argv"); err == nil || w.git("rev-parse", "HEAD") != head {
+			t.Error("simplify cut a branch that no make check verifies")
+		}
+		if b := body(w); !strings.Contains(b, "\nsimplify opus: not run: --no-check skips the make check a cut needs\n") {
+			t.Errorf("the section does not say why simplify did not run:\n%s", b)
+		}
+	})
+	t.Run("a cut that no make check ran on is dropped", func(t *testing.T) {
+		w := cutWorld(t, 40, "true", helperless)
+		w.git("rm", "-q", "Makefile")
+		w.git("commit", "-q", "-m", "no make")
+		head := w.git("rev-parse", "HEAD")
+		got, err := w.sdlc("Ships slim.\n", "ship", "--closes", "none", "--title", "feat: ship slims")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, got)
+		}
+		if w.git("rev-parse", "HEAD") != head {
+			t.Errorf("a cut no make check verified was pushed:\n%s", got)
+		}
+		if b := body(w); !strings.Contains(b, "; cuts dropped, make check did not run on them\n") {
+			t.Errorf("the section lacks the cuts-dropped line:\n%s", b)
+		}
+	})
 	t.Run("a cut that moves code to a new file commits the file, from a subdirectory too", func(t *testing.T) {
 		w := cutWorld(t, 40, "true", helperless+`; printf 'package main\n\nfunc two() int { return 2 }\n' > cmd/y.go`)
 		w.write("work/notes.txt", "mine\n") // untracked before the run, so not the cut's
