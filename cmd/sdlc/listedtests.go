@@ -171,16 +171,7 @@ func listedOnMain(ctx context.Context, root string, changed, touched []string, t
 		if statedCommand(tests, f) == "" {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(root, f))
-		switch {
-		case errors.Is(err, os.ErrNotExist): // the branch deletes it
-			err = os.Remove(filepath.Join(dir, f))
-		case err == nil:
-			if err = os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755); err == nil {
-				err = os.WriteFile(filepath.Join(dir, f), b, 0o600) //nolint:gosec // f is a path from the branch's own diff, written under a scratch worktree
-			}
-		}
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := copyOnto(root, dir, f); err != nil {
 			return nil, err
 		}
 	}

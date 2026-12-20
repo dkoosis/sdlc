@@ -272,16 +272,7 @@ func onMain(ctx context.Context, root string, tests []string) (string, error) {
 	}
 	defer remove()
 	for f := range strings.FieldsSeq(files) {
-		b, err := os.ReadFile(filepath.Join(root, f))
-		switch {
-		case errors.Is(err, os.ErrNotExist): // the branch deletes it
-			err = os.Remove(filepath.Join(dir, f))
-		case err == nil:
-			if err = os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755); err == nil {
-				err = os.WriteFile(filepath.Join(dir, f), b, 0o600) //nolint:gosec // f is a path from the branch's own diff, written under a scratch worktree
-			}
-		}
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := copyOnto(root, dir, f); err != nil {
 			return "", err
 		}
 	}
@@ -313,3 +304,21 @@ var (
 	testResult    = regexp.MustCompile(`(?m)^\s*--- (PASS|FAIL|SKIP): (Test\w+) \(`)
 	clauseWait    = 5 * time.Minute // a run past it ships untested (NFR-7)
 )
+
+// copyOnto writes the branch's copy of f, a path from root, at the same path
+// under dir, or removes it there when the branch deletes it.
+func copyOnto(root, dir, f string) error {
+	b, err := os.ReadFile(filepath.Join(root, f))
+	switch {
+	case errors.Is(err, os.ErrNotExist): // the branch deletes it
+		err = os.Remove(filepath.Join(dir, f))
+	case err == nil:
+		if err = os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755); err == nil {
+			err = os.WriteFile(filepath.Join(dir, f), b, 0o600) //nolint:gosec // f is a path from the branch's own diff, written under a scratch worktree
+		}
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
