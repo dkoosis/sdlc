@@ -284,7 +284,8 @@ func clip(s string, width int) string {
 }
 
 // starBar is the North Star wrapped to width, the gold bar on each line
-// and each line a link to its note.
+// and each line a link to its note, then its paragraph, when it has one,
+// wrapped under it in plain weight inside the same bar (sdlc-2ers).
 func starBar(star link, st style, width int) string {
 	var b strings.Builder
 	for i, line := range strings.Split(wrap(star.text, width-4, ""), "\n") {
@@ -295,6 +296,11 @@ func starBar(star link, st style, width int) string {
 			line = "  " + line
 		}
 		fmt.Fprintf(&b, "%s %s\n", st.gold("▌"), st.sgr("1", line))
+	}
+	if star.para != "" { // plain weight, so the headline stays the line seen first
+		for line := range strings.SplitSeq(wrap(star.para, width-4, ""), "\n") {
+			fmt.Fprintf(&b, "%s   %s\n", st.gold("▌"), line)
+		}
 	}
 	return b.String()
 }

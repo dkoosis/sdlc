@@ -218,7 +218,8 @@ func dailyBrief(vault string, now time.Time) (star link, say string) {
 // when it has one and the style allows escape codes.
 type link struct {
 	text, url string
-	page      bool // a ★ read from the subject's page: shown, but a repo still drafts its North Star (b17cd7dba038)
+	para      string // the North Star nug's paragraph under its ★, shown under it
+	page      bool   // a ★ read from the subject's page: shown, but a repo still drafts its North Star (b17cd7dba038)
 }
 
 // nugLink is the URL that opens the note at path, an absolute path, in
@@ -459,19 +460,32 @@ func northStar(ctx context.Context, root string) link {
 		if err != nil {
 			continue
 		}
-		star := ""
-		for l := range strings.Lines(string(src)) {
-			if rest, ok := strings.CutPrefix(l, "★"); ok {
-				star = strings.Trim(strings.TrimSpace(rest), "*")
-				break
-			}
-		}
-		if star != "" {
-			return link{text: star, url: nugLink(nug.Path)}
+		if star, para := starText(string(src)); star != "" {
+			return link{text: star, url: nugLink(nug.Path), para: para}
 		}
 	}
 	if p, _ := readPage(ctx, root); p.Star.Text != "" {
 		return link{text: p.Star.Text, url: nugLink(p.Path), page: true}
 	}
 	return starMissing
+}
+
+// starText is a North Star nug's ★ headline, its bold marks dropped, and
+// the paragraph between it and the next heading, its lines joined; "" for
+// each it lacks.
+func starText(src string) (star, para string) {
+	var words []string
+	for l := range strings.Lines(src) {
+		if star == "" {
+			if rest, ok := strings.CutPrefix(l, "★"); ok {
+				star = strings.Trim(strings.TrimSpace(rest), "*")
+			}
+			continue
+		}
+		if strings.HasPrefix(l, "#") {
+			break
+		}
+		words = append(words, strings.Fields(l)...)
+	}
+	return star, strings.Join(words, " ")
 }

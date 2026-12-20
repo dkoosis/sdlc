@@ -57,14 +57,33 @@ func TestScenarioBanner(t *testing.T) {
 	// mnemd page-lines reads from its page, linked to the page in strand, and
 	// still has its North Star drafted (b17cd7dba038); a page with no star
 	// says the North Star is missing (sdlc-e940.2)
-	if !strings.Contains(report, "▌ ★ the work ships\n") {
-		t.Errorf("the North Star nug's headline:\n%s", report)
+	if !strings.Contains(report, "▌ ★ the work ships\n\n") {
+		t.Errorf("the North Star nug's headline, with no paragraph under it:\n%s", report)
+	}
+	// the paragraph between the ★ and the next heading prints under the
+	// headline, in its marked block, wrapped and in plain weight, and the
+	// session's context holds it too (sdlc-2ers)
+	w.write("north-star.md", "---\nkind: project/north-star\nproject: work\n---\n# Work\n\n★ **the work ships**\n\nEach change reaches dk whole, tested and\nexplained, so that he reads what it does before he reads how it does it and merges it the same day.\n\n### Measures\n\n| m | d |\n")
+	para := "▌ ★ the work ships\n▌   Each change reaches dk whole, tested and explained, so that he reads what it\n▌   does before he reads how it does it and merges it the same day.\n"
+	if report, _ := w.sdlc(""); !strings.Contains(report, para) || strings.Contains(report, "Measures") {
+		t.Errorf("a North Star with a paragraph: want it under the headline, wrapped, up to the next heading:\n%s", report)
+	}
+	if _, agent := w.hook(); !strings.Contains(agent, para) {
+		t.Errorf("a North Star with a paragraph: want it in the session's context:\n%s", agent)
+	}
+	w.env = append(w.env, "NO_COLOR=")
+	shown, _ := w.hook()
+	w.env = w.env[:len(w.env)-1]
+	for l := range strings.Lines(shown) {
+		if strings.HasPrefix(strings.TrimLeft(l, "\n"), "▌") && strings.Contains(l, "the work ships") != strings.Contains(l, "\x1b[1m") {
+			t.Errorf("want the headline bold and the paragraph plain: %q", l)
+		}
 	}
 	page := w.dir + "/vault/projects/work/_index.md"
 	w.write("north-star.md", "---\nkind: project/north-star\nproject: other\n---\n★ **not this repo's**\n")
 	w.write("pages"+w.work+".json", fmt.Sprintf(goalBulletLines, page))
 	w.env = append(w.env, "NO_COLOR=", "STRAND_URL=")
-	shown, _ := w.hook()
+	shown, _ = w.hook()
 	w.env = w.env[:len(w.env)-2]
 	if want := "\x1b]8;;" + nugLink(page) + "\athe page aims the work\x1b]8;;\a"; !strings.Contains(shown, want) {
 		t.Errorf("no North Star nug: want the page's star linked to it, %q:\n%q", want, shown)
