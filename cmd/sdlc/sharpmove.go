@@ -34,14 +34,14 @@ func (h Health) askSharp(ctx context.Context, dir string, start time.Time, now, 
 	if !exists(filepath.Join(dir, ".beads")) {
 		return ""
 	}
-	all, err := repoBeads(ctx, dir, true)
+	openBeads, err := repoBeads(ctx, dir, false)
 	if err != nil {
 		return "North Star: dk not asked: " + err.Error() + "."
 	}
 	title := sharpTitle(dir)
 	open := ""
-	for i := range all {
-		if b := &all[i]; b.Title == title && b.Status != statusClosed {
+	for i := range openBeads {
+		if b := &openBeads[i]; b.Title == title {
 			open = b.ID
 		}
 	}

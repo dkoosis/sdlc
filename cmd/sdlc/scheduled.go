@@ -27,7 +27,7 @@ type runClock struct {
 
 var (
 	weeklyAt  = runClock{[]time.Weekday{time.Sunday}, 22}
-	nightlyAt = runClock{[]time.Weekday{time.Sunday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday}, 2} // not Monday's: Sunday's weekly run has just run
+	nightlyAt = runClock{[]time.Weekday{time.Sunday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday}, 2} // not Monday's: Sunday's 22:00 weekly run, whose Bruce may work up to 6 hours, can still be running
 )
 
 // last is the latest time at or before now that the runClock fires.

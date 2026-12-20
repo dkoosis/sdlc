@@ -80,7 +80,7 @@ func heldBead(id string) bool {
 }
 
 // run is a rebuild bench's command: the paths it is asked for, --add with
-// add, else the score of the setup health names.
+// add, else the score of the setup STATE names.
 func (k rebuildBench) run(ctx context.Context, out io.Writer, add bool) int {
 	switch {
 	case os.Getenv("CASES_PATH") != "":
@@ -106,7 +106,7 @@ func (k rebuildBench) run(ctx context.Context, out io.Writer, add bool) int {
 		return exitOf(write(out, said))
 	}
 	setup, dir, limit := benchInputs(k.dir("cases"), k.dir("held"))
-	// every rebuild ends before health's limit kills the bench unscored
+	// every rebuild ends before its caller's BENCH_LIMIT kills the bench unscored
 	end, cancel := context.WithTimeout(ctx, limit-min(time.Minute, limit/10))
 	defer cancel()
 	spent := &spentFile{path: os.Getenv("BENCH_SPENT")}
@@ -134,7 +134,7 @@ type rebuilt struct {
 // case, a summary and the score, the last line, alone: the bench's value
 // summed over every rebuild, over beads passed. With fewer than four cases, or passes under half of them, it is
 // "not read:" and the reason in place of a score, and false. Each rebuild's
-// dollars are added to spent as it ends, for health's count (R61).
+// dollars are added to spent as it ends, for its caller's count (R61).
 func (k rebuildBench) score(ctx context.Context, dir, setup string, spent *spentFile) (string, bool) {
 	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
 	var cases []costCase
@@ -428,12 +428,12 @@ func (c CostBench) do(ctx context.Context, e env) int {
 	return costBench.run(ctx, e.out, c.Add)
 }
 
-// spentFile is the file health names in BENCH_SPENT for one scoring run of a
+// spentFile is the file a caller names in BENCH_SPENT for one scoring run of a
 // test bench; a bench that spends model dollars adds each cost to it as it
 // is paid, so a run stopped at its limit has still said what it spent (R61).
 type spentFile struct {
 	mu   sync.Mutex
-	path string // "" when health named none: nothing is kept
+	path string // "" when the caller named none: nothing is kept
 }
 
 func (f *spentFile) add(dollars float64) {

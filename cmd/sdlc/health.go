@@ -926,7 +926,7 @@ const healthGoalGo = "Each week sdlc health runs lintbrush's reviews on the pack
 // healthGoalNotGo is the goal of the health epic in a repo without go.mod,
 // which lintbrush's weekly reviews skip: it names the checks that do file
 // there (ccp-n0mc.8).
-const healthGoalNotGo = "Each night sdlc health's checks that need no session (review escapes since the last night, bd lint on the open epics' beads, the epic check, and the North Star measures and their bets) and each week its clutter check file what they find here as beads the sweep can build. lintbrush reviews Go only, so no weekly review files here."
+const healthGoalNotGo = "Each night sdlc health's checks that need no session (review escapes since the last night, bd lint on the open epics' beads, and the epic check) and each week its clutter check file what they find here as beads the sweep can build. lintbrush reviews Go only, so no weekly review files here."
 
 // healthEpicIn is the id of the health epic in the repo at dir, made when
 // missing, and the titles of its open beads and of all its beads, as

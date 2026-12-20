@@ -522,7 +522,7 @@ func (h Health) epicCheck(ctx context.Context, dir string, all []bead, start tim
 // northStarText is the text of the repo at dir's North Star nug, or "" with
 // why it was not read added to said.
 func northStarText(ctx context.Context, dir string, said *[]string) string {
-	_, path, err := northStarNug(ctx, dir)
+	path, err := northStarNug(ctx, dir)
 	if err == nil {
 		var src []byte
 		if src, err = os.ReadFile(path); err == nil {
@@ -570,17 +570,17 @@ func vaultLint(ctx context.Context, vault string) (string, []nightFinding) {
 		[]nightFinding{{"The vault passes mnemd lint", "mnemd lint, run in " + vault + ", finds:\n\n" + strings.Join(lines, "\n") + "\n\nFix each nug, then run mnemd lint again."}}
 }
 
-// northStarNug is the id and path of the repo at dir's North Star nug.
-func northStarNug(ctx context.Context, dir string) (id, path string, err error) {
+// northStarNug is the path of the repo at dir's North Star nug.
+func northStarNug(ctx context.Context, dir string) (string, error) {
 	raw, err := command(ctx, "mnemd", "--json", "recall", "--kind", "project/north-star", "--limit", "0")
 	if err != nil {
-		return "", "", fmt.Errorf("mnemd did not answer: %w", err)
+		return "", fmt.Errorf("mnemd did not answer: %w", err)
 	}
 	for line := range strings.Lines(raw) {
-		var nug struct{ ID, Path string }
-		if decode(line, &nug) == nil && nug.ID != "" && frontmatter(nug.Path)["project"] == filepath.Base(dir) {
-			return nug.ID, nug.Path, nil
+		var nug struct{ Path string }
+		if decode(line, &nug) == nil && nug.Path != "" && frontmatter(nug.Path)["project"] == filepath.Base(dir) {
+			return nug.Path, nil
 		}
 	}
-	return "", "", errors.New("it has no North Star nug")
+	return "", errors.New("it has no North Star nug")
 }
