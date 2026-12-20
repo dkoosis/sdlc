@@ -160,12 +160,15 @@ func skillSection(skill, heading string) string {
 // did not run or finish, and whether one failed. A read that failed
 // refuses nothing.
 func (r Review) specialistReads(ctx context.Context, ss []specialist, spent float64) (costs map[string]float64, found map[string][]finding, notes string, failed bool) {
+	costs, found = map[string]float64{}, map[string][]finding{}
+	if len(ss) == 0 {
+		return costs, found, "", false
+	}
 	var said strings.Builder
 	run := ss[:min(len(ss), specialistsMost)]
 	for _, s := range ss[len(run):] {
 		fmt.Fprintf(&said, "%s not run: %d specialist reviews already share the $%.0f a PR allows\n", s.seat(), specialistsMost, specialistDollars)
 	}
-	costs, found = map[string]float64{}, map[string][]finding{}
 	share := (specialistDollars - spent) / float64(max(len(run), 1))
 	for _, s := range run {
 		if share < 0.01 {
