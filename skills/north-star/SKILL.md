@@ -12,6 +12,10 @@ A North Star has three parts, in this order:
 - **the headline**: one sentence of purpose on a line that starts with `★`;
 - **one paragraph** under it, which says what the headline's words mean;
 - **three to seven measures**, each with a definition, a unit and a direction.
+  A measure may be a **limit**: a line that can stop work and cannot justify
+  it, such as cost or lead time. Its goal is "no worse", and `sdlc health`
+  reads its line with the prefix `limit: `, says when it worsens sharply and
+  never names it the worst measure to start work on.
 
 1. Read the exemplar. It is those three parts and nothing else, not a
    description of the project.
@@ -21,7 +25,8 @@ A North Star has three parts, in this order:
    they set and where care is spent. It holds no rules and no description of
    the project; a rule belongs in the repo's spec.
 4. Write three to seven measures, as the exemplar's table. Each has a
-   definition, a unit and a direction. Write nothing else.
+   definition, a unit and a direction; mark a limit as such in its
+   definition. Write nothing else.
 5. Show dk the draft. It steers every session, so it is dk's to approve;
    once dk has, write it with
 

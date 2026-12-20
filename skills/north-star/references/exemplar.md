@@ -1,11 +1,11 @@
 # Exemplar: a North Star (sdlc)
 
 **Why this one:** a one-line headline, one paragraph that says what the
-headline's words mean, and six measures that each have a definition, a unit
-and a direction. Nothing else: no rules, no description of the project.
+headline's words mean, and five measures and two limits that each have a
+definition, a unit and a direction. Nothing else: no rules, no description of the project.
 Decision rules live in the repo's spec, never here.
 
-*Source: sdlc's own North Star (nug 35adaf9beb4b), statement v3, approved 2026-12-20; its measures took DORA's definitions in sdlc-iu1g.*
+*Source: sdlc's own North Star (nug 35adaf9beb4b): five measures and two limits; its lead time and cost take DORA's definitions.*
 
 ---
 
@@ -19,9 +19,10 @@ Excellence — ἀρετή — is the standard: precise in behavior, graceful in
 
 | Measure | Definition | Goal |
 |---|---|---|
-| deployment frequency | PRs merged to main per week (DORA; a merge is our deploy); a guardrail, not a goal: it flags only a sharp week-over-week change or merged PRs piling on one file | flat |
-| lead time for changes | median hours from a PR's first commit to its merge (DORA) | ↓ |
+| lands as meant | share of the last 50 merged PRs that needed no fix within 30 days and no correction from dk after the merge (%) | ↑ |
+| lands without rescue | share of the beads a sweep started in the last 30 days that reached merge with no manual restart (%) | ↑ |
 | dk's attention | dk minutes per closed bead (from Claude's reply to dk's next, at most 10 minutes each; the mean, with its p90 and the week's three costliest beads), and replies that only confirmed the recommendation | ↓ |
-| cost | list-price dollars per closed bead (tokens at API list rates, not the subscription bill; tracks effort and costly against cheap model use) | ↓ |
-| rework | share of the last 50 merged PRs needing a fix within 30 days (DORA's deployment rework rate) | ↓ |
-| size | engine lines, SPEC words and skills | ↓ or flat |
+| bloat | of the code lines a week's merged PRs added, the share the simplify step cut before the push (%) | ↓ |
+| documents hold | references in the repo's documents to a path, command, flag or rule that no longer exists (count) | 0 |
+| lead time for changes | median hours from a PR's first commit to its merge (DORA); a limit: it can stop work and cannot justify it | no worse |
+| cost | list-price dollars per closed bead (tokens at API list rates, not the subscription bill); a limit: it can stop work and cannot justify it | no worse |
