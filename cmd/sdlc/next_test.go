@@ -74,7 +74,7 @@ func TestNext(t *testing.T) {
 		{"the same bead once its PR is gone: back to build", goal, 1, []bead{blocked}, nil, "blocked", "build", nil, nil},
 		{"a green PR whose findings all have replies: merge", goal, 1, []bead{blocked}, nil, "merge #9", "ship", []pr{{Number: 9, Title: "feat: x", Checks: green, Threads: []thread{answered}}}, nil},
 		{"a green PR with a finding unanswered: answer it", goal, 1, []bead{blocked}, nil, "answer the findings on #9", "test", []pr{{Number: 9, Title: "feat: x", Checks: green, Threads: []thread{answered, unanswered}}}, nil},
-		{"no epic, a worst measure: write the epic against it", bead{}, 0, nil, nil, "no epic is open; worst measure: size: engine lines, 5491 to 12244  →  write the epic against it (/sdlc:epic)", "plan", nil, &lastReadings{worst: "size: engine lines", then: "5491", now: "12244"}},
+		{"no epic, a worst measure: write the epic against it", bead{}, 0, nil, nil, "no epic is open; worst measure: lands as meant (%), 5491 to 12244  →  write the epic against it (/sdlc:epic)", "plan", nil, &lastReadings{worst: "lands as meant (%)", then: "5491", now: "12244"}},
 		{"no epic, no readings: give the repo the target", bead{}, 0, nil, nil, "no epic is open; no North Star readings  →  give the repo make northstar-readings", "plan", nil, &lastReadings{none: true}},
 		{"no epic, every reading holds: pick the next goal", bead{}, 0, nil, nil, "no epic is open; every reading holds  →  pick the next goal", "plan", nil, &lastReadings{held: true}},
 		{"no epic, nothing to compare yet: pick the next goal", bead{}, 0, nil, nil, "no epic is open  →  pick the next goal", "plan", nil, &lastReadings{}},

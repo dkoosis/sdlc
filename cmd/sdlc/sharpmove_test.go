@@ -16,6 +16,8 @@ import (
 // recommendation with a confidence: rewrite the one that swung as much in
 // most earlier weeks, keep the one that held steady. The banner shows it; a
 // run while it is open files none and says so; --dry-run files nothing.
+// A limit is never ranked or asked about: after the worst's line health
+// says when it worsened 30% or more in a week (R92, R93).
 func TestScenarioHealthAsksOnSharpMove(t *testing.T) {
 	setup := func(t *testing.T, readings string) (*world, string, func(...string) string, func() []bead) {
 		t.Helper()
@@ -59,8 +61,8 @@ func TestScenarioHealthAsksOnSharpMove(t *testing.T) {
 
 	t.Run("no sharp move", func(t *testing.T) {
 		w, app, health, asks := setup(t,
-			starLine("size: engine lines", "5600", "flat", "")+starLine("vault hit rate", "0.80", "up", ""))
-		w.write("state/sdlc/health/readings.tsv", ledgerFor(app, row(8, "size: engine lines", "5491", "flat"), row(8, "vault hit rate", "0.84", "up")))
+			starLine("lands as meant (%)", "5600", "flat", "")+starLine("vault hit rate", "0.80", "up", ""))
+		w.write("state/sdlc/health/readings.tsv", ledgerFor(app, row(8, "lands as meant (%)", "5491", "flat"), row(8, "vault hit rate", "0.84", "up")))
 		out := health()
 		if n := len(asks()); n != 0 {
 			t.Errorf("readings within 30%% of a week before: want no question, got %d:\n%s", n, out)
@@ -70,9 +72,47 @@ func TestScenarioHealthAsksOnSharpMove(t *testing.T) {
 		}
 	})
 
+	t.Run("a limit worsened sharply", func(t *testing.T) {
+		w, app, health, asks := setup(t,
+			starLine("limit: cost", "4.50", "down", "")+starLine("vault hit rate", "0.80", "up", "")+
+				starLine("limit: lead time for changes (hours)", "0.9", "down", days(15))) // read 15 days ago: not this week's move
+		w.write("state/sdlc/health/readings.tsv", ledgerFor(app, row(8, "limit: cost", "3.23", "down"), row(8, "vault hit rate", "0.84", "up"), row(8, "limit: lead time for changes (hours)", "0.4", "down")))
+		out := health()
+		worst := "dk/app: North Star: 0 of 1 readings moving the right way; worst: vault hit rate, 0.84 to 0.80; weekly swing unknown.\n"
+		limit := "dk/app: North Star limit: cost worsened from 3.23 to 4.50 in a week (39%).\n"
+		if i, j := strings.Index(out, worst), strings.Index(out, limit); i < 0 || j < i {
+			t.Errorf("want %q, then %q:\n%s", worst, limit, out)
+		}
+		if n := len(asks()); n != 0 {
+			t.Errorf("a limit's sharp move asked dk %d times:\n%s", n, out)
+		}
+		if strings.Contains(out, "limit: lead time") {
+			t.Errorf("a limit read 15 days ago is flagged as this week's move:\n%s", out)
+		}
+	})
+
+	t.Run("only a limit moved", func(t *testing.T) {
+		w, app, health, asks := setup(t,
+			starLine("limit: lead time for changes (hours)", "0.9", "down", "")+starLine("vault hit rate", "0.86", "up", ""))
+		w.write("state/sdlc/health/readings.tsv", ledgerFor(app, row(8, "limit: lead time for changes (hours)", "0.4", "down"), row(8, "vault hit rate", "0.84", "up")))
+		out := health()
+		for _, want := range []string{
+			"dk/app: North Star: every reading holds.\n",
+			"dk/app: North Star limit: lead time for changes (hours) worsened from 0.4 to 0.9 in a week (125%).\n",
+			"dk/app: North Star: no reading moved 30% or more against its direction in a week; dk not asked.\n",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("want %q:\n%s", want, out)
+			}
+		}
+		if n := len(asks()); n != 0 {
+			t.Errorf("only a limit moved: want no question, got %d:\n%s", n, out)
+		}
+	})
+
 	t.Run("sharp moves", func(t *testing.T) {
 		w, app, health, asks := setup(t,
-			starLine("offer coverage", "0.2", "up", "")+starLine("vault hit rate", "0.50", "up", "")+starLine("size: engine lines", "5500", "flat", ""))
+			starLine("offer coverage", "0.2", "up", "")+starLine("vault hit rate", "0.50", "up", "")+starLine("lands as meant (%)", "5500", "flat", ""))
 		rows := make([]string, 0, 11)
 		for i, v := range []string{"0.2", "0.4", "0.2", "0.4", "0.4"} { // swung 30% or more in 3 of 4 weeks
 			rows = append(rows, row(36-7*i, "offer coverage", v, "up"))
@@ -80,7 +120,7 @@ func TestScenarioHealthAsksOnSharpMove(t *testing.T) {
 		for i, v := range []string{"0.80", "0.82", "0.81", "0.83", "0.84"} { // steady
 			rows = append(rows, row(36-7*i, "vault hit rate", v, "up"))
 		}
-		rows = append(rows, row(8, "size: engine lines", "5491", "flat"))
+		rows = append(rows, row(8, "lands as meant (%)", "5491", "flat"))
 		w.write("state/sdlc/health/readings.tsv", ledgerFor(app, rows...))
 		title := "Take health's recommendation on app's North Star measures?"
 		if out := health("--dry-run"); !strings.Contains(out, "dk/app: North Star: would ask dk about offer coverage, vault hit rate, with health's recommendation.\n") || len(asks()) != 0 {
@@ -108,7 +148,7 @@ func TestScenarioHealthAsksOnSharpMove(t *testing.T) {
 				t.Errorf("the question's body lacks %q:\n%s", want, q.Description)
 			}
 		}
-		if strings.Contains(q.Description, "size: engine lines") {
+		if strings.Contains(q.Description, "lands as meant (%)") {
 			t.Errorf("the question names a reading that held:\n%s", q.Description)
 		}
 		w.env = append(w.env, "COLUMNS=200")

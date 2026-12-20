@@ -29,9 +29,6 @@ const readingFields = 7
 // dirDown is the direction of a measure that should fall.
 const dirDown = "down"
 
-// dirFlat is the direction of a guardrail, a measure that should hold.
-const dirFlat = "flat"
-
 // ledgerFields is how many fields a ledger line holds: the run's date, the
 // repo, and a reading's seven.
 const ledgerFields = 2 + readingFields
@@ -53,6 +50,9 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 	for _, dir := range repos {
 		line, now := h.repoNorthStar(ctx, dir, start, ledger, bad)
 		h.say(out, start, dir, line)
+		for _, said := range limitLines(now, ledger[realDir(dir)], start) {
+			h.say(out, start, dir, said)
+		}
 		if len(now) > 0 {
 			for _, said := range progressLines(ctx, dir, now, ledger[realDir(dir)], start) {
 				h.say(out, start, dir, said)
@@ -264,9 +264,9 @@ func failedReading(printed string) bool {
 // its reading 7 days before, as a share of that reading, with its weekly
 // swing. A reading not read or read over 14 days ago is named first and
 // ranked with none, so one measure with no reader stops no work on the
-// others. Loop and leading lines (isMeasure) are no measures and are passed
-// over. It is also the index in now of the one that moved, -1 when none did,
-// and its value then.
+// others. Loop and leading lines (isMeasure) are no measures and limits
+// (limitPrefix) are never ranked, so both are passed over. It is also the
+// index in now of the one that moved, -1 when none did, and its value then.
 func worstLine(now, earlier []ledgerReading, start time.Time) (string, int, string) {
 	line, moves := rankLine(now, earlier, start)
 	if len(moves) == 0 {
@@ -291,7 +291,7 @@ func rankLine(now, earlier []ledgerReading, start time.Time) (string, []move) {
 	var moves []move
 	right, compared := 0, 0
 	for i, r := range now {
-		if !isMeasure(r.name) {
+		if !isMeasure(r.name) || strings.HasPrefix(r.name, limitPrefix) {
 			continue
 		}
 		if why, ok := strings.CutPrefix(r.value, "not read: "); ok {
@@ -351,6 +351,41 @@ const (
 // isMeasure is whether a readings line named name is a North Star measure.
 func isMeasure(name string) bool {
 	return !strings.HasPrefix(name, loopPrefix) && !strings.HasPrefix(name, leadPrefix)
+}
+
+// limitPrefix starts a limit's readings line: a North Star line that can
+// stop work and cannot justify it, so health ranks it with none and flags
+// it only when it worsens sharply (limitLines).
+const limitPrefix = "limit: "
+
+// limitLines is a line for each limit in now that moved sharpShare or more
+// against its direction since its reading 7 days before, in earlier. A
+// reading read over 14 days ago is not this week's, so it says nothing.
+func limitLines(now, earlier []ledgerReading, start time.Time) []string {
+	today := runDay(start)
+	var lines []string
+	for _, r := range now {
+		name, ok := strings.CutPrefix(r.name, limitPrefix)
+		if read, err := time.Parse(time.DateOnly, r.read); !ok || err != nil || today.Sub(read) > staleReading {
+			continue
+		}
+		before, found := readingBefore(earlier, r.name, today, compareDays)
+		a, okA := figure(before.value)
+		b, okB := figure(r.value)
+		if !found || !okA || !okB || !sameSet(before.value, r.value) {
+			continue
+		}
+		by := against(r.direction, a, b)
+		if by <= 0 || a != 0 && by/math.Abs(a) < sharpShare {
+			continue
+		}
+		line := fmt.Sprintf("North Star limit: %s worsened from %s to %s in a week", name, before.value, r.value)
+		if a != 0 {
+			line += fmt.Sprintf(" (%.0f%%)", by/math.Abs(a)*100)
+		}
+		lines = append(lines, line+".")
+	}
+	return lines
 }
 
 // withoutLeads is rs without its lead: readings.

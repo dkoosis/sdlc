@@ -24,9 +24,9 @@ func TestHealthDayLine(t *testing.T) {
 	for _, r := range []struct{ repo, name, then, now, direction string }{
 		{"/p/dk/sdlc", "throughput", "10", "12", "up"},
 		{"/p/dk/sdlc", "replies that only confirmed", "3", "3", "down"},
-		{"/p/dk/sdlc", "cost", "$2", "$3", "down"},
+		{"/p/dk/sdlc", "limit: cost", "$2", "$3", "down"}, // a limit: shown, never named worst, though it moved most
 		{"/p/dk/sdlc", "rework", "5%", "4%", "down"},
-		{"/p/dk/sdlc", "size: engine lines", "5491", "12244", "flat"},
+		{"/p/dk/sdlc", "lands as meant (%)", "60", "40", "up"},
 		{"/p/dk/mnemd", "capture", "1", "2", "up"},
 		{"/p/dk/mnemd", "hit@5", "0.5", "0.5", "up"},
 		{"/p/dk/mnemd", "offer precision", "0.71", "0.667", "up"},
@@ -55,7 +55,7 @@ func TestHealthDayLine(t *testing.T) {
 	want := "ferret North Star: every reading holds.\n" +
 		"mnemd North Star: capture better, hit@5 same, offer precision worse, said twice new. Worst: offer precision, 0.71 to 0.667.\n" +
 		"notes North Star: capture better, said twice not read.\n" +
-		"sdlc North Star: throughput better, replies that only confirmed same, cost worse, rework better, size: engine lines worse. Worst: size: engine lines, 5491 to 12244.\n"
+		"sdlc North Star: throughput better, replies that only confirmed same, limit: cost worse, rework better, lands as meant (%) worse. Worst: lands as meant (%), 60 to 40.\n"
 	if out != want || errOut != "" || code != 0 {
 		t.Errorf("on a Monday: exit %d, stderr %q, stdout:\n%s\nwant:\n%s", code, errOut, out, want)
 	}

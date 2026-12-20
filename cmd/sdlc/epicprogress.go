@@ -22,7 +22,7 @@ type epicMove struct {
 // moveOf is how the readings in now that e's measure line names moved since
 // it started: each against the newest of earlier's readings of its name on
 // or before the day e was created. A reading is named when its name, up to
-// ":" or " (", is in the line, case aside.
+// ":" or " (", is in the line, case aside; a limit is never named.
 func moveOf(e *bead, now, earlier []ledgerReading) epicMove {
 	var em epicMove
 	m := measureLine.FindStringSubmatch(e.Description)
@@ -34,6 +34,9 @@ func moveOf(e *bead, now, earlier []ledgerReading) epicMove {
 	start := runDay(created)
 	last := ""
 	for _, r := range measuresOf(now) {
+		if strings.HasPrefix(r.name, limitPrefix) {
+			continue // a limit can stop work but never justifies it (R92)
+		}
 		base, _, _ := strings.Cut(r.name, ":")
 		base, _, _ = strings.Cut(base, " (")
 		if !strings.Contains(line, strings.ToLower(base)) {

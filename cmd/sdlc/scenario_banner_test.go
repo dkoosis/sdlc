@@ -206,9 +206,9 @@ func TestScenarioBanner(t *testing.T) {
 	if want := "▶ plan · no epic is open  →  pick the next goal"; strings.Count(both(), want) != 2 {
 		t.Errorf("the target and no readings yet: want %q in both banners:\n%s", want, both())
 	}
-	w.write("state/sdlc/health/readings.tsv", days(7)+"\t"+w.work+"\t"+starLine("size: engine lines", "5491", dirDown, days(7))+
-		days(0)+"\t"+w.work+"\t"+starLine("size: engine lines", "12244", dirDown, ""))
-	if want := "▶ plan · no epic is open; worst measure: size: engine lines, 5491 to 12244  →  write the epic against it (/sdlc:epic)"; strings.Count(both(), want) != 2 {
+	w.write("state/sdlc/health/readings.tsv", days(7)+"\t"+w.work+"\t"+starLine("lands as meant (%)", "5491", dirDown, days(7))+
+		days(0)+"\t"+w.work+"\t"+starLine("lands as meant (%)", "12244", dirDown, ""))
+	if want := "▶ plan · no epic is open; worst measure: lands as meant (%), 5491 to 12244  →  write the epic against it (/sdlc:epic)"; strings.Count(both(), want) != 2 {
 		t.Errorf("no epic and a worst measure: want %q in both banners:\n%s", want, both())
 	}
 }
@@ -294,7 +294,7 @@ func TestScenarioBannerStart(t *testing.T) {
 	w.write("gh/run-list", `[]`)
 	w.bd("close", "acme-12", "acme-1", "--force")
 	// one health run, nothing a month old to compare: the step names no measure
-	w.write("state/sdlc/health/readings.tsv", days(0)+"\t"+w.work+"\t"+starLine("size: engine lines", "5491", dirDown, ""))
+	w.write("state/sdlc/health/readings.tsv", days(0)+"\t"+w.work+"\t"+starLine("lands as meant (%)", "5491", dirDown, ""))
 	if _, agent := w.hook(); !strings.Contains(agent, "The next step's skill: /sdlc:epic\n") {
 		t.Errorf("no epic: the context lost the step's skill:\n%s", agent)
 	}
