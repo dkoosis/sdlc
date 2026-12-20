@@ -84,13 +84,25 @@ esac`)
 			t.Errorf("the section lacks the cuts-dropped line:\n%s", b)
 		}
 	})
+	t.Run("a cut that moves code to a new file commits the file", func(t *testing.T) {
+		w := cutWorld(t, 40, "true", helperless+`; printf 'package main\n\nfunc two() int { return 2 }\n' > cmd/y.go`)
+		if got, err := w.sdlc("Ships slim.\n", "ship", "--closes", "none", "--title", "feat: ship slims"); err != nil {
+			t.Fatalf("%v\n%s", err, got)
+		}
+		if _, err := w.run(w.dir, "", "git", "--git-dir=origin.git", "cat-file", "-e", "slim:cmd/y.go"); err != nil {
+			t.Error("the pushed simplify commit lacks the file the cut wrote")
+		}
+		if b := body(w); !strings.Contains(b, "\nsimplify opus, $0.41: cut 34 of 40 added lines\n") {
+			t.Errorf("the section does not count the new file's lines:\n%s", b)
+		}
+	})
 	t.Run("a claude that exits 1 leaves the branch as it was", func(t *testing.T) {
-		w := cutWorld(t, 40, "true", helperless+"; exit 1")
+		w := cutWorld(t, 40, "true", helperless+"; echo x > cmd/y.go; exit 1")
 		head := w.git("rev-parse", "HEAD")
 		if got, err := w.sdlc("Ships slim.\n", "ship", "--closes", "none", "--title", "feat: ship slims"); err != nil {
 			t.Fatalf("%v\n%s", err, got)
 		}
-		if w.git("rev-parse", "HEAD") != head || w.git("status", "--porcelain", "--untracked-files=no") != "" {
+		if _, err := os.Stat(w.work + "/cmd/y.go"); w.git("rev-parse", "HEAD") != head || w.git("status", "--porcelain", "--untracked-files=no") != "" || err == nil {
 			t.Error("a failed simplify run changed the branch")
 		}
 		if b := body(w); !strings.Contains(b, "\nsimplify opus: not run: claude exited 1\n") {

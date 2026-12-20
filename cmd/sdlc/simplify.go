@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -75,32 +77,48 @@ func simplify(ctx context.Context, out io.Writer, root, branch string) (line, be
 	}
 	base, _ := command(ctx, "git", "merge-base", "origin/main", "HEAD")
 	addedBefore := addedCode(ctx, "origin/main...HEAD")
+	kept := untracked(ctx) // files that were not the branch's before the run, and stay out of its commit
+	undo := func() {       // the branch as it was, without what the run wrote
+		_, _ = command(ctx, "git", "reset", "-q", "--hard", head)
+		for _, f := range untracked(ctx) {
+			if !slices.Contains(kept, f) {
+				_ = os.Remove(filepath.Join(root, f))
+			}
+		}
+	}
 	fmt.Fprintf(out, "simplify: %s reads the %d code lines the branch adds, to cut what its task does not need\n", simplifyModel, addedBefore)
 	cost, err := cutRun(ctx, root, branch)
+	st.Cost += cost
 	if err != nil {
-		_, _ = command(ctx, "git", "reset", "-q", "--hard", head) // the branch as it was
-		return notSimplified(st, err.Error()), ""
+		undo()
+		return notSimplified(saveSimplified(path, st), err.Error()), ""
 	}
 	_, _ = command(ctx, "git", "reset", "-q", "--soft", head) // a commit the run made is ship's to make
-	_, _ = command(ctx, "git", "add", "-u")
-	st.Runs++
-	st.Cost += cost
-	st.At = head
-	if _, quiet := command(ctx, "git", "diff", "--cached", "--quiet"); quiet == nil {
-		st.Added, st.Last = max(st.Added, addedBefore+st.Cut), 0
-		st = saveSimplified(path, st)
-		return st.line(), ""
+	_, _ = command(ctx, "git", "add", "-A")                   // a cut may move code to a new file
+	for _, f := range kept {
+		_, _ = command(ctx, "git", "reset", "-q", "--", f)
 	}
 	cut := addedBefore - stagedAdded(ctx, base)
+	st.Runs, st.At, st.Last = st.Runs+1, head, 0
+	st.Added = max(st.Added, addedBefore+st.Cut)
+	if cut <= 0 { // a change that cuts no added code line is not a cut
+		undo()
+		return saveSimplified(path, st).line(), ""
+	}
 	if _, err := command(ctx, "git", "commit", "-q", "-m", fmt.Sprintf("refactor: simplify cuts %d added lines", cut)); err != nil {
-		_, _ = command(ctx, "git", "reset", "-q", "--hard", head)
-		return notSimplified(st, "git commit failed: "+oneLine(err.Error())), ""
+		undo()
+		st.Runs--
+		return notSimplified(saveSimplified(path, st), "git commit failed: "+err.Error()), ""
 	}
 	st.At, _ = command(ctx, "git", "rev-parse", "HEAD")
-	st.Added = max(st.Added, addedBefore+st.Cut)
 	st.Cut, st.Last = st.Cut+cut, cut
-	st = saveSimplified(path, st)
-	return st.line(), head
+	return saveSimplified(path, st).line(), head
+}
+
+// untracked is the files git does not track and does not ignore.
+func untracked(ctx context.Context) []string {
+	out, _ := command(ctx, "git", "ls-files", "--others", "--exclude-standard", "--full-name", ":/")
+	return strings.FieldsFunc(out, func(r rune) bool { return r == '\n' })
 }
 
 // dropCuts resets the branch to before, the commit before the simplify
@@ -122,7 +140,7 @@ func dropCuts(ctx context.Context, branch, before string) (string, error) {
 // notSimplified is the line for a run that did not cut: why, then what
 // earlier runs cut.
 func notSimplified(st simplified, why string) string {
-	line := fmt.Sprintf("simplify %s: not run: %s", simplifyModel, why)
+	line := fmt.Sprintf("simplify %s: not run: %s", simplifyModel, oneLine(why))
 	if st.Runs > 0 {
 		line += fmt.Sprintf("; cut %d of %d added lines on earlier runs", st.Cut, st.Added)
 	}
