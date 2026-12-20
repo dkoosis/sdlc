@@ -149,6 +149,10 @@ the words review the sweep files before an epic closes in a repo with
    An agent that will build the bead itself claims it as soon as it is
    filed, with `bd update <id> --claim`, so a running sweep leaves it alone
    (`heldElsewhere`, `cmd/sdlc/next.go`, skips a claimed bead).
+   When dk says merged work is wrong or not what he meant, the bead's goal
+   quotes his words and it is created with `--labels dk-correction
+   --metadata '{"corrects":"#<PR>"}'`, naming the merged PR, so `sdlc
+   --outcomes` counts that PR against lands as meant (R94).
 
 8. If it must wait for another bead: `bd dep add <this> <the one it waits for>`.
    A piece with an unanswered question is not a task yet: file the question

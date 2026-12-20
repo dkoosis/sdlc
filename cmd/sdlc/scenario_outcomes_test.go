@@ -23,7 +23,7 @@ func TestScenarioOutcomesReadsWindowsByMergeDate(t *testing.T) {
 	prs = append(prs, `{"number":100,"title":"feat: old","baseRefName":"main","body":"","mergedAt":"`+at(40)+`"}`)
 	w.write("gh/pr-list-merged", "["+strings.Join(prs, ",")+"]")
 	out, err := w.sdlc("", "--outcomes")
-	if err != nil || !strings.Contains(out, "0 of 500 PRs reworked in the last 30 days; 0 of 1 in the 30 before") {
+	if err != nil || !strings.Contains(out, "500 of 500 PRs landed as meant in the last 30 days (0 reworked, 0 corrected by dk); 1 of 1 in the 30 before") {
 		t.Errorf("want 500 PRs in the last 30 days and #100 in the 30 before: %v\n%s", err, out)
 	}
 	day := func(d int) string { return time.Now().AddDate(0, 0, -d).UTC().Format(time.DateOnly) }
