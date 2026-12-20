@@ -299,11 +299,15 @@ func TestScenarioHealthEpicProgress(t *testing.T) {
 // TestScenarioHealthBloatReading: sdlc health keeps, for each repo, the
 // share of the week's merged PRs' added lines their simplify step cut, as a
 // lead: row; a repo whose merged PRs carry no simplify line keeps not read,
-// a repo with no PR merged in the week keeps no row, and --dry-run keeps
-// none (sdlc-4uqt.3). The fake gh's merged list per repo is
-// $WORLD/gh/pr-list-merged-<repo>.
+// a repo with no PR merged in the week, or no remote, keeps no row, a gh
+// failure keeps not read on one line, and --dry-run keeps none
+// (sdlc-4uqt.3). The fake gh's merged list per repo is
+// $WORLD/gh/pr-list-merged-<repo>; merged-fails-<repo> is an injected fault.
 func TestScenarioHealthBloatReading(t *testing.T) {
-	w, root := readingsWorld(t, map[string]string{"cuts": "", "bare": "", "quiet": ""})
+	w, root := readingsWorld(t, map[string]string{"cuts": "", "bare": "", "quiet": "", "earlier": "", "broken": "", "local": ""})
+	for _, name := range []string{"cuts", "bare", "quiet", "earlier", "broken"} {
+		w.must(root+"/dk/"+name, "git", "remote", "add", "origin", "https://github.com/dk/"+name+".git")
+	}
 	releases := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(releases.Close)
 	at := func(ago int) string { return time.Now().AddDate(0, 0, -ago).UTC().Format(time.RFC3339) }
@@ -313,7 +317,11 @@ func TestScenarioHealthBloatReading(t *testing.T) {
 	w.write("gh/pr-list-merged-cuts", `[{"number":1,"mergedAt":"`+at(1)+`","body":"`+body(12, 184)+`"},`+
 		`{"number":2,"mergedAt":"`+at(3)+`","body":"`+body(0, 16)+`"},`+
 		`{"number":3,"mergedAt":"`+at(9)+`","body":"`+body(50, 50)+`"}]`) // the week before, not read
-	w.write("gh/pr-list-merged-bare", `[{"number":4,"mergedAt":"`+at(2)+`","body":"no simplify here"}]`)
+	// a simplify line quoted above the Pre-push review is an example, not the step's
+	w.write("gh/pr-list-merged-bare", `[{"number":4,"mergedAt":"`+at(2)+`","body":"ship writes\nsimplify opus, $0.41: cut 9 of 10 added lines\n"}]`)
+	w.write("gh/pr-list-merged-earlier", `[{"number":6,"mergedAt":"`+at(1)+`","body":"## Pre-push review\n\nsimplify opus: not run: claude timed out; cut 30 of 100 added lines on earlier runs\n"}]`)
+	w.write("gh/pr-list-merged-local", `[{"number":7,"mergedAt":"`+at(1)+`","body":"`+body(1, 2)+`"}]`)
+	w.write("gh/merged-fails-broken", "")
 	w.write("gh/pr-list-merged-quiet", `[{"number":5,"mergedAt":"`+at(10)+`","body":"`+body(1, 10)+`"}]`)
 	ledger := w.dir + "/state/sdlc/health/readings.tsv"
 	bloat := func() map[string]string {
@@ -336,7 +344,8 @@ func TestScenarioHealthBloatReading(t *testing.T) {
 		t.Errorf("--dry-run kept bloat rows: %v", got)
 	}
 	health()
-	want := map[string]string{"cuts": "6", "bare": "not read: no PR merged this week carries a simplify line"}
+	want := map[string]string{"cuts": "6", "bare": "not read: no PR merged this week carries a simplify line", "earlier": "30",
+		"broken": "not read: gh pr list --state merged --search merged:>=" + days(7) + " --limit 500 --json number,body,mergedAt: exit status 4: To get started with GitHub CLI, please run: gh auth login Alternatively, populate the GH_TOKEN"}
 	if got := bloat(); !maps.Equal(got, want) {
 		t.Errorf("bloat rows: %v, want %v", got, want)
 	}
