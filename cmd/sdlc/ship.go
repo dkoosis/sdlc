@@ -535,11 +535,11 @@ func (s Ship) tickedClauses(ctx context.Context, out io.Writer, root, branch, bo
 	var err error
 	if st := statedTests(root); len(st) > 0 {
 		files := tickedFiles(body, st)
-		if ran, err = listedClauseTests(ctx, root, files, st); err == nil {
+		if ran, err = statedClauseTests(ctx, root, files, st); err == nil {
 			if werr := write(out, ran); werr != nil {
 				return werr
 			}
-			ran, err = s.listedRedFirst(ctx, root, branch, files, st)
+			ran, err = s.statedRedFirst(ctx, root, branch, files, st)
 		}
 	} else {
 		names := tickedTests(body)
