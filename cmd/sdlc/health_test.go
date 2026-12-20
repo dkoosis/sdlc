@@ -596,6 +596,7 @@ func TestScenarioHealthArete(t *testing.T) {
 		want            string
 	}{
 		{24, 0, "dk/app: arete not due: 24 of 25 PRs merged since it ran 0 days ago\n"},
+		{24, 400, "dk/app: arete not due: 24 of 25 PRs merged since it ran 400 days ago\n"},
 		{25, 0, "dk/app: arete due; would run arete (whole repo)\n"},
 		{25, 400, "dk/app: arete due; would run arete (whole repo)\n"},
 		{3, 40, "dk/app: arete not due: 3 of 25 PRs merged since it ran 40 days ago\n"},
