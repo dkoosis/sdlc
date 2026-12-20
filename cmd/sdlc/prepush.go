@@ -37,15 +37,19 @@ import (
 func (s Ship) review(ctx context.Context, branch string, clauses []string, words string) (section, said string, refused bool) {
 	answered := reviewPath(branch, ".answered")
 	var st struct {
-		Modes   map[string]*modeReads `json:"Modes"`
-		Seen    []seen                `json:"Seen"`
-		Read    string                `json:"Read"`      // the commit the last read reached
-		Rounds  int                   `json:"Rounds"`    // the reads that ran
-		Section string                `json:"Section"`   // the last read's section
-		P3s     []finding             `json:"SecondP3s"` // the second read's P3s; a branch's state from before the roster has none
-		Second  bool                  `json:"Second"`    // the second read's last read finished
-		By      string                `json:"SecondBy"`  // the model its last finished read ran on, which its P3s are listed under
-		DK      []finding             `json:"DK"`        // each finding that left the PR for dk, kept by every later read: a reason stands until dk says go (R35)
+		Modes    map[string]*modeReads `json:"Modes"`
+		Seen     []seen                `json:"Seen"`
+		Read     string                `json:"Read"`      // the commit the last read reached
+		Rounds   int                   `json:"Rounds"`    // the reads that ran
+		Section  string                `json:"Section"`   // the last read's section
+		P3s      []finding             `json:"SecondP3s"` // the second read's P3s; a branch's state from before the roster has none
+		Second   bool                  `json:"Second"`    // the second read's last read finished
+		By       string                `json:"SecondBy"`  // the model its last finished read ran on, which its P3s are listed under
+		DK       []finding             `json:"DK"`        // each finding that left the PR for dk, kept by every later read: a reason stands until dk says go (R35)
+		Lint     bool                  `json:"Lint"`      // the specialists' last reads all finished
+		LintP3s  map[string][]finding  `json:"LintP3s"`   // each specialist's P3s from its last read, by seat
+		LintSaid string                `json:"LintSaid"`  // the lines for the specialists the last look did not run, kept for each later read's section
+		LintDone []string              `json:"LintDone"`  // the specialists read since the last whole read
 	}
 	_ = readJSON(answered, &st)
 	if st.Rounds >= reviewRounds {
@@ -125,11 +129,60 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 			now, gem, st.P3s, st.By = seat, g.findings, slices.DeleteFunc(slices.Clone(g.findings), finding.blocks), seat
 		}
 	}
+	// each lintbrush specialist whose paths the branch changes reads it as
+	// the second read does (R84, R85): its own seat, its P1 and P2 refusing
+	// the push, all within specialistDollars a PR
+	readNow, fresh := []string{now}, map[string][]finding{}
+	if lvl, _, _ := strings.Cut(rd.rating, ":"); lvl == levelMedium && (!st.Lint || whole) {
+		if whole { // a whole read reads every specialist again; a retry, only those not yet read
+			st.LintDone, st.LintP3s = nil, nil
+		}
+		ss, notes := matchedSpecialists(ctx, r.Base)
+		spent := 0.0
+		for m, c := range st.Modes {
+			if strings.HasPrefix(m, specialistMark) {
+				spent += c.Spent
+			}
+		}
+		costs, found, more, failed := r.specialistReads(ctx, ss, st.LintDone, spent)
+		st.LintSaid = notes + more
+		st.Lint = notes == "" && !failed // a missing lintbrush or a failed read is tried again
+		if st.LintP3s == nil {
+			st.LintP3s = map[string][]finding{}
+		}
+		for seat, c := range costs {
+			st.Modes[seat] = &modeReads{Spent: c + cmp.Or(st.Modes[seat], &modeReads{}).Spent}
+		}
+		for seat, fs := range found {
+			readNow, fresh[seat], st.LintDone = append(readNow, seat), fs, append(st.LintDone, seat)
+			st.LintP3s[seat] = slices.DeleteFunc(slices.Clone(fs), finding.blocks)
+		}
+	}
+	lint := map[string][]finding{} // each specialist's findings: this read's, else its last read's P3s
+	maps.Copy(lint, st.LintP3s)
+	maps.Copy(lint, fresh)
+	listed.WriteString(st.LintSaid)
+	type byReader struct {
+		f    finding
+		mark string
+	}
+	var all []byReader
+	for _, f := range rd.findings {
+		all = append(all, byReader{f, mark})
+	}
+	for _, f := range gem {
+		all = append(all, byReader{f, st.By})
+	}
+	for _, seat := range slices.Sorted(maps.Keys(lint)) {
+		for _, f := range lint[seat] {
+			all = append(all, byReader{f, seat})
+		}
+	}
 	hits := map[int][][3]string{} // this read's reports of each seen finding (where, what, its failing test): one a reader, so both readers' reports of one finding count once for each
-	for n, f := range append(slices.Clone(rd.findings), gem...) {
-		mark, at := mark, fmt.Sprintf("%s %s:%d %s", f.Severity, f.Path, f.Line, f.Title)
-		if n >= len(rd.findings) {
-			mark, at = st.By, st.By+" "+at
+	for _, b := range all {
+		f, mark, at := b.f, b.mark, fmt.Sprintf("%s %s:%d %s", b.f.Severity, b.f.Path, b.f.Line, b.f.Title)
+		if mark != "" && mark != proofMark {
+			at = mark + " " + at
 		}
 		if f.Severity == sevDK {
 			if !slices.ContainsFunc(st.DK, func(d finding) bool { return d.Path == f.Path && d.Title == f.Title }) {
@@ -175,7 +228,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		e, hs := &st.Seen[i], hits[i]
 		switch {
 		case hs != nil:
-		case e.Open && (r.since != "" && !touched[e.Path] || whole && !slices.ContainsFunc(e.By, func(m string) bool { return m == "" || m == proofMark || m == now })):
+		case e.Open && (r.since != "" && !touched[e.Path] || whole && !slices.ContainsFunc(e.By, func(m string) bool { return m == "" || m == proofMark || slices.Contains(readNow, m) })):
 			hs = [][3]string{{fmt.Sprintf("%s:%d %s", e.Path, e.Line, e.Titles[len(e.Titles)-1]), "an earlier read found it, and no read since could find it gone"}}
 		default:
 			e.Open = false
@@ -207,6 +260,9 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 	}
 	var modes strings.Builder
 	seconds := slices.DeleteFunc(slices.Sorted(maps.Keys(st.Modes)), func(m string) bool { return m == "" || m == proofMark })
+	slices.SortStableFunc(seconds, func(a, b string) int { // the specialists' lines follow the second read's
+		return cmp.Compare(strings.Count(a, specialistMark), strings.Count(b, specialistMark))
+	})
 	for _, m := range append([]string{proofMark, ""}, seconds...) {
 		c := st.Modes[m]
 		if c == nil || c.Spent == 0 && (m == "" || m == proofMark) { // a Claude read that cost nothing read nothing; a second read's line is kept only for a read that ran

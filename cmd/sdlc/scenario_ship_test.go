@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1355,6 +1356,170 @@ func TestScenarioShipRunsStatedTests(t *testing.T) {
 		got, err := ship(w, "`tests/test_load.py`")
 		if err != nil || !strings.Contains(got, "clause tests did not run, so this push goes unchecked: sdlc-no-such-runner: command not found") || !strings.Contains(w.calls(), "pr create") {
 			t.Fatalf("a listed command not installed stopped the ship, or went unsaid: %v\n%s", err, got)
+		}
+	})
+}
+
+// lintbrushClaude is a claude with lintbrush installed under the world,
+// whose specialist reads log their name and argv to specialists and answer
+// specialist-answer, or fail once while fail-<name> is there; every other
+// read answers answer.
+const lintbrushClaude = `case "$*" in plugin*--json) printf '[{"id":"lintbrush@cc-plugins","version":"1","enabled":true,"installPath":"%s/lintbrush","scope":"user"}]' "$WORLD"; exit;; plugin*) exit;; esac
+in=$(cat)
+case "$in" in
+*"You are the lintbrush specialist "*)
+	name=${in#*You are the lintbrush specialist }
+	name=${name%%.*}
+	printf '%s %s\n' "$name" "$*" >> "$WORLD/specialists"
+	[ -e "$WORLD/fail-$name" ] && { rm "$WORLD/fail-$name"; exit 1; }
+	cat "$WORLD/specialist-answer"
+	exit;;
+esac
+cat "$WORLD/answer"`
+
+// specialistWorld is gateWorld, its branch rated medium, plus a Python file
+// on the branch and a lintbrush with two specialists, one whose paths the
+// branch changes and one whose paths it does not, and a file with no paths.
+func specialistWorld(t *testing.T) (*world, string) {
+	t.Helper()
+	w, bead := gateWorld(t, "")
+	w.script("claude", lintbrushClaude)
+	w.write("lintbrush/linters/python.md", "---\nname: python\nmodel: sonnet\npaths: [\"**/*.py\"]\n---\n\nYou review Python code.\n")
+	w.write("lintbrush/linters/dbt.md", "---\nname: dbt\npaths:\n  - \"**/models/**/*.sql\"\n---\n\nYou review a dbt project.\n")
+	w.write("lintbrush/linters/craft.md", "---\nname: craft\n---\n\nYou review Go code.\n")
+	e := marshalOrPanic(map[string]any{"type": "result", "duration_ms": 1000, "total_cost_usd": 0.31, "result": `{"path":"load.py","line":2,"severity":"P2","title":"load returns the read error","body":"the except swallows it"}`})
+	w.write("specialist-answer", string(e)+"\n")
+	w.write("work/load.py", "def load():\n    pass\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "load")
+	view := strings.Replace(pull(9, ""), `"additions":10`, `"additions":102`, 1)
+	w.write("gh/pr-view-"+bead+"-gate", strings.Replace(view, "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	return w, bead
+}
+
+// Before the push of a medium branch, ship runs each lintbrush specialist
+// whose paths the branch changes, on its share of $1, on its file's model;
+// its P2 refuses the push until fixed or declined, its line in the Pre-push
+// review section is its own, and --outcomes counts it as its own reviewer
+// (sdlc-ldgq.1).
+func TestScenarioShipRunsSpecialists(t *testing.T) {
+	realGit, err := exec.LookPath("git")
+	must(t, err)
+	w, bead := specialistWorld(t)
+	args := []string{"ship", "--closes", bead, "--title", "feat: ship gates the push"}
+	got, err := w.sdlc(proofBody, args...)
+	if err == nil || !strings.Contains(got, "load returns the read error") {
+		t.Fatalf("the specialist's P2 did not stop the push: %v\n%s", err, got)
+	}
+	ran, _ := os.ReadFile(w.dir + "/specialists")
+	if lines := strings.Split(strings.TrimSpace(string(ran)), "\n"); len(lines) != 1 || !strings.HasPrefix(lines[0], "python ") ||
+		!strings.Contains(lines[0], "--model sonnet") || !strings.Contains(lines[0], "--max-budget-usd 1.00") {
+		t.Fatalf("want python alone run, on sonnet under $1.00:\n%s", ran)
+	}
+	if got, err := w.sdlc(proofBody, append(args, "--despite", "load returns the read error: it stands")...); err != nil {
+		t.Fatalf("the declined finding stopped the push: %v\n%s", err, got)
+	}
+	if again, _ := os.ReadFile(w.dir + "/specialists"); !bytes.Equal(again, ran) {
+		t.Errorf("the specialist read again with nothing new to read:\n%s", again)
+	}
+	body, err := os.ReadFile(w.dir + "/gh/body")
+	must(t, err)
+	const line = "\nlintbrush:python, $0.31: 1 findings, 0 fixed, 1 declined, via cli\nrated medium"
+	if !strings.Contains(string(body), line) || strings.Contains(string(body), "lintbrush:dbt") {
+		t.Errorf("the body lacks %q, or names dbt:\n%s", line, body)
+	}
+	var list []map[string]any
+	for n := 16; n >= 7; n-- {
+		list = append(list, map[string]any{"number": n, "title": "feat: it", "mergedAt": time.Now().Add(-time.Hour).Format(time.RFC3339), "body": string(body)})
+	}
+	w.write("gh/pr-list-merged", string(marshalOrPanic(list)))
+	w.script("git", "exec "+realGit+` "$@"`)
+	out, err := w.sdlc("", "--outcomes")
+	if err != nil || !strings.Contains(out, "\nlintbrush:python via cli, on 10 PRs (#7 to #16): 10 findings, 0 addressed (0%), 10 declined") {
+		t.Errorf("--outcomes does not count lintbrush:python as its own reviewer: %v\n%s", err, out)
+	}
+}
+
+// When more than four specialists match, the four first by name run, and
+// the line for the one not run stays in the section on each later ship.
+func TestScenarioShipKeepsSpecialistNotRun(t *testing.T) {
+	w, bead := specialistWorld(t)
+	for _, n := range []string{"a1", "a2", "a3", "a4"} {
+		w.write("lintbrush/linters/"+n+".md", "---\nname: "+n+"\npaths: [\"**/*.py\"]\n---\n\nYou review it.\n")
+	}
+	args := []string{"ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "load returns the read error: it stands"}
+	const line = "\nlintbrush:python not run: 4 specialist reviews already share the $1 a PR allows\n"
+	for read := range 2 {
+		if got, err := w.sdlc(proofBody, args...); err != nil {
+			t.Fatalf("ship %d: %v\n%s", read, err, got)
+		}
+		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), line) {
+			t.Errorf("ship %d: the body lacks %q:\n%s", read, line, body)
+		}
+	}
+	// each takes an even share of what is left: $0.25, then $0.69 / 3
+	if ran, _ := os.ReadFile(w.dir + "/specialists"); strings.Count(string(ran), "\n") != 4 || !strings.Contains(string(ran), "--max-budget-usd 0.25\n") || !strings.Contains(string(ran), "--max-budget-usd 0.23\n") {
+		t.Errorf("want four runs, the first on $0.25 and the next on $0.23:\n%s", ran)
+	}
+}
+
+// A specialist whose read failed reads again on the next ship, on what is
+// left of the $1; one that finished does not, nor one the cap of four left
+// out, whose line stays (sdlc-ldgq.1).
+func TestScenarioShipRetriesAFailedSpecialist(t *testing.T) {
+	w, bead := specialistWorld(t)
+	for _, n := range []string{"py2", "z1", "z2", "z3"} { // z3 is the fifth by name, which the cap of four leaves out
+		w.write("lintbrush/linters/"+n+".md", "---\nname: "+n+"\npaths: [\"**/*.py\"]\n---\n\nYou review it.\n")
+	}
+	w.write("fail-py2", "")
+	args := []string{"ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "load returns the read error: it stands"}
+	if got, err := w.sdlc(proofBody, args...); err != nil {
+		t.Fatalf("a failed specialist stopped the push: %v\n%s", err, got)
+	}
+	if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\nlintbrush:py2 did not run, so it refused nothing: ") {
+		t.Fatalf("the body does not say py2 did not run:\n%s", body)
+	}
+	if got, err := w.sdlc(proofBody, args...); err != nil {
+		t.Fatalf("the second ship: %v\n%s", err, got)
+	}
+	ran, _ := os.ReadFile(w.dir + "/specialists")
+	lines := strings.Split(strings.TrimSpace(string(ran)), "\n")
+	if len(lines) != 5 || !strings.HasPrefix(lines[4], "py2 ") || !strings.Contains(lines[4], "--max-budget-usd 0.07") || strings.Contains(string(ran), "z3 ") {
+		t.Errorf("want py2 alone again, on the $0.07 left, and z3 never:\n%s", ran)
+	}
+	if body, _ := os.ReadFile(w.dir + "/gh/body"); strings.Contains(string(body), "did not run") || !strings.Contains(string(body), "\nlintbrush:py2, $0.31: ") ||
+		!strings.Contains(string(body), "\nlintbrush:z3 not run: 4 specialist reviews already share the $1 a PR allows\n") {
+		t.Errorf("the body does not show py2's read:\n%s", body)
+	}
+}
+
+// A branch rated low runs no specialist, and with no lintbrush installed a
+// medium branch pushes, its section saying why none ran (sdlc-ldgq.1).
+func TestScenarioShipRunsNoSpecialist(t *testing.T) {
+	t.Run("rated low", func(t *testing.T) {
+		w, bead := specialistWorld(t)
+		w.git("switch", "-q", "main")
+		w.git("switch", "-q", "-c", "low")
+		w.write("work/cmd/y.go", "package main\n"+strings.Repeat("var _ = 0\n", 40))
+		w.write("work/load.py", "def load():\n    pass\n")
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", "low")
+		view := strings.Replace(pull(9, ""), `"additions":10`, `"additions":42`, 1)
+		w.write("gh/pr-view-low", strings.Replace(view, "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+		if got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil || !strings.Contains(w.calls(), "description=low:") {
+			t.Fatalf("the low branch did not push as low: %v\n%s", err, got)
+		}
+		if ran, err := os.ReadFile(w.dir + "/specialists"); err == nil {
+			t.Errorf("a low branch ran a specialist:\n%s", ran)
+		}
+	})
+	t.Run("no lintbrush", func(t *testing.T) {
+		w, bead := gateWorld(t, "")
+		if got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil {
+			t.Fatalf("no lintbrush stopped the push: %v\n%s", err, got)
+		}
+		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\nspecialist reviews not run on this machine: lintbrush is not installed (claude plugin list)\n") {
+			t.Errorf("the body does not say lintbrush is missing:\n%s", body)
 		}
 	})
 }
