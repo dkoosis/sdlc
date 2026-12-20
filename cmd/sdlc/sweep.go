@@ -1148,6 +1148,7 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 			// and the next pass builds them; once a head, as seen says
 			left := "left for dk: " + why
 			seen[key] = left
+			rescued(closes(p.Body)...)
 			if err := write(out, head+left+"\n"); err != nil {
 				return acted, stuck, err
 			}
@@ -1718,6 +1719,9 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		}
 		if outcome == outcomeLeft && p.Mergeable == conflicting {
 			why += conflictFiles(ctx, p.Branch)
+		}
+		if outcome == outcomeLeft {
+			rescued(closes(p.Body)...) // a PR left for dk is a rescue of its bead
 		}
 		return head + why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcome, Why: why, PR: p.Number}
 	}

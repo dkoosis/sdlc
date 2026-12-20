@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -62,9 +64,14 @@ func stoppedCost() string {
 	return fmt.Sprintf("builder runs stopped at the limit: %d of %d, $%.2f, %s\n", stopped, n, lost, share)
 }
 
-// runs is every run the runs file records; a line that does not parse is
-// left out.
+// runs is every run the runs file records, rescues aside; a line that does
+// not parse is left out.
 func runs() []runRecord {
+	return slices.DeleteFunc(records(), func(r runRecord) bool { return r.Outcome == outcomeRescued })
+}
+
+// records is every line of the runs file that parses, rescues too.
+func records() []runRecord {
 	data, _ := os.ReadFile(runsFile())
 	var rs []runRecord
 	for line := range strings.Lines(string(data)) {
@@ -152,3 +159,73 @@ func reviewSpent(text string) float64 {
 }
 
 var reviewLine = regexp.MustCompile(`(?m)^(?:review: \$([0-9]+\.[0-9]{2}) \S+, \S+: [0-9]+ findings(?:, posted on #[0-9]+)?|cold read: \$([0-9]+\.[0-9]{2}), \S+: .*)$`)
+
+// outcomeRescued is the runs file's record of a rescue: a step a person or
+// session took to get a bead the sweep started to merge (sdlc-4o2t.4).
+const outcomeRescued = "rescued"
+
+// rescued records a rescue of each of ids, at no cost.
+func rescued(ids ...string) {
+	for _, id := range ids {
+		if id != "" {
+			record(runRecord{Bead: id, Outcome: outcomeRescued, Time: time.Now().UTC()})
+		}
+	}
+}
+
+// builtBy reports whether the runs file shows a builder ran on bead id.
+func builtBy(id string) bool {
+	return slices.ContainsFunc(runs(), func(r runRecord) bool { return r.Bead == id })
+}
+
+// rescueReading is the share of the beads the sweep started in the 30 days
+// before now, by their first run in rs, that this repo's bd shows closed
+// with a merged PR and no rescue; rescue names the rescued ones. A bead
+// still open counts as started and not landed.
+func rescueReading(rs []runRecord, beads []bead, now time.Time) (r starReading, started, landed int, rescue []string) {
+	r = starReading{name: "lands without rescue (%)", why: "no bead a sweep started in the last 30 days", direction: dirUp, source: "the sweep's runs file and bd"}
+	first, saved := map[string]time.Time{}, map[string]bool{}
+	for _, x := range rs {
+		if strings.HasPrefix(x.Bead, "pr-") || strings.HasPrefix(x.Bead, "triage-") || strings.HasSuffix(x.Bead, "-check") {
+			continue
+		}
+		if x.Outcome == outcomeRescued {
+			saved[x.Bead] = true
+			continue
+		}
+		if t, ok := first[x.Bead]; !ok || x.Time.Before(t) {
+			first[x.Bead] = x.Time
+		}
+	}
+	byID := indexBeads(beads)
+	for _, id := range slices.Sorted(maps.Keys(first)) {
+		b, ok := byID[id]
+		if at := first[id]; !ok || now.Sub(at) > 30*24*time.Hour || at.After(now) {
+			continue
+		}
+		started++
+		switch {
+		case saved[id]:
+			rescue = append(rescue, id)
+		case b.Status == statusClosed && strings.HasPrefix(b.CloseReason, "Merged as "):
+			landed++
+		}
+	}
+	if started > 0 {
+		r.value = strconv.Itoa(landed * 100 / started)
+	}
+	return r, started, landed, rescue
+}
+
+// rescueLine is rescueReading as --outcomes prints it.
+func rescueLine(beads []bead, now time.Time) string {
+	r, started, landed, rescue := rescueReading(records(), beads, now)
+	if r.value == "" {
+		return "lands without rescue: not read: " + r.why + "\n"
+	}
+	line := fmt.Sprintf("lands without rescue: %d of %d beads the sweep started in the last 30 days merged with no rescue (%s%%)", landed, started, r.value)
+	if len(rescue) > 0 {
+		line += "; rescued: " + strings.Join(rescue, ", ")
+	}
+	return line + "\n"
+}

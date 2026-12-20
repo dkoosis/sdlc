@@ -464,6 +464,7 @@ func keep(ctx context.Context, dir string, b bead, why string, stops int, short 
 	if stops > 0 && !short {
 		open = append(open, "--add-label", stoppedTwice)
 		line += "; stopped twice, so a session builds it"
+		rescued(b.ID)
 	}
 	if _, err := command(ctx, "bd", "comments", "add", b.ID, note); err != nil {
 		return line + "; not noted: " + err.Error()

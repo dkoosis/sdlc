@@ -107,6 +107,9 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 		if err := unmarkSwept(dir); err != nil {
 			return err
 		}
+		if builtBy(b.ID) { // a session takes up a bead a builder ran on: a rescue
+			rescued(b.ID)
+		}
 	}
 	shown, err := command(ctx, "bd", "show", b.ID)
 	if err != nil {

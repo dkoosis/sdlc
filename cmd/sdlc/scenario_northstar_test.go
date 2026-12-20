@@ -32,17 +32,17 @@ func TestNorthstarReadings(t *testing.T) {
 			}
 			lines = append(lines, f)
 		}
-		if len(lines) != 5 {
-			t.Fatalf("want five lines, size and deployment frequency not among them:\n%s", out)
+		if len(lines) != 6 {
+			t.Fatalf("want six lines, size and deployment frequency not among them:\n%s", out)
 		}
-		for i, name := range map[int]string{0: "limit: lead time for changes (hours)", 3: "limit: cost", 4: "lands as meant (%)"} {
+		for i, name := range map[int]string{0: "limit: lead time for changes (hours)", 3: "limit: cost", 4: "lands as meant (%)", 5: "lands without rescue (%)"} {
 			if lines[i][0] != name {
 				t.Errorf("line %d is %q, want %q:\n%s", i, lines[i][0], name, out)
 			}
 		}
 		return lines
 	}
-	directions := []string{"down", "down", "down", "down", "up"}
+	directions := []string{"down", "down", "down", "down", "up", "up"}
 
 	t.Run("read", func(t *testing.T) { readAll(t, readings, directions, "") })
 	t.Run("read in a worktree's sessions", func(t *testing.T) { readAll(t, readings, directions, "/.claude/worktrees/b") })
@@ -91,7 +91,7 @@ func TestNorthstarReadings(t *testing.T) {
 	})
 	t.Run("no data", func(t *testing.T) {
 		for i, f := range readings(newWorld(t)) { // each reader has no data, and says why
-			why := map[int]string{0: "no PR merged to main in the last 30 days", 1: "no session time in the last 30 days", 2: "no reply of dk's in the last 30 days", 3: "no session time in the last 30 days", 4: "no merged PR"}[i]
+			why := map[int]string{0: "no PR merged to main in the last 30 days", 1: "no session time in the last 30 days", 2: "no reply of dk's in the last 30 days", 3: "no session time in the last 30 days", 4: "no merged PR", 5: "no bead a sweep started in the last 30 days"}[i]
 			if f[2] != directions[i] || f[1] != "not read: "+why {
 				t.Errorf("with no data, %q: want not read: %s, direction %s", f, why, directions[i])
 			}
@@ -152,7 +152,9 @@ func TestScenarioLandsAsMeant(t *testing.T) {
 func readAll(t *testing.T, readings func(*world) [][]string, directions []string, worktree string) {
 	t.Helper()
 	w := newWorld(t)
-	w.bd("close", w.bd("create", "A", "--silent"))
+	a := w.bd("create", "A", "--silent")
+	w.bd("close", a, "--reason", "Merged as PR 1: feat: a")
+	w.write("state/sdlc/sweep/runs.jsonl", `{"bead":"`+a+`","outcome":"done","cost":0,"time":"`+time.Now().Add(-2*time.Hour).UTC().Format(time.RFC3339)+`"}`+"\n")
 	time.Sleep(time.Second) // a read in the second of the close missed the bead: bd keeps closed_at to the second
 	at := func(m int) string {
 		return time.Now().Add(time.Duration(m-60) * time.Minute).UTC().Format(time.RFC3339)
@@ -169,7 +171,7 @@ func readAll(t *testing.T, readings func(*world) [][]string, directions []string
 	if err != nil {
 		t.Fatalf("--outcomes: %v\n%s", err, out)
 	}
-	figure := []string{", %s hours from first commit to merge, the median of 2", ", %s of dk's minutes a closed bead", "(%s%%) in the last 30 days", "$%s a closed bead", "of the last 2 (%s%%)"}
+	figure := []string{", %s hours from first commit to merge, the median of 2", ", %s of dk's minutes a closed bead", "(%s%%) in the last 30 days", "$%s a closed bead", "of the last 2 (%s%%)", "merged with no rescue (%s%%)"}
 	read := readings(w)
 	if read[0][1] != "1.5" || read[1][1] != "10.0" { // the median of 3 hours and none; one gap of 25 minutes, capped at 10
 		t.Errorf("lead time %q and dk's minutes %q, want 1.5 and 10.0", read[0][1], read[1][1])
