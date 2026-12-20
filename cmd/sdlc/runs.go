@@ -168,7 +168,7 @@ const outcomeRescued = "rescued"
 func rescued(ids ...string) {
 	for _, id := range ids {
 		if id != "" {
-			record(runRecord{Bead: id, Outcome: outcomeRescued, Time: time.Now()})
+			record(runRecord{Bead: id, Outcome: outcomeRescued, Time: time.Now().UTC()})
 		}
 	}
 }

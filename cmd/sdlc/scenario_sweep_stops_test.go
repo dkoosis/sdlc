@@ -154,7 +154,7 @@ esac`)
 		must(t, json.Unmarshal([]byte(line), &r))
 		got = append(got, fmt.Sprintf("%s %s %.2f", r.Bead, r.Outcome, r.Cost))
 	}
-	if want := []string{bead + " limit 0.50", bead + " done 1.00", bead + " silent 0.50", epic + "-check done 0.00", "pr-5 done 0.50", "pr-5 done 0.50"}; !slices.Equal(got, want) {
+	if want := []string{bead + " limit 0.50", bead + " done 1.00", bead + " silent 0.50", bead + " rescued 0.00", epic + "-check done 0.00", "pr-5 done 0.50", "pr-5 done 0.50"}; !slices.Equal(got, want) {
 		t.Errorf("runs file:\n%s\nwant %v", runs, want)
 	}
 	out, err := w.sdlc("", "--outcomes")
