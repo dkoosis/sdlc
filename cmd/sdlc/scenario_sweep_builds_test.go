@@ -53,6 +53,45 @@ git -C "$WORLD/work" branch --show-current > "$WORLD/head"`)
 	}
 }
 
+// A fetch that times out as the builder's worktree is made is run once
+// more. A bead given up after both is built later in the same sweep, once;
+// one whose fetches go on timing out is left for the next sweep
+// (sdlc-8uy8).
+func TestScenarioSweepRetriesATimedOutFetch(t *testing.T) {
+	realGit, err := exec.LookPath("git")
+	must(t, err)
+	for name, tt := range map[string]struct {
+		fails, gaveUp int
+		built         bool
+	}{
+		"the first fetch times out":          {1, 0, true},
+		"the retry times out too":            {2, 1, true},
+		"every fetch times out: not endless": {99, 2, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.script("git", `if [ "$*" = "fetch -q origin +main:refs/remotes/origin/main" ]; then
+  echo x >> "$WORLD/fetches"
+  [ "$(wc -l < "$WORLD/fetches")" -le `+strconv.Itoa(tt.fails)+` ] &&
+    { echo "ssh: connect to host github.com port 22: Connection timed out" >&2; exit 128; }
+fi
+exec `+realGit+` "$@"`)
+			w.script("claude", noPlugins+`touch "$WORLD/ran"`)
+			got, err := w.sdlc("", "sweep")
+			if err != nil {
+				t.Fatalf("the sweep failed: %v\n%s", err, got)
+			}
+			if _, err := os.Stat(w.dir + "/ran"); (err == nil) != tt.built {
+				t.Errorf("%s built = %v, want %v:\n%s", bead, err == nil, tt.built, got)
+			}
+			if n := strings.Count(got, "not built: "); n != tt.gaveUp {
+				t.Errorf("the sweep gave the bead up %d times, want %d:\n%s", n, tt.gaveUp, got)
+			}
+		})
+	}
+}
+
 func TestScenarioSweep(t *testing.T) {
 	t.Run("merges and builds", sweepMergesAndBuilds)
 	t.Run("a replay gates the merge", sweepReplayGatesMerge)
@@ -273,6 +312,34 @@ func TestScenarioSweepSaysWhyItBuiltNothing(t *testing.T) {
 	got, _ = w.sdlc("", "sweep")
 	if !strings.HasSuffix(got, "no bead left to build") || strings.Contains(got, "build stopped") {
 		t.Errorf("an empty queue was not named:\n%s", got)
+	}
+}
+
+// A bead with an open question to dk under it is not built until he has
+// answered, and the sweep says it waits on him (sdlc-ak56).
+func TestScenarioSweepSkipsBeadWithOpenQuestion(t *testing.T) {
+	w := newWorld(t)
+	epic, asked := w.epic()
+	q := w.bd("create", "Which mailbox?", "--parent", asked, "--labels", "needs-dk", "--silent")
+	if banner, err := w.sdlc(""); err != nil || !strings.Contains(banner, "ask dk "+q) {
+		t.Errorf("the banner does not ask dk %s, open under %s (%v):\n%s", q, asked, err, banner)
+	}
+	// nobody claims it, so it does not hold its epic's other beads
+	w.bd("update", asked, "--status", "in_progress")
+	free := w.bd("create", "Free", "--parent", epic, "--silent")
+	w.script("claude", noPlugins+`sed -n 's/^Build bead \([^ ]*\).*/\1/p' >> "$WORLD/built"`)
+	got, err := w.sdlc("", "sweep")
+	if b, _ := os.ReadFile(w.dir + "/built"); err != nil || string(b) != free+"\n" {
+		t.Fatalf("the sweep built %q with %s open, want %s (%v):\n%s", b, q, free, err, got)
+	}
+	if !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(asked) + ` .*waits on dk$`).MatchString(got) {
+		t.Errorf("the sweep did not say %s of %s waits on dk:\n%s", asked, epic, got)
+	}
+	w.bd("update", asked, "--status", "open")
+	w.bd("close", q)
+	got, err = w.sdlc("", "sweep")
+	if b, _ := os.ReadFile(w.dir + "/built"); err != nil || !strings.Contains(string(b), asked+"\n") {
+		t.Errorf("the sweep built %q after the answer, want %s (%v):\n%s", b, asked, err, got)
 	}
 }
 
