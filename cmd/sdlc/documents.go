@@ -89,6 +89,9 @@ var (
 	scheme  = regexp.MustCompile(`^[a-z][a-z0-9+.-]*:`)
 	pathExt = regexp.MustCompile(`\.(md|go|sh|py|js|ts|json|jsonl|toml|ya?ml|txt|tsv|csv|mod|sum|plist|html|css|sql|lock)$`)
 	lineAt  = regexp.MustCompile(`:\d+(-\d+)?$`)
+	// symbolName is a path's last element that is a package and an exported
+	// name in it, with any members: llm.Client, review.Reviewer.Run.
+	symbolName = regexp.MustCompile(`^\w+\.[A-Z]\w*(\.\w+)*(\(\))?$`)
 )
 
 // deadReferences reads the repo at dir's documents for references to a path,
@@ -165,12 +168,13 @@ func pathRef(text string) (string, bool) {
 }
 
 // goSymbol is whether p is a Go qualified symbol, such as internal/llm.Client,
-// rather than a path: its last element holds a dot that starts no dot file
-// and ends in no extension a document names. Only a span is read for one, as a
-// link's target is always a path.
+// rather than a path: its last element is a package and an exported name, and
+// ends in no extension a document names. A lower-case part after the dot, as in
+// register.tsx, is a file's. Only a span is read for one, as a link's target is
+// always a path.
 func goSymbol(p string) bool {
 	slash := strings.LastIndex(p, "/")
-	return slash >= 0 && strings.Index(p[slash+1:], ".") > 0 && !pathExt.MatchString(p)
+	return slash >= 0 && symbolName.MatchString(p[slash+1:]) && !pathExt.MatchString(p)
 }
 
 // docExists is whether p names a file or folder from the repo at dir's root
