@@ -129,7 +129,8 @@ func (h Health) fileNight(ctx context.Context, dir string, found []nightFinding)
 // who reviewed the escaped PR; a fix that blames several PRs is one escape,
 // one line and one bead. A PR no one reviewed escaped no review, and
 // one whose defect a reviewer could not have seen in its diff (unseen) is set
-// aside, named in the line but filed as no bead. With
+// aside, named in the line but filed as no bead, as is one whose fix adds or
+// changes a test (bringsTest). With
 // no night read yet it counts from the repo's last wrap, which listed them
 // before, else from a day before. Its record keeps the time of the read.
 func (h Health) escapes(ctx context.Context, dir string, start time.Time) nightCheck {
@@ -194,15 +195,19 @@ func (h Health) escapes(ctx context.Context, dir string, start time.Time) nightC
 		}
 	}
 	record := func() { _ = setStateAt(dir, "escapes", now, "") } // a failed write reads these again next night
-	var reviewed []escape
+	tested := bringsTest(ctx, statedTests(dir), es)
+	var reviewed, unanswered []escape
 	for _, e := range es {
 		if len(reviewers(byNum[e.pr], remarks[e.pr])) > 0 {
 			reviewed = append(reviewed, e)
+			if !tested[e.fix] {
+				unanswered = append(unanswered, e)
+			}
 		}
 	}
 	unseen, judged := map[escape]string{}, ""
-	if len(reviewed) > 0 && !h.DryRun {
-		unseen, judged = h.unseen(ctx, reviewed, byNum)
+	if len(unanswered) > 0 && !h.DryRun {
+		unseen, judged = h.unseen(ctx, unanswered, byNum)
 	}
 	var lines, aside []string
 	var found []nightFinding
@@ -220,6 +225,10 @@ func (h Health) escapes(ctx context.Context, dir string, start time.Time) nightC
 	}
 	for _, fix := range fixes {
 		line := fmt.Sprintf("fix #%d blames %s", fix, blamedPRs(blamed[fix]))
+		if tested[fix] {
+			lines = append(lines, line+", answered by its own test")
+			continue
+		}
 		lines = append(lines, line)
 		title := line
 		if len(blamed[fix]) > 1 { // the PR numbers, not reviewers, must survive the title's clip
@@ -239,6 +248,36 @@ func (h Health) escapes(ctx context.Context, dir string, start time.Time) nightC
 		said += "; set aside as not in its diff: " + strings.Join(aside, "; ")
 	}
 	return nightCheck{said + judged, found, record}
+}
+
+// bringsTest is each fix in es whose squash commit on main adds or changes a
+// test file, Go's or one the repo's stated tests match: that test is R33's
+// answer to its escape, so no bead asks for one (sdlc-htzp). A deleted or
+// only renamed test is not one. A commit it cannot read brings none, so its
+// bead is filed.
+func bringsTest(ctx context.Context, tests []statedTest, es []escape) map[int]bool {
+	out := map[int]bool{}
+	merges, err := squashMerges(ctx)
+	if err != nil {
+		return out
+	}
+	for _, e := range es {
+		hash, ok := merges[fmt.Sprintf("(#%d)", e.fix)]
+		if !ok || out[e.fix] {
+			continue
+		}
+		changed, err := command(ctx, "git", "-c", "core.quotePath=false", "diff", "--name-status", "-M", "--diff-filter=AMR", hash+"^", hash)
+		if err != nil {
+			continue
+		}
+		for line := range strings.Lines(changed) {
+			f := strings.Split(strings.TrimSpace(line), "\t")
+			if path := f[len(f)-1]; f[0] != "R100" && (test(path) || statedCommand(tests, path) != "") {
+				out[e.fix] = true
+			}
+		}
+	}
+	return out
 }
 
 // blamedPRs names the PRs one fix blames, each "#n\x00reviewers": one as

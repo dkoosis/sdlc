@@ -111,13 +111,13 @@ func checkPassed(ctx context.Context) bool {
 }
 
 // docsSet is repo-standard's docs-only set (rule ci-docs-skip), the same
-// pattern as the repo's CI detect step in .github/workflows/check.yml: a diff
+// pattern as scripts/changes-code, which the repo's CI asks: a diff
 // whose every path matches it runs no make check.
 var docsSet = regexp.MustCompile(`(\.md$|^docs/|^\.beads/|^\.claude/|^\.gitignore$|^LICENSE$)`)
 
 // gateInputs are paths in the docs set that make check reads: skill text,
 // the spec and the always-on files are inputs of its tests and budget, so a
-// change to one is not docs. Keep it in step with check.yml's detect step.
+// change to one is not docs. Keep it in step with scripts/changes-code.
 var gateInputs = regexp.MustCompile(`^(skills/|spec/|SPEC\.md$|README\.md$|AGENTS\.md$|CLAUDE\.md$|REVIEWERS\.md$)`)
 
 // docsOnly reports whether every path is docs: in the docs set and not an

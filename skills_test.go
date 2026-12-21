@@ -1,6 +1,7 @@
 package sdlc
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -242,7 +243,7 @@ func frontmatter(s string) (name, desc string) {
 	return name, desc
 }
 
-// CI runs the scenarios (no race) on each PR that changes code, after make
+// CI runs the scenarios (no race) on each PR that changes code, beside make
 // check, and the full audit daily and on demand; a newer run of the same event
 // and ref cancels the older (R40).
 func TestScenariosRunOnPRsAndDaily(t *testing.T) {
@@ -262,18 +263,28 @@ func TestScenariosRunOnPRsAndDaily(t *testing.T) {
 	if got, want := step("make check"), "if: steps.detect.outputs.run_check != 'false' && (github.event_name == 'push' || github.event_name == 'pull_request')"; got != want {
 		t.Errorf("make check runs on:\n%s\nwant:\n%s", got, want)
 	}
-	// A PR that changes code runs the scenarios, after make check, so a PR that
-	// changes their output fails its own CI, not main's next daily run (sdlc-nvr4).
-	if got, want := step("make scenarios"), "if: steps.detect.outputs.run_check != 'false' && github.event_name == 'pull_request'"; got != want {
+	// A PR that changes code runs the scenarios, split across a matrix of jobs,
+	// so a PR that changes their output fails its own CI, not main's next daily
+	// run (sdlc-nvr4). main requires the check job alone, so it waits for as many
+	// shards as the matrix has.
+	check, scenarios, ok := strings.Cut(wf, "\n  scenarios:\n")
+	if !ok || !strings.HasPrefix(scenarios, "    if: github.event_name == 'pull_request'\n") {
+		t.Fatalf("check.yml has no scenarios job that runs on each PR:\n%.200s", scenarios)
+	}
+	if got, want := step("make scenarios SHARD=${{ matrix.shard }}/${{ strategy.job-total }}"), "if: steps.detect.outputs.run_check != 'false'"; got != want {
 		t.Errorf("make scenarios runs on:\n%s\nwant:\n%s", got, want)
 	}
-	if strings.Index(wf, "- run: make scenarios") < strings.Index(wf, "- run: make check") {
-		t.Error("check.yml runs the scenarios before make check")
+	_, shards, _ := strings.Cut(scenarios, "shard: [")
+	shards, _, _ = strings.Cut(shards, "]")
+	wait := fmt.Sprintf("- name: the scenarios passed\n        if: steps.detect.outputs.run_check != 'false' && github.event_name == 'pull_request'\n        env:\n          GH_TOKEN: ${{ github.token }}\n        run: bash scripts/await-shards %d ", strings.Count(shards, ",")+1)
+	if !strings.Contains(check, wait) {
+		t.Errorf("the check job does not wait for each of the shards [%s]; want:\n%s", shards, wait)
 	}
-	// The scenarios run the real bd, so a PR installs it too.
-	_, bd, _ := strings.Cut(wf, "- name: bd ")
-	if !strings.Contains(bd, "if: steps.detect.outputs.run_check != 'false'\n") {
-		t.Errorf("check.yml does not install bd for each run that runs the scenarios:\n%.200s", bd)
+	// The scenarios run the real bd: the audit's in the check job, a PR's in their own.
+	for name, job := range map[string]string{"check": check, "scenarios": scenarios} {
+		if _, bd, _ := strings.Cut(job, "- name: bd "); !strings.Contains(bd, "if: steps.detect.outputs.run_check != 'false'\n") {
+			t.Errorf("the %s job does not install bd for each run that runs the scenarios:\n%.200s", name, bd)
+		}
 	}
 	mk, err := os.ReadFile("Makefile")
 	if err != nil {
@@ -358,5 +369,84 @@ esac`,
 	}
 	if !strings.Contains(wf, "group: check-${{ github.event_name }}-${{ github.ref }}\n  cancel-in-progress: true") {
 		t.Error("check.yml does not cancel a run a newer one of the same event and ref replaces")
+	}
+}
+
+// script runs scripts/<name> with each fake first on PATH, and returns what it
+// printed and whether it passed.
+func script(t *testing.T, name string, fakes map[string]string, args ...string) (string, bool) {
+	t.Helper()
+	bin := t.TempDir()
+	for fake, body := range fakes {
+		if err := os.WriteFile(filepath.Join(bin, fake), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("bash", append([]string{"scripts/" + name}, args...)...)
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_RUN_ID=7", "GITHUB_REPOSITORY=o/r", "AWAIT_POLL=0", "STATE="+bin)
+	out, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(out)), err == nil
+}
+
+// The shards hold each test once between them, so splitting the scenarios
+// drops none from a PR's CI; no share named is every test.
+func TestShardsHoldEachTestOnce(t *testing.T) {
+	names := []string{"TestB", "TestA", "ExampleC", "FuzzD", "TestAB", "TestE"}
+	list := map[string]string{"go": "printf '%s\\n' " + strings.Join(names, " ") + " BenchmarkF 'ok  	pkg	0.1s'"}
+	held := map[string]int{}
+	for _, share := range []string{"1/4", "2/4", "3/4", "4/4"} {
+		out, ok := script(t, "shard", list, share)
+		if !ok {
+			t.Fatalf("shard %s failed:\n%s", share, out)
+		}
+		run := regexp.MustCompile(out)
+		for _, name := range names {
+			if run.MatchString(name) {
+				held[name]++
+			}
+		}
+	}
+	for _, name := range names {
+		if held[name] != 1 {
+			t.Errorf("%s is in %d of the four shards, want one", name, held[name])
+		}
+	}
+	if out, ok := script(t, "shard", list, ""); !ok || out != "." {
+		t.Errorf("no share named gives the pattern %q, want every test", out)
+	}
+	for _, bad := range []string{"0/4", "5/4", "x", "7/7"} { // 7/7 of six tests holds none
+		if out, ok := script(t, "shard", list, bad); ok {
+			t.Errorf("shard %s passed with %q", bad, out)
+		}
+	}
+	if out, ok := script(t, "shard", map[string]string{"go": "echo TestA; exit 1"}, "1/1"); ok {
+		t.Errorf("shard passed with %q though go could not list the tests", out)
+	}
+}
+
+// The check job, the one main requires, passes only once every scenarios job
+// has, and fails when one does not succeed or GitHub cannot say.
+func TestCheckWaitsForEachShard(t *testing.T) {
+	jobs := func(lines ...string) string { return "printf '%s\\n' '" + strings.Join(lines, "' '") + "'" }
+	// then answers the first read with one list and each later one with another
+	then := func(first, later string) string {
+		return `if [ -e "$STATE/again" ]; then ` + later + `; else : > "$STATE/again"; ` + first + `; fi`
+	}
+	one, two := "completed success scenarios (1)", "completed success scenarios (2)"
+	for _, c := range []struct {
+		name, gh, says string
+		ok             bool
+	}{
+		{"both pass", jobs(one, two), "2 of 2", true},
+		{"one runs, then passes", then(jobs(one, "in_progress  scenarios (2)"), jobs(one, two)), "1 of 2", true},
+		{"one is not listed yet, then fails", then(jobs(one), jobs(one, "completed failure scenarios (2)")), "completed failure scenarios (2)", false},
+		{"one fails while one runs", jobs("in_progress  scenarios (1)", "completed failure scenarios (2)"), "completed failure scenarios (2)", false},
+		{"one is cancelled", jobs(one, "completed cancelled scenarios (2)"), "completed cancelled scenarios (2)", false},
+		{"one read fails", then("exit 1", jobs(one, two)), "2 of 2", true},
+		{"GitHub never answers", "exit 1", "cannot read", false},
+	} {
+		if out, ok := script(t, "await-shards", map[string]string{"gh": c.gh}, "2"); ok != c.ok || !strings.Contains(out, c.says) {
+			t.Errorf("%s: passed %v, want %v and %q in:\n%s", c.name, ok, c.ok, c.says, out)
+		}
 	}
 }
