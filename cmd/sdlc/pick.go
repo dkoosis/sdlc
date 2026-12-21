@@ -35,9 +35,10 @@ func retrySlow(ctx context.Context, note string, read func() string) string {
 }
 
 // slow is whether a source's note says GitHub gave no answer in time:
-// sdlc's own wait ran out (why), or gh's own network read timed out.
+// sdlc's own wait ran out (why), or gh's or git's own network read timed
+// out, which git and ssh word "timed out".
 func slow(note string) bool {
-	return strings.Contains(note, "no answer in ") || strings.Contains(note, "timeout")
+	return strings.Contains(note, "no answer in ") || strings.Contains(note, "timeout") || strings.Contains(note, "timed out")
 }
 
 // closeMergedBeads closes each bead a merged PR closes, as the report does,
