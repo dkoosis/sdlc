@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -245,5 +246,29 @@ func TestJobHostContract(t *testing.T) {
 	}
 	if p := jobPeriod(ctx, j.plist); p != 15*time.Minute && p != 168*time.Hour { // 15m once install.sh has loaded the one job, 168h before
 		t.Errorf("period %v from %s, want 15m or 168h", p, j.plist)
+	}
+}
+
+// TestNightlyRepos: the one job deploy/ installs runs the nightly checks in
+// each repo whose health epic they file under, lifund/data-warehouse among
+// them (dw-ywqf.8). It reads the XML itself, so CI off macOS checks it too.
+func TestNightlyRepos(t *testing.T) {
+	raw, err := os.ReadFile("../../deploy/com.dk.sdlc-health.plist")
+	must(t, err)
+	_, list, _ := strings.Cut(string(raw), "<key>ProgramArguments</key>")
+	list, _, _ = strings.Cut(list, "</array>")
+	found := regexp.MustCompile(`<string>([^<]*)</string>`).FindAllStringSubmatch(list, -1)
+	args := make([]string, 0, len(found))
+	for _, m := range found {
+		args = append(args, m[1])
+	}
+	repos := []string{"dk/mnemd", "dk/sdlc", "dk/cc-plugins", "lifund/data-warehouse"}
+	want := make([]string, 0, 1+2*len(repos))
+	want = append(want, "@HOME@/.claude/plugins/marketplaces/sdlc/bin/sdlc-health")
+	for _, r := range repos {
+		want = append(want, "--tournaments", "@HOME@/Projects/"+r)
+	}
+	if !slices.Equal(args, want) {
+		t.Errorf("ProgramArguments\n%q\nwant\n%q", args, want)
 	}
 }
