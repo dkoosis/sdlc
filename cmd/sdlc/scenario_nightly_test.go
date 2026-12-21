@@ -25,14 +25,20 @@ import (
 // written as a task is retyped task, not filed as lacking Steps to Reproduce,
 // and the epic check sees each bead's goal and the beads elsewhere that name
 // the epic, so a part covered outside it is not called missing (sdlc-xotn).
+// Fix #7 brings a test of its own, which answers it: listed, and no bead
+// (sdlc-htzp); #3, which brings none, files one.
 func TestScenarioHealthNightlyChecks(t *testing.T) {
 	w := newWorld(t)
 	for _, c := range []struct{ subject, file, name, v string }{
 		{"feat: a (#1)", "a", "A", "1"}, {"feat: b (#2)", "b", "B", "1"}, {"feat: d (#6)", "d", "D", "1"},
 		{"fix: a (#3)", "a", "A", "2"}, {"fix: d (#3)", "d", "D", "2"}, {"fix: b (#3)", "b", "B", "2"},
+		{"feat: e (#8)", "e", "E", "1"}, {"fix: e (#7)", "e", "E", "2"},
 		{"feat: c (#4)", "c", "C", "1"}, {"fix: c (#5)", "c", "C", "2"},
 	} {
 		w.write("work/"+c.file+".go", "package main\n\nfunc "+c.name+"() int {\n\treturn "+c.v+"\n}\n")
+		if c.subject == "fix: e (#7)" {
+			w.write("work/e_test.go", "package main\n")
+		}
 		w.git("add", "-A")
 		if c.subject == "fix: a (#3)" || c.subject == "fix: d (#3)" { // #3 fixes a, d and b in one commit
 			continue
@@ -48,6 +54,8 @@ func TestScenarioHealthNightlyChecks(t *testing.T) {
 	w.write("gh/pr-list-merged", `[{"number":6,"title":"feat: d","mergedAt":"`+ago(2)+`","reviews":[{"author":{"login":"copilot-pull-request-reviewer"},"body":"ok"}]},
 {"number":5,"title":"fix: c","body":"a setting changed after #4 merged","mergedAt":"`+tip.Add(time.Second).UTC().Format(time.RFC3339)+`"},
 {"number":4,"title":"feat: c","mergedAt":"`+ago(2)+`","reviews":[{"author":{"login":"cubic-dev-ai"},"body":"ok"}]},
+{"number":8,"title":"feat: e","mergedAt":"`+ago(3)+`","reviews":[{"author":{"login":"cubic-dev-ai"},"body":"ok"}]},
+{"number":7,"title":"fix: e","mergedAt":"`+ago(1)+`"},
 {"number":3,"title":"fix: a","mergedAt":"`+ago(1)+`"},
 {"number":2,"title":"feat: b","mergedAt":"`+ago(2)+`"},
 {"number":1,"title":"feat: a","mergedAt":"`+ago(3)+`","reviews":[{"author":{"login":"cubic-dev-ai"},"body":"ok"}]}]`)
@@ -103,6 +111,9 @@ exec `+bdPath+` "$@"`)
 	if strings.Contains(out, built+"'s beads do not add up") || !strings.Contains(out, built+"'s verdict would cut "+done+", closed before the run: set aside") {
 		t.Errorf("a finding citing a closed bead was raised, or not set aside:\n%s", out)
 	}
+	if !strings.Contains(out, "fix #7 blames #8, reviewed by cubic, answered by its own test") {
+		t.Errorf("an escape whose fix brings a test was not listed as answered:\n%s", out)
+	}
 	if strings.Contains(out, "blames #2") {
 		t.Errorf("an escape no one reviewed was listed:\n%s", out)
 	}
@@ -131,6 +142,9 @@ exec `+bdPath+` "$@"`)
 	}
 	if strings.Contains(filed, "bd lint: "+mistyped) || !strings.Contains(w.bd("show", mistyped, "--json"), `"issue_type": "task"`) {
 		t.Errorf("a bead typed bug but written as a task was filed as lacking Steps to Reproduce, or not retyped:\n%s", filed)
+	}
+	if strings.Contains(filed, "fix #7") {
+		t.Errorf("a bead was filed for a fix that brings its own test:\n%s", filed)
 	}
 	if strings.Contains(filed, "blames #4") {
 		t.Errorf("a bead was filed for an escape set aside:\n%s", filed)
