@@ -276,6 +276,34 @@ func TestScenarioSweepSaysWhyItBuiltNothing(t *testing.T) {
 	}
 }
 
+// A bead with an open question to dk under it is not built until he has
+// answered, and the sweep says it waits on him (sdlc-ak56).
+func TestScenarioSweepSkipsBeadWithOpenQuestion(t *testing.T) {
+	w := newWorld(t)
+	epic, asked := w.epic()
+	q := w.bd("create", "Which mailbox?", "--parent", asked, "--labels", "needs-dk", "--silent")
+	if banner, err := w.sdlc(""); err != nil || !strings.Contains(banner, "ask dk "+q) {
+		t.Errorf("the banner does not ask dk %s, open under %s (%v):\n%s", q, asked, err, banner)
+	}
+	// nobody claims it, so it does not hold its epic's other beads
+	w.bd("update", asked, "--status", "in_progress")
+	free := w.bd("create", "Free", "--parent", epic, "--silent")
+	w.script("claude", noPlugins+`sed -n 's/^Build bead \([^ ]*\).*/\1/p' >> "$WORLD/built"`)
+	got, err := w.sdlc("", "sweep")
+	if b, _ := os.ReadFile(w.dir + "/built"); err != nil || string(b) != free+"\n" {
+		t.Fatalf("the sweep built %q with %s open, want %s (%v):\n%s", b, q, free, err, got)
+	}
+	if !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(asked) + ` .*waits on dk$`).MatchString(got) {
+		t.Errorf("the sweep did not say %s of %s waits on dk:\n%s", asked, epic, got)
+	}
+	w.bd("update", asked, "--status", "open")
+	w.bd("close", q)
+	got, err = w.sdlc("", "sweep")
+	if b, _ := os.ReadFile(w.dir + "/built"); err != nil || !strings.Contains(string(b), asked+"\n") {
+		t.Errorf("the sweep built %q after the answer, want %s (%v):\n%s", b, asked, err, got)
+	}
+}
+
 // the builder runs on opus unless --builder names another model, and a
 // bead's model label names its own, so one sweep mixes models (sdlc-nx11);
 // a model label that names no model, as cc-plugins' model:3 does, is not one

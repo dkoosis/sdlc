@@ -76,7 +76,7 @@ func TestPickBeadStandalone(t *testing.T) {
 	// nor one under a deferred parent, which stays parked (sdlc-algy)
 	parked, under := bead{ID: "s-10", Status: statusDeferred}, bead{ID: "s-10.1", Parent: "s-10", Status: "open", Deps: after.Deps}
 	all := []bead{inPR, after, later, twice, theirs, open2, both, parked, under}
-	got2 := waitOnPRs(all, prs, nil, nil, indexBeads(all), "sweep-me")
+	got2 := waitOnPRs(all, all, prs, nil, nil, "sweep-me")
 	want = []item{{Kind: "bead", ID: "s-4", Title: "next", Outcome: "left", Why: "waits on s-2 in PR #7", PR: 7}}
 	if !slices.Equal(got2, want) {
 		t.Errorf("waitOnPRs got %+v, want %+v", got2, want)

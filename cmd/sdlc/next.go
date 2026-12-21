@@ -217,9 +217,11 @@ func (s state) next() step {
 	} else if ok {
 		return step{stage: stageBuild, do: "start " + b.ID + ": " + b.Title, why: "nothing in progress, " + b.ID + " is ready"}
 	}
-	for i := range s.open {
-		b := s.open[i]
-		if needsDK(b) {
+	// a question filed under a bead is not in s.open, the epic's own beads
+	asked := slices.Concat(s.open, s.all)
+	for i := range asked {
+		b := asked[i]
+		if needsDK(b) && b.Status != statusClosed && (slices.ContainsFunc(s.open, func(o bead) bool { return o.ID == b.ID || o.ID == b.Parent })) {
 			return step{stage: stagePlan, do: "ask dk " + b.ID + ": " + b.Title, why: b.ID + " needs dk, no other bead can start", skill: "mnemd:decision"}
 		}
 	}
@@ -259,9 +261,11 @@ func (s state) next() step {
 // shipped, one another actor holds, or one in skip. The banner and the
 // sweep both build from it.
 func (s state) toBuild(skip map[string]bool) (bead, bool) {
+	all := slices.Concat(s.all, s.open, s.ready)
+	byID := indexBeads(all)
 	can := func(b bead) bool {
 		_, parked := s.parkedBy(b)
-		return !parked && !needsDK(b) && !skip[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b)
+		return !parked && !asksDK(all, byID, b) && !skip[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b)
 	}
 	for i := range s.open {
 		b := s.open[i]
