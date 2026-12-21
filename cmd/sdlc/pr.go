@@ -188,7 +188,7 @@ func openPRs(ctx context.Context) ([]pr, string) {
 // it could. Its two reads take about 2s; it runs once a build, so it waits
 // as long as the merged PRs' read does.
 func beadPR(ctx context.Context, b bead, since time.Time) (p *pr, unread string) {
-	gh, cancel := context.WithTimeout(ctx, mergedWait)
+	gh, cancel := mergedRead(ctx)
 	defer cancel()
 	reads := [][]string{{"--head", branchName(b)}, {"--search", `"` + b.ID + `"`}}
 	found := make([]pr, 0, len(reads))

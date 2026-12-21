@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -134,7 +137,7 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	}
 	// a failed read is not taken for no proposals
 	w.write("to-bruce.fail", "")
-	if got, err := w.sdlc("", "status"); err != nil || !strings.Contains(got, "\nproposals for Bruce: unknown, mnemd did not answer: ") || strings.Contains(got, "aaa111aaa111") {
+	if got, err := w.sdlc("", "status"); err != nil || !strings.Contains(got, "\nproposals for Bruce: not read: ") || strings.Contains(got, "aaa111aaa111") {
 		t.Errorf("sdlc status with mnemd failing: %v\n%s", err, got)
 	}
 	must(t, os.Remove(w.dir+"/to-bruce.fail"))
@@ -201,5 +204,64 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	must(t, syscall.FcntlFlock(lock.Fd(), syscall.F_SETLK, &syscall.Flock_t{Type: syscall.F_WRLCK, Whence: io.SeekStart}))
 	if got, err := w.sdlc("", "sweep", "-t", "0"); err == nil || !strings.Contains(got, fmt.Sprintf("sweep %d is already running in ", os.Getpid())) || !strings.Contains(got, fmt.Sprintf("(pid %d, output ", os.Getpid())) {
 		t.Errorf("sdlc sweep with one running: %v\n%s", err, got)
+	}
+}
+
+// sdlc status says what the sweep is on within 5s though bd or gh never
+// answers, as bd does not while a sweep's own bd holds its store's lock, and
+// names the call it gave up on as not read (sdlc-hs9g).
+func TestScenarioStatusAnswersWhileACallHangs(t *testing.T) {
+	w := newWorld(t)
+	w.write("bd/all", `[{"id":"ex-e","title":"notes app","status":"open","issue_type":"epic"},
+{"id":"ex-e.1","title":"note saves","status":"open","issue_type":"task","parent":"ex-e"},
+{"id":"ex-e.2","title":"note loads","status":"open","issue_type":"task","parent":"ex-e"},
+{"id":"ex-e.3","title":"note prints","status":"closed","issue_type":"task","parent":"ex-e","close_reason":"Closed"}]`)
+	w.write("gh/pr-list-open", `[{"number":12,"title":"feat: notes sync","headRefName":"other"}]`)
+	w.write("to-bruce.jsonl", `{"id":"aaa111aaa111","path":"/v/inbox/a-proposal.md","kind":"log","tags":["to/bruce"]}`+"\n")
+	hang := `case "$*" in "$HANG"*) exec sleep 60;; esac` + "\n"
+	w.script("bd", hang+`case "$1" in list) cat "$WORLD/bd/all";; ready) echo '[{"id":"ex-e.1"}]';; *) echo '[]';; esac`)
+	w.script("gh", `case "$*" in *"$HANG"*) exec sleep 60;; esac`+"\n"+fakes["gh"])
+	common := strings.TrimSpace(w.git("rev-parse", "--path-format=absolute", "--git-common-dir"))
+	w.write("state/sdlc/sweep/"+strings.ReplaceAll(common, "/", "%")+".json",
+		fmt.Sprintf(`{"pid":%d,"builders":[{"kind":"bead","id":"ex-e.1","title":"note saves"}],"done":[]}`, os.Getpid()))
+	for name, tt := range map[string]struct {
+		hang      string
+		args      []string
+		want, not string
+	}{
+		"bd list":            {"list --all", []string{"status"}, "\nbeads: not read: bd list: no answer in 8s\nopen PR: #12 feat: notes sync", "proposal for Bruce"},
+		"bd ready":           {"ready --limit", []string{"status"}, "\nto build: not read: bd ready: no answer in 8s\nopen PR: #12", "to build: ex-e.1"},
+		"gh pr list":         {"--state open", []string{"status"}, "\nto build: ex-e.1 note saves\nopen PRs: not read: gh pr list: no answer in 8s, so a bead to build may have one", "open PR: "},
+		"an epic's beads":    {"list --all", []string{"status", "ex-e"}, "\nex-e: not read: bd list: no answer in 8s", "landed"},
+		"an epic's blockers": {"blocked --json", []string{"status", "ex-e"}, "\nex-e: not read: bd blocked: no answer in 8s", "landed"},
+		"an epic's notes":    {"comments ex-e", []string{"status", "ex-e"}, "ex-e.2 note loads: not read: bd comments: no answer in 8s", "ex-e.1 note saves: ready"},
+		"a closed bead's PR": {"--state all", []string{"status", "ex-e"}, "ex-e.3 note prints: closed, its PR on GitHub not read: no answer in 12s", "no merged PR names it"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Second)
+			defer cancel()
+			cmd := reaped(t, exec.CommandContext(ctx, sdlcBin, tt.args...))
+			cmd.Dir = w.work
+			cmd.Env = append(slices.Clip(w.env), "SDLC_SOURCE_WAIT=2s", "HANG="+tt.hang)
+			pipe, err := cmd.StdoutPipe()
+			must(t, err)
+			var stderr strings.Builder
+			cmd.Stderr = &stderr
+			began := time.Now()
+			must(t, cmd.Start())
+			out := bufio.NewReader(pipe)
+			first, _ := out.ReadString('\n')
+			if took := time.Since(began); took > 5*time.Second || !strings.HasPrefix(first, "sweep: building ex-e.1 note saves (pid ") {
+				t.Errorf("the first line came after %s: %q", took, first)
+			}
+			rest, _ := io.ReadAll(out)
+			if err := cmd.Wait(); err != nil {
+				t.Errorf("sdlc %v: %v\n%s", tt.args, err, &stderr)
+			}
+			if got := first + string(rest); !strings.Contains(got, tt.want) || strings.Contains(got, tt.not) {
+				t.Errorf("got\n%s\nwant %q and no %q", got, tt.want, tt.not)
+			}
+		})
 	}
 }
