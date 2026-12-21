@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -218,8 +219,13 @@ func TestScenarioStatusAnswersWhileACallHangs(t *testing.T) {
 {"id":"ex-e.3","title":"note prints","status":"closed","issue_type":"task","parent":"ex-e","close_reason":"Closed"}]`)
 	w.write("gh/pr-list-open", `[{"number":12,"title":"feat: notes sync","headRefName":"other"}]`)
 	w.write("to-bruce.jsonl", `{"id":"aaa111aaa111","path":"/v/inbox/a-proposal.md","kind":"log","tags":["to/bruce"]}`+"\n")
-	hang := `case "$*" in "$HANG"*) exec sleep 60;; esac` + "\n"
-	w.script("bd", hang+`case "$1" in list) cat "$WORLD/bd/all";; ready) echo '[{"id":"ex-e.1"}]';; *) echo '[]';; esac`)
+	hang := `case "$*" in $HANG*) exec sleep 60;; esac` + "\n"
+	for _, name := range []string{"git", "lsof"} {
+		path, err := exec.LookPath(name)
+		must(t, err)
+		w.script(name, hang+"exec "+path+` "$@"`)
+	}
+	w.script("bd", hang+`case "$1" in list) cat "$WORLD/bd/all";; ready) echo '[{"id":"ex-e.1"}]';; comments) [ "$HANG" = slow ] && sleep 5; echo '[]';; *) echo '[]';; esac`)
 	w.script("gh", `case "$*" in *"$HANG"*) exec sleep 60;; esac`+"\n"+fakes["gh"])
 	common := strings.TrimSpace(w.git("rev-parse", "--path-format=absolute", "--git-common-dir"))
 	w.write("state/sdlc/sweep/"+strings.ReplaceAll(common, "/", "%")+".json",
@@ -228,14 +234,23 @@ func TestScenarioStatusAnswersWhileACallHangs(t *testing.T) {
 		hang      string
 		args      []string
 		want, not string
+		first     string // the first line's start, when not the sweep's bead
 	}{
-		"bd list":            {"list --all", []string{"status"}, "\nbeads: not read: bd list: no answer in 8s\nopen PR: #12 feat: notes sync", "proposal for Bruce"},
-		"bd ready":           {"ready --limit", []string{"status"}, "\nto build: not read: bd ready: no answer in 8s\nopen PR: #12", "to build: ex-e.1"},
-		"gh pr list":         {"--state open", []string{"status"}, "\nto build: ex-e.1 note saves\nopen PRs: not read: gh pr list: no answer in 8s, so a bead to build may have one", "open PR: "},
-		"an epic's beads":    {"list --all", []string{"status", "ex-e"}, "\nex-e: not read: bd list: no answer in 8s", "landed"},
-		"an epic's blockers": {"blocked --json", []string{"status", "ex-e"}, "\nex-e: not read: bd blocked: no answer in 8s", "landed"},
-		"an epic's notes":    {"comments ex-e", []string{"status", "ex-e"}, "ex-e.2 note loads: not read: bd comments: no answer in 8s", "ex-e.1 note saves: ready"},
-		"a closed bead's PR": {"--state all", []string{"status", "ex-e"}, "ex-e.3 note prints: closed, its PR on GitHub not read: no answer in 12s", "no merged PR names it"},
+		"bd list":              {"list --all", []string{"status"}, "\nbeads: not read: bd list: no answer in 8s\nopen PR: #12 feat: notes sync", "proposal for Bruce", ""},
+		"bd ready":             {"ready --limit", []string{"status"}, "\nto build: not read: bd ready: no answer in 8s\nopen PR: #12", "to build: ex-e.1", ""},
+		"gh pr list":           {"--state open", []string{"status"}, "\nto build: ex-e.1 note saves\nopen PRs: not read: gh pr list: no answer in 8s, so a bead to build may have one", "open PR: ", ""},
+		"an epic's beads":      {"list --all", []string{"status", "ex-e"}, "\nex-e: not read: bd list: no answer in 8s", "landed", ""},
+		"an epic's blockers":   {"blocked --json", []string{"status", "ex-e"}, "\nex-e: not read: bd blocked: no answer in 8s", "landed", ""},
+		"an epic's notes":      {"comments ex-e", []string{"status", "ex-e"}, "ex-e.2 note loads: not read: bd comments: no answer in 8s", "ex-e.1 note saves: ready", ""},
+		"a closed bead's PR":   {"--state all", []string{"status", "ex-e"}, "ex-e.3 note prints: closed, its PR on GitHub not read: no answer in 12s", "no merged PR names it", ""},
+		"bd list and bd ready": {"*--limit 0", []string{"status"}, "\nbeads: not read: bd list: no answer in 8s\nto build: not read: bd ready: no answer in 8s", "to build: ex-e.1", ""},
+		"an unknown id":        {"show ex-x", []string{"status", "ex-x"}, "\nex-x: not read: bd show: no answer in 8s", "landed", ""},
+		"an epic's slow notes": {"slow", []string{"status", "ex-e"}, "ex-e.1 note saves: ready\nex-e.2 note loads: not read: bd comments: no answer in 8s", "ex-e.2 note loads: unknown", ""},
+		"an epic's merged PRs": {"--state merged", []string{"status", "ex-e"}, "\nnot read: merged PRs unavailable", "no merged PR names it", ""},
+		"an epic's branches":   {"for-each-ref", []string{"status", "ex-e"}, "\nbranches: not read: git for-each-ref: no answer in 8s", "none running", ""},
+		"an epic's worktrees":  {"worktree list", []string{"status", "ex-e"}, "\nwork not on GitHub: not read: git: no answer in 8s", "none running", ""},
+		"the sweep's folder":   {"rev-parse --path-format", []string{"status"}, "\nto build: ex-e.1 note saves", "none running", "sweep: not read: git: no answer in 2s\n"},
+		"the sweep's output":   {"-p ", []string{"status"}, ", output file not read: lsof: no answer in 2s)\nto build: ex-e.1", "none running", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -252,7 +267,8 @@ func TestScenarioStatusAnswersWhileACallHangs(t *testing.T) {
 			must(t, cmd.Start())
 			out := bufio.NewReader(pipe)
 			first, _ := out.ReadString('\n')
-			if took := time.Since(began); took > 5*time.Second || !strings.HasPrefix(first, "sweep: building ex-e.1 note saves (pid ") {
+			wantFirst := cmp.Or(tt.first, "sweep: building ex-e.1 note saves (pid ")
+			if took := time.Since(began); took > 5*time.Second || !strings.HasPrefix(first, wantFirst) {
 				t.Errorf("the first line came after %s: %q", took, first)
 			}
 			rest, _ := io.ReadAll(out)
