@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# scripts/await-shards N — in CI, wait for this run's N "scenarios" jobs, and
+# fail as soon as one does not succeed, naming it.
+#
+# main requires only the check job, so check answers for the scenarios too. It
+# waits here instead of a job that "needs" them because GitHub lists a job on
+# the PR only once its needs are met: between the last scenario and that job's
+# start, sdlc merge and the sweep would read the PR as green.
+set -euo pipefail
+want="$1" failed=0
+while :; do
+  if jobs="$(gh run view "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --json jobs \
+    --jq '.jobs[] | select(.name | startswith("scenarios")) | "\(.status) \(.conclusion) \(.name)"')"; then
+    failed=0
+    bad="$(grep '^completed ' <<<"$jobs" | grep -v '^completed success ' || true)"
+    if [[ -n "$bad" ]]; then
+      echo "::error::the scenarios did not pass: ${bad//$'\n'/; }"
+      exit 1
+    fi
+    ok="$(grep -c '^completed success ' <<<"$jobs" || true)"
+    echo "scenarios: $ok of $want jobs passed"
+    if ((ok >= want)); then exit 0; fi
+  elif ((++failed >= 10)); then # GitHub's API may blink; ten in a row is an outage
+    echo "::error::cannot read this run's scenarios jobs"
+    exit 1
+  fi
+  sleep "${AWAIT_POLL:-10}"
+done

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# scripts/changes-code BASE HEAD — print true when the diff between the two
+# commits changes more than docs, so CI runs the gate on it, else false. When
+# BASE is not in the checkout it prints true. Each job of check.yml asks it.
+#
+# The docs set is repo-standard's (ci-docs-skip), narrowed: skills/, spec/,
+# SPEC.md, README.md, AGENTS.md, CLAUDE.md and REVIEWERS.md are inputs of make
+# check's tests and budget, so they run the gate.
+# Keep in step with docsSet and gateInputs in cmd/sdlc/check.go.
+set -euo pipefail
+if ! git cat-file -e "$1^{commit}" 2>/dev/null; then
+  echo true
+  exit 0
+fi
+# the diff is read first, so a failed git diff fails the step and the job goes
+# red, instead of reading as an empty, docs-only diff
+changed="$(git diff --name-only --no-renames "$1" "$2")"
+code="$(printf '%s\n' "$changed" | awk '
+  $0 !~ /(\.md$|^docs\/|^\.beads\/|^\.claude\/|^\.gitignore$|^LICENSE$)/ { print "true" }
+  $0 ~ /^(skills\/|spec\/|SPEC\.md$|README\.md$|AGENTS\.md$|CLAUDE\.md$|REVIEWERS\.md$)/ { print "true" }
+' | sort -u)"
+echo "${code:-false}"
