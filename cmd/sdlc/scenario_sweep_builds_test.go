@@ -282,12 +282,12 @@ func TestScenarioSweepSkipsBeadWithOpenQuestion(t *testing.T) {
 	w := newWorld(t)
 	epic, asked := w.epic()
 	q := w.bd("create", "Which mailbox?", "--parent", asked, "--labels", "needs-dk", "--silent")
+	if banner, err := w.sdlc(""); err != nil || !strings.Contains(banner, "ask dk "+q) {
+		t.Errorf("the banner does not ask dk %s, open under %s (%v):\n%s", q, asked, err, banner)
+	}
 	// nobody claims it, so it does not hold its epic's other beads
 	w.bd("update", asked, "--status", "in_progress")
 	free := w.bd("create", "Free", "--parent", epic, "--silent")
-	if banner, err := w.sdlc(""); err != nil || strings.Contains(banner, "start "+asked+":") || strings.Contains(banner, "continue "+asked+":") {
-		t.Errorf("the banner says to build %s with %s open (%v):\n%s", asked, q, err, banner)
-	}
 	w.script("claude", noPlugins+`sed -n 's/^Build bead \([^ ]*\).*/\1/p' >> "$WORLD/built"`)
 	got, err := w.sdlc("", "sweep")
 	if b, _ := os.ReadFile(w.dir + "/built"); err != nil || string(b) != free+"\n" {

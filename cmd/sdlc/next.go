@@ -217,9 +217,11 @@ func (s state) next() step {
 	} else if ok {
 		return step{stage: stageBuild, do: "start " + b.ID + ": " + b.Title, why: "nothing in progress, " + b.ID + " is ready"}
 	}
-	for i := range s.open {
-		b := s.open[i]
-		if needsDK(b) {
+	// a question filed under a bead is not in s.open, the epic's own beads
+	asked := slices.Concat(s.open, s.all)
+	for i := range asked {
+		b := asked[i]
+		if needsDK(b) && b.Status != statusClosed && (slices.ContainsFunc(s.open, func(o bead) bool { return o.ID == b.ID || o.ID == b.Parent })) {
 			return step{stage: stagePlan, do: "ask dk " + b.ID + ": " + b.Title, why: b.ID + " needs dk, no other bead can start", skill: "mnemd:decision"}
 		}
 	}
