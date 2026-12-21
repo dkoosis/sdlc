@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -53,6 +54,9 @@ type ledgerReading struct {
 // readings in the ledger unless dry, and says the repo's worst measure.
 func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 	repos, _ := h.repos()
+	if !h.DryRun {
+		_ = appendLedger(nil) // the header first, so a bad line is named by the number it then has
+	}
 	ledger, bad := readLedger()
 	bloat := bloatsIn(ctx, repos, start)
 	for i, dir := range repos {
@@ -580,8 +584,14 @@ func readLedger() (map[string][]ledgerReading, map[string]int) {
 
 // appendLedger appends rows to the ledger in one write. A ledger without
 // ledgerHeader, new or older than it, is written whole once, under it, with
-// every line it held.
+// every line it held. A lock keeps a second health run's rows out of that
+// rewrite.
 func appendLedger(rows [][]string) error {
+	locked, err := lock("readings", syscall.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = locked.Close() }()
 	var b strings.Builder
 	for _, r := range rows {
 		b.WriteString(strings.Join(r, "\t") + "\n")

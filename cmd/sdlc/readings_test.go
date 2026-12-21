@@ -188,7 +188,7 @@ func TestScenarioHealthReadingsFailSafe(t *testing.T) {
 		{"exits", "echo no go toolchain >&2; exit 2", "North Star not read: make northstar-readings failed: exit status 2: no go toolchain."},
 		{"five", "printf 'a\\t1\\tup\\t" + days(0) + "\\tgit\\n'", "North Star not read: make northstar-readings printed a line of 5 fields, not 7."},
 		{"slow", "sleep 10", "North Star not read: make northstar-readings ran past 1s."},
-		{"badledger", "cat readings", "North Star not read: line 2 of "},
+		{"badledger", "cat readings", "North Star not read: line 3 of "},
 	}
 	recipes := map[string]string{}
 	for _, tt := range tests {
