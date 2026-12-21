@@ -99,7 +99,7 @@ func readStatus(ctx context.Context) (r statusReads, err error) {
 	})
 	wg.Go(func() {
 		r.openLate, openErr = inTime(ctx, "gh pr list", func(ctx context.Context) error {
-			return ghJSON(ctx, &r.open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body")
+			return ghJSON(ctx, &r.open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body,headRefOid,statusCheckRollup")
 		})
 	})
 	wg.Wait()
@@ -251,7 +251,7 @@ func (f facts) state(ctx context.Context, b bead) string {
 		return "unknown: closed, but no merged PR names it"
 	}
 	if p := prFor(f.open, b.ID); p != nil {
-		return "in review as " + p.ref()
+		return "in review as " + p.ref() + gateReason(ctx, *p)
 	}
 	if needsDK(b) || f.dkChild[b.ID] {
 		return "waiting on dk"
@@ -423,8 +423,9 @@ func repoStatus(ctx context.Context, common string, out io.Writer, verbose bool)
 		}
 	}
 	lines = append(lines, uncheckedCuts(bs.all)...)
+	gates := gateReasons(ctx, open)
 	for i := range open {
-		lines = append(lines, "open PR: "+open[i].ref()+" "+open[i].Title)
+		lines = append(lines, "open PR: "+open[i].ref()+" "+open[i].Title+gates[i])
 	}
 	if r.openLate != "" {
 		lines = append(lines, "open PRs: "+r.openLate+", so a bead to build may have one")
@@ -446,6 +447,38 @@ func repoStatus(ctx context.Context, common string, out io.Writer, verbose bool)
 		return nil
 	}
 	return write(out, strings.Join(lines, "\n")+"\n")
+}
+
+// gateReason is what follows p where status names it: the words of its
+// sdlc/gate status when that fails, read from GitHub, where writeGate wrote
+// them, and else "". It only reads.
+func gateReason(ctx context.Context, p pr) string {
+	if !slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context == gateStatus && strings.EqualFold(c.State, gateWaits) }) {
+		return ""
+	}
+	var text string
+	late, err := inTime(ctx, "gh api", func(ctx context.Context) (err error) {
+		text, err = command(ctx, "gh", "api", "repos/{owner}/{repo}/commits/"+p.Head+"/statuses", "--jq", gateWordsJQ)
+		return err
+	})
+	if err != nil {
+		late = "not read: " + why(ctx, err)
+	}
+	if late != "" {
+		return "; sdlc/gate fails, its reason " + late
+	}
+	return "; sdlc/gate fails: " + strings.TrimSpace(text)
+}
+
+// gateReasons is gateReason for each of prs, read side by side.
+func gateReasons(ctx context.Context, prs []pr) []string {
+	out := make([]string, len(prs))
+	var wg sync.WaitGroup
+	for i := range prs {
+		wg.Go(func() { out[i] = gateReason(ctx, prs[i]) })
+	}
+	wg.Wait()
+	return out
 }
 
 // heldLines is a line for each open bead or epic labelled hold, naming the

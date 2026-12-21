@@ -386,11 +386,24 @@ func writeGate(ctx context.Context, p pr, threads []thread) {
 	// newest first. The rollup gives no words, so a gate in that state is
 	// read for them.
 	if slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context == gateStatus && strings.EqualFold(c.State, state) }) {
-		if was, err := command(gh, "gh", "api", "repos/{owner}/{repo}/commits/"+p.Head+"/statuses", "--jq", `first(.[]|select(.context=="`+gateStatus+`")).description`); err != nil || strings.TrimSpace(was) == text {
+		if was, err := command(gh, "gh", "api", "repos/{owner}/{repo}/commits/"+p.Head+"/statuses", "--jq", gateWordsJQ); err != nil || strings.TrimSpace(was) == text {
 			return
 		}
 	}
 	_, _ = command(gh, "gh", "api", "repos/{owner}/{repo}/statuses/"+p.Head, "-f", "state="+state, "-f", "context="+gateStatus, "-f", "description="+text)
+}
+
+// gateWordsJQ picks the newest gate status's words from a head's statuses.
+const gateWordsJQ = `first(.[]|select(.context=="` + gateStatus + `")).description`
+
+// sayGate prints, when p's gate fails, the words writeGate puts on it.
+func sayGate(out io.Writer, p pr, threads []thread) {
+	if p.State == prMerged || p.State == prClosed || p.RatingUnread {
+		return
+	}
+	if state, text := gateOf(p, threads); state == gateWaits {
+		_ = write(out, "#"+strconv.Itoa(p.Number)+" sdlc/gate fails: "+text+"\n")
+	}
 }
 
 // noCIRun is merge's reason for a PR whose head shows no CI run though

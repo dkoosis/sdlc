@@ -870,6 +870,12 @@ cat "$WORLD/answer"`)
 	if exists(w.dir + "/cwd") {
 		t.Error("claude ran on a PR rated none")
 	}
+	// a PR whose gate fails says what it waits for, as the gate does (sdlc-wzig)
+	w.write("gh/pr-view-6", strings.TrimSuffix(strings.Replace(p, `"body":""`, `"body":"Do not merge: dk decides"`, 1), "}")+`,"headRefOid":"`+head+`"}`)
+	want := "#6 sdlc/gate fails: waits for dk, then sdlc merge 6 --dk '<his words>': Do not merge: dk decides"
+	if got, err := w.sdlc("", "review", "--pr", "6"); err != nil || !strings.Contains(got, want) {
+		t.Errorf("sdlc review --pr with a failing gate: got %v\n%s\nwant %s", err, got, want)
+	}
 }
 
 // cubic's limit notice on its turn's PR benches it, with its day and the

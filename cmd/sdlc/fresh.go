@@ -226,7 +226,7 @@ func (r Review) run(ctx context.Context, out io.Writer) int {
 // whose turn PR r.PR is (claudeReviewAt) and says what it posted,
 // and returns 2 when it posted none.
 func (r Review) post(ctx context.Context, out io.Writer) int {
-	p, _, err := readPR(ctx, strconv.Itoa(r.PR))
+	p, threads, err := readPR(ctx, strconv.Itoa(r.PR))
 	if err != nil {
 		_ = write(out, "not reviewed: "+err.Error()+"\n")
 		return 2
@@ -243,6 +243,7 @@ func (r Review) post(ctx context.Context, out io.Writer) int {
 		why = "it is reviewed by " + reviewedBy(p)
 	case p.level() == levelNone:
 		_ = write(out, "#"+strconv.Itoa(r.PR)+" is rated none: no review\n")
+		sayGate(out, p, threads)
 		return 0
 	case !ok:
 		why = "its rating calls for none"
@@ -251,10 +252,18 @@ func (r Review) post(ctx context.Context, out io.Writer) int {
 	}
 	if why != "" {
 		_ = write(out, "#"+strconv.Itoa(r.PR)+" gets no Claude review: "+why+"\n")
+		sayGate(out, p, threads)
 		return 2
 	}
 	said, _ := claudeReviewAt(ctx, p)
-	if write(out, said) != nil || !strings.Contains(said, "posted on #") {
+	if write(out, said) != nil {
+		return 2
+	}
+	// read again: the review just posted changes what the gate waits for
+	if now, open, err := readPR(ctx, strconv.Itoa(r.PR)); err == nil {
+		sayGate(out, now, open)
+	}
+	if !strings.Contains(said, "posted on #") {
 		return 2
 	}
 	return 0
