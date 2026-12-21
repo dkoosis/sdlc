@@ -396,9 +396,17 @@ func writeGate(ctx context.Context, p pr, threads []thread) {
 // gateWordsJQ picks the newest gate status's words from a head's statuses.
 const gateWordsJQ = `first(.[]|select(.context=="` + gateStatus + `")).description`
 
-// sayGate prints, when p's gate fails, the words writeGate puts on it.
-func sayGate(out io.Writer, p pr, threads []thread) {
-	if p.State == prMerged || p.State == prClosed || p.RatingUnread {
+// sayGate prints, when p's gate fails, the words writeGate puts on it. With
+// the rating unread writeGate leaves the gate alone, so it prints what GitHub
+// holds.
+func sayGate(ctx context.Context, out io.Writer, p pr, threads []thread) {
+	if p.State == prMerged || p.State == prClosed {
+		return
+	}
+	if p.RatingUnread {
+		if r := gateReason(ctx, p); r != "" {
+			_ = write(out, "#"+strconv.Itoa(p.Number)+strings.TrimPrefix(r, ";")+"\n")
+		}
 		return
 	}
 	if state, text := gateOf(p, threads); state == gateWaits {

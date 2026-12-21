@@ -876,6 +876,13 @@ cat "$WORLD/answer"`)
 	if got, err := w.sdlc("", "review", "--pr", "6"); err != nil || !strings.Contains(got, want) {
 		t.Errorf("sdlc review --pr with a failing gate: got %v\n%s\nwant %s", err, got, want)
 	}
+	// with the rating unread the gate is not rewritten: it says what GitHub holds
+	w.write("gh/pr-view-6", strings.TrimSuffix(strings.Replace(p, `"context":"sdlc/review","state":"SUCCESS"}`, `"context":"sdlc/gate","state":"FAILURE"}`, 1), "}")+`,"headRefOid":"`+head+`"}`)
+	w.write("gh/gate", "waits for what GitHub holds")
+	w.write("gh/rating-fails", "")
+	if got, _ := w.sdlc("", "review", "--pr", "6"); !strings.Contains(got, "#6 sdlc/gate fails: waits for what GitHub holds") {
+		t.Errorf("sdlc review --pr, rating unread: got\n%s", got)
+	}
 }
 
 // cubic's limit notice on its turn's PR benches it, with its day and the
