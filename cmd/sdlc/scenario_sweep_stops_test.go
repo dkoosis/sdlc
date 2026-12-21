@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -229,7 +230,9 @@ func TestScenarioSweepFailedBuilderSaysWhy(t *testing.T) {
 }
 
 // One repo, including its worktrees, runs one sweep at a time; another repo
-// sharing its state directory remains free to sweep (sdlc-xqt6).
+// sharing its state directory remains free to sweep (sdlc-xqt6). A second
+// sweep waits for the first up to its own -t, then says so and exits; one the
+// first makes way for in time runs (sdlc-hb87).
 func TestScenarioSweepLock(t *testing.T) {
 	w := newWorld(t)
 	w.script("gh", `if [ "$1 $2" = "pr list" ] && [ "$PWD" = "$WORLD/work" ] && [ ! -e "$WORLD/release" ]; then
@@ -240,12 +243,13 @@ fi
 	first := reaped(t, exec.Command(sdlcBin, "sweep", "-t", "0"))
 	first.Dir, first.Env = w.work, w.env
 	must(t, first.Start())
-	t.Cleanup(func() {
+	release := sync.OnceFunc(func() {
 		w.write("release", "")
 		if err := first.Wait(); err != nil {
 			t.Errorf("first sweep: %v", err)
 		}
 	})
+	t.Cleanup(release)
 	deadline := time.Now().Add(5 * time.Second)
 	for !exists(w.dir + "/running") {
 		if time.Now().After(deadline) {
@@ -273,10 +277,40 @@ fi
 			t.Errorf("second sweep in %s: %v, %s; want prompt refusal naming %s", dir, err, got, want)
 		}
 	}
+	waits := fmt.Sprintf("sweep %d is running in ", first.Process.Pid)
+	got, err := w.run(w.dir+"/second", "", sdlcBin, "sweep", "-t", "2s")
+	if err == nil || strings.Count(got, waits) != 1 || !strings.Contains(got, "waits up to 2s") || !strings.Contains(got, "; this one waited 2s for it, all its -t allows") {
+		t.Errorf("second sweep past its -t: %v, %s; want one line that it waits, then one that its time is up", err, got)
+	}
 	// The same state directory must allow a different repository to run.
 	w.must(w.dir, "git", "clone", "-q", w.dir+"/origin.git", "other")
 	if got, err := w.run(w.dir+"/other", "", sdlcBin, "sweep", "-t", "0"); err != nil {
 		t.Errorf("different repo: %v, %s", err, got)
+	}
+	// the waiting sweep runs once the first exits
+	w.write("waiter.out", "")
+	log, err := os.OpenFile(w.dir+"/waiter.out", os.O_WRONLY, 0)
+	must(t, err)
+	defer func() { _ = log.Close() }()
+	said := func() string {
+		out, err := os.ReadFile(w.dir + "/waiter.out")
+		must(t, err)
+		return string(out)
+	}
+	waiter := reaped(t, exec.Command(sdlcBin, "sweep", "-t", "1m"))
+	waiter.Dir, waiter.Env, waiter.Stdout, waiter.Stderr = w.dir+"/second", w.env, log, log
+	must(t, waiter.Start())
+	for deadline := time.Now().Add(20 * time.Second); !strings.Contains(said(), "\n"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the waiting sweep never said that it waits")
+		}
+	}
+	if got := said(); !strings.HasPrefix(got, waits) || strings.Count(got, "\n") != 1 {
+		t.Errorf("the waiting sweep said %q; want one line that starts %q", got, waits)
+	}
+	release()
+	if err := waiter.Wait(); err != nil || strings.Count(said(), waits) != 1 || strings.Count(said(), "\n") < 2 {
+		t.Errorf("the waiting sweep, once the first exited: %v, %s; want it to run", err, said())
 	}
 }
 
@@ -326,7 +360,8 @@ fi
 // A sweep run from the plugin cache hands on to the newer sdlc at the first
 // merge that installs one, with the time it has left: the old copy touches
 // no PR after it (sdlc-sow.30, sdlc-we5r). With no bin/sdlc in the newer
-// copy to run, it stops and says so.
+// copy to run, it stops and says so. The newer copy still holds the sweep's
+// lock, so no waiting sweep starts in between (sdlc-hb87).
 func TestScenarioSweepStopsOnceOutdated(t *testing.T) {
 	w := newWorld(t)
 	w.branch()
@@ -353,10 +388,10 @@ func TestScenarioSweepStopsOnceOutdated(t *testing.T) {
 	}
 	w.write(".claude/plugins/installed_plugins.json", installed("old"))
 	w.write("gh/pr-view-5", pull(5, "")) // open again, for the second sweep
-	w.write(".claude/plugins/cache/sdlc/sdlc/new/bin/sdlc", "#!/bin/sh\necho \"new copy: $*\"\n")
+	w.write(".claude/plugins/cache/sdlc/sdlc/new/bin/sdlc", "#!/bin/sh\necho \"new copy: $*\"\n'"+sdlcBin+"' sweep -t 0 2>&1 | grep -o \"sweep $$ is already running\"\n")
 	w.must(w.dir, "chmod", "+x", root+"new/bin/sdlc")
 	got, err = w.run(w.work, "", exe, "sweep", "-t", "0")
-	if want := "#5 feat: x: merged\nnew copy: sweep -t 0 -t 0s"; err != nil || got != want {
+	if want := "#5 feat: x: merged\nnew copy: sweep -t 0 -t 0s\nsweep "; err != nil || !strings.HasPrefix(got, want) || !strings.HasSuffix(got, " is already running") {
 		t.Errorf("hand on: got %v\n%q\nwant %q", err, got, want)
 	}
 }
