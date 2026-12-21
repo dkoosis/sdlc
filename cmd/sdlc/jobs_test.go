@@ -3,9 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -251,15 +251,17 @@ func TestJobHostContract(t *testing.T) {
 
 // TestNightlyRepos: the one job deploy/ installs runs the nightly checks in
 // each repo whose health epic they file under, lifund/data-warehouse among
-// them (dw-ywqf.8).
+// them (dw-ywqf.8). It reads the XML itself, so CI off macOS checks it too.
 func TestNightlyRepos(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("plutil reads the plist: macOS only")
-	}
-	raw, err := command(context.Background(), "plutil", "-extract", "ProgramArguments", "json", "-o", "-", "../../deploy/com.dk.sdlc-health.plist")
+	raw, err := os.ReadFile("../../deploy/com.dk.sdlc-health.plist")
 	must(t, err)
-	var args []string
-	must(t, json.Unmarshal([]byte(raw), &args))
+	_, list, _ := strings.Cut(string(raw), "<key>ProgramArguments</key>")
+	list, _, _ = strings.Cut(list, "</array>")
+	found := regexp.MustCompile(`<string>([^<]*)</string>`).FindAllStringSubmatch(list, -1)
+	args := make([]string, 0, len(found))
+	for _, m := range found {
+		args = append(args, m[1])
+	}
 	repos := []string{"dk/mnemd", "dk/sdlc", "dk/cc-plugins", "lifund/data-warehouse"}
 	want := make([]string, 0, 1+2*len(repos))
 	want = append(want, "@HOME@/.claude/plugins/marketplaces/sdlc/bin/sdlc-health")
