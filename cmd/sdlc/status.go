@@ -35,6 +35,7 @@ type facts struct {
 	byID           map[string]bead
 	blocked        map[string][]string
 	open, merged   []pr
+	gates          map[int]string      // each open PR's gateReason, by number
 	branch         map[string]string   // each bead's local branch, <id>-…
 	mergedUnread   string              // why merged was not read, "" when it was
 	alone          map[string]beadRead // each closed bead's own read (readPRs)
@@ -129,7 +130,7 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 
 // epic says where the epic s.ID stands.
 func (s Status) epic(ctx context.Context, out io.Writer) error {
-	f := facts{ready: map[string]bool{}, blocked: map[string][]string{}, branch: map[string]string{}, alone: map[string]beadRead{}, notesLeft: new(statusWait())}
+	f := facts{ready: map[string]bool{}, blocked: map[string][]string{}, branch: map[string]string{}, alone: map[string]beadRead{}, gates: map[int]string{}, notesLeft: new(statusWait())}
 	var blocked []struct {
 		ID string   `json:"id"`
 		By []string `json:"blocked_by"`
@@ -195,6 +196,15 @@ func (s Status) epic(ctx context.Context, out io.Writer) error {
 		lines = append(lines, "not read: "+f.mergedUnread)
 	}
 	f.readPRs(ctx, mine)
+	var inReview []pr
+	for i := range mine {
+		if p := prFor(f.open, mine[i].ID); p != nil && mine[i].Status != statusClosed {
+			inReview = append(inReview, *p)
+		}
+	}
+	for i, g := range gateReasons(ctx, inReview) { // side by side, as repoStatus reads them
+		f.gates[inReview[i].Number] = g
+	}
 	for i := range mine {
 		b := &mine[i]
 		st := f.state(ctx, *b)
@@ -251,7 +261,7 @@ func (f facts) state(ctx context.Context, b bead) string {
 		return "unknown: closed, but no merged PR names it"
 	}
 	if p := prFor(f.open, b.ID); p != nil {
-		return "in review as " + p.ref() + gateReason(ctx, *p)
+		return "in review as " + p.ref() + f.gates[p.Number]
 	}
 	if needsDK(b) || f.dkChild[b.ID] {
 		return "waiting on dk"
