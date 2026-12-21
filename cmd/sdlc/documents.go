@@ -130,7 +130,7 @@ func lineDead(dir, file, line string, rules map[string]bool, model *kong.Node, n
 			found = append(found, callDead(text, model)...)
 			continue
 		}
-		if p, ok := pathRef(text); ok && !docExists(dir, filepath.Dir(file), p, names) {
+		if p, ok := pathRef(text); ok && !goSymbol(p) && !docExists(dir, filepath.Dir(file), p, names) {
 			found = append(found, "`"+text+"`: no such file")
 		}
 	}
@@ -152,16 +152,25 @@ func lineDead(dir, file, line string, rules map[string]bool, model *kong.Node, n
 
 // pathRef is text as a path a document names, with any :line suffix cut:
 // relative, holding a slash or a file extension, and no placeholder, glob,
-// variable, home or URL scheme. A name starting _ or . with no slash is a
+// variable, home, URL scheme or Go package pattern (./...). A name starting _ or . with no slash is a
 // suffix (_test.go), not a file.
 func pathRef(text string) (string, bool) {
 	text = lineAt.ReplaceAllString(strings.TrimSpace(text), "")
 	switch {
-	case text == "", strings.ContainsAny(text, "<>*$~ \t{}[]|\"'`"), scheme.MatchString(text),
+	case text == "", strings.HasSuffix(text, "/..."), strings.ContainsAny(text, "<>*$~ \t{}[]|\"'`"), scheme.MatchString(text),
 		filepath.IsAbs(text), !strings.Contains(text, "/") && (!pathExt.MatchString(text) || strings.ContainsAny(text[:1], "_.")):
 		return "", false
 	}
 	return text, true
+}
+
+// goSymbol is whether p is a Go qualified symbol, such as internal/llm.Client,
+// rather than a path: its last element holds a dot that starts no dot file
+// and ends in no extension a document names. Only a span is read for one, as a
+// link's target is always a path.
+func goSymbol(p string) bool {
+	slash := strings.LastIndex(p, "/")
+	return slash >= 0 && strings.Index(p[slash+1:], ".") > 0 && !pathExt.MatchString(p)
 }
 
 // docExists is whether p names a file or folder from the repo at dir's root

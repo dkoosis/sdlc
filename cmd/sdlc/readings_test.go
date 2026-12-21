@@ -397,7 +397,8 @@ func TestScenarioHealthDeadReferences(t *testing.T) {
 		"Skip review with `sdlc ship --no-review`, or ship with `sdlc ship --commit <file>`.\n"+
 		"Not paths: `<file>.md`, `skills/*.md`, `$HOME/x.md`, [site](https://example.com/gone.md).\n"+
 		"R12 is no rule here: this repo has no SPEC.\n"+
-		"Not sdlc's: `mnemd-refine answers --filer sdlc --clear`; a top-level flag first: `sdlc --vault v health --dry-run`; a second command: `sdlc status; sdlc health --dry-run`.\n")
+		"Not sdlc's: `mnemd-refine answers --filer sdlc --clear`; a top-level flag first: `sdlc --vault v health --dry-run`; a second command: `sdlc status; sdlc health --dry-run`.\n"+
+		"Go, not paths: `./...`, `docs/...`, `docs/llm.Client`, `docs/review.Reviewer.Run`.\n")
 	w.write("projects/dk/specs/SPEC.md", "**R1.** A rule.\n")
 	w.write("projects/dk/specs/spec/sub/more.md", "**R2.** A nested rule.\n")
 	w.write("projects/dk/specs/AGENTS.md", "R1 holds; R12 does not.\nsdlc SPEC R61 is another repo's.\nRun `sdlc nosuch`.\nSee SPEC.md R13 and R2, and `./missing.md`.\nPer SPEC R14; `sdlc status | sdlc ship --gone`.\n")
