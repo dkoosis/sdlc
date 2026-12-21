@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // leftChanges says whether the checkout at dir has uncommitted changes. It
@@ -87,8 +88,21 @@ func worktree(ctx context.Context, name, ref string) (string, error) {
 	// FETCH_HEAD is the main checkout's, which another sweep's fetch may
 	// overwrite before it is read; the ref named for ref is ref's alone
 	track := "refs/remotes/origin/" + ref
-	if _, err := command(ctx, "git", "fetch", "-q", "origin", "+"+ref+":"+track); err != nil {
-		return "", err
+	// a fetch that fails is run once more: one dropped connection is no
+	// reason to give a bead up (sdlc-8uy8)
+	fetch := func() error {
+		_, err := command(ctx, "git", "fetch", "-q", "origin", "+"+ref+":"+track)
+		return err
+	}
+	if err := fetch(); err != nil {
+		select {
+		case <-ctx.Done():
+			return "", err
+		case <-time.After(ghRetries[0]):
+		}
+		if err := fetch(); err != nil {
+			return "", err
+		}
 	}
 	at, err := command(ctx, "git", "rev-parse", track)
 	if err != nil {
