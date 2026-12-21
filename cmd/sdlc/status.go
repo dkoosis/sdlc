@@ -72,6 +72,17 @@ type statusReads struct {
 	allLate, readyLate, openLate string
 }
 
+// lateLines is a line for each of lates that is not "", after what.
+func lateLines(what string, lates ...string) string {
+	var lines strings.Builder
+	for _, l := range lates {
+		if l != "" {
+			lines.WriteString(what + ": " + l + "\n")
+		}
+	}
+	return lines.String()
+}
+
 func readStatus(ctx context.Context) (r statusReads, err error) {
 	var wg sync.WaitGroup
 	var allErr, readyErr, openErr error
@@ -132,18 +143,10 @@ func (s Status) epic(ctx context.Context, out io.Writer) error {
 	wg.Go(func() { f.merged, f.mergedUnread = mergedPRs(ctx) }) // a bead it misses is read alone (readPRs)
 	r, err := readStatus(ctx)
 	wg.Wait()
-	if err := errors.Join(err, blockedErr); err != nil {
-		return err
-	}
 	// each of these settles a bead's state, so without one no bead's is said
-	var late []string
-	for _, l := range []string{r.allLate, r.readyLate, blockedLate, r.openLate} {
-		if l != "" {
-			late = append(late, s.ID+": "+l+"\n")
-		}
-	}
-	if late != nil {
-		return write(out, strings.Join(late, ""))
+	late := lateLines(s.ID, r.allLate, r.readyLate, blockedLate, r.openLate)
+	if err := errors.Join(err, blockedErr); err != nil || late != "" {
+		return errors.Join(write(out, late), err)
 	}
 	bs := r.bs
 	in := inScope(bs.all, s.ID)
@@ -285,10 +288,11 @@ func (f facts) state(ctx context.Context, b bead) string {
 }
 
 // readPRs reads the PR of each closed bead of bs that no merged PR read so
-// far names, eight at once. They share one mergedWait, as an epic's many
-// beads, each slow, would add up to minutes.
+// far names, eight at once. They share one mergedWait for each 40 of them,
+// as each takes about 2s, and many slow ones would add up to minutes.
 func (f facts) readPRs(ctx context.Context, bs []bead) {
-	ctx, cancel := mergedRead(ctx)
+	wait := mergedWait * time.Duration(1+len(bs)/40)
+	ctx, cancel := context.WithTimeoutCause(ctx, wait, errors.New("no answer in "+wait.String()))
 	defer cancel()
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -389,7 +393,7 @@ func dkChildren(all []bead) map[string]bool {
 func repoStatus(ctx context.Context, common string, out io.Writer, verbose bool) error {
 	r, err := readStatus(ctx)
 	if err != nil {
-		return err
+		return errors.Join(write(out, lateLines("status", r.allLate, r.readyLate, r.openLate)), err)
 	}
 	bs, open, dkChild := r.bs, r.open, dkChildren(r.bs.all)
 	var lines []string
