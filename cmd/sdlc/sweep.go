@@ -554,6 +554,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				return err
 			}
 		}
+		if limit := s.status.limited(); limit != "" { // a fix in this pass hit it
+			return s.stop(out, "", limit)
+		}
 		if why != "" {
 			return s.stop(out, "", "time's up: "+why)
 		}

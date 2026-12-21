@@ -665,4 +665,7 @@ func TestScenarioSweepTriageAtUsageLimit(t *testing.T) {
 			t.Errorf("sweep %d left the bead labelled triaged:\n%s", i+1, b)
 		}
 	}
+	if out, err := w.sdlc("", "--outcomes"); err != nil || strings.Contains(out, "escalated to dk") {
+		t.Errorf("a triage the limit ended is counted as escalated: %v\n%s", err, out)
+	}
 }

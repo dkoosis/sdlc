@@ -89,7 +89,7 @@ func triageRuns() string {
 	var n, settled int
 	var cost float64
 	for _, r := range runs() {
-		if strings.HasPrefix(r.Bead, "triage-") {
+		if strings.HasPrefix(r.Bead, "triage-") && r.Outcome != "usage" { // the usage limit ended it: nothing reached dk
 			n++
 			cost += r.Cost
 			if r.Outcome == "settled" {
