@@ -19,6 +19,8 @@
 		<string>@HOME@/Projects/dk/sdlc</string>
 		<string>--tournaments</string>
 		<string>@HOME@/Projects/dk/cc-plugins</string>
+		<string>--tournaments</string>
+		<string>@HOME@/Projects/lifund/data-warehouse</string>
 	</array>
 	<key>StartInterval</key>
 	<integer>900</integer>

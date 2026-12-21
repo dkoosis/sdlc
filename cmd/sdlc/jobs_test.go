@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -245,5 +246,27 @@ func TestJobHostContract(t *testing.T) {
 	}
 	if p := jobPeriod(ctx, j.plist); p != 15*time.Minute && p != 168*time.Hour { // 15m once install.sh has loaded the one job, 168h before
 		t.Errorf("period %v from %s, want 15m or 168h", p, j.plist)
+	}
+}
+
+// TestNightlyRepos: the one job deploy/ installs runs the nightly checks in
+// each repo whose health epic they file under, lifund/data-warehouse among
+// them (dw-ywqf.8).
+func TestNightlyRepos(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("plutil reads the plist: macOS only")
+	}
+	raw, err := command(context.Background(), "plutil", "-extract", "ProgramArguments", "json", "-o", "-", "../../deploy/com.dk.sdlc-health.plist")
+	must(t, err)
+	var args []string
+	must(t, json.Unmarshal([]byte(raw), &args))
+	repos := []string{"dk/mnemd", "dk/sdlc", "dk/cc-plugins", "lifund/data-warehouse"}
+	want := make([]string, 0, 1+2*len(repos))
+	want = append(want, "@HOME@/.claude/plugins/marketplaces/sdlc/bin/sdlc-health")
+	for _, r := range repos {
+		want = append(want, "--tournaments", "@HOME@/Projects/"+r)
+	}
+	if !slices.Equal(args, want) {
+		t.Errorf("ProgramArguments\n%q\nwant\n%q", args, want)
 	}
 }
