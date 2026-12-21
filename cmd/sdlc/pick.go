@@ -348,7 +348,8 @@ func epicOf(all []bead) map[string]string {
 // on an open needs-dk bead (asksDK), since his answer may take days and
 // the epic's other beads need not wait for it (sdlc-3lyd). Any other open
 // PR holds its epic, since a bead built beside it conflicts on main
-// (sdlc-i5kk.2).
+// (sdlc-i5kk.2). Nor does a bead in progress with no claimant that waits on
+// dk, which the sweep will not take up (sdlc-ak56).
 func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bool, leftDK map[int]bool) map[string]busyBy {
 	busy := map[string]busyBy{}
 	byID := indexBeads(all)
@@ -363,7 +364,8 @@ func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bo
 				continue
 			}
 			busy[e] = busyBy{b.ID, "in PR " + p.ref(), localPR(p)}
-		} else if _, ok := busy[e]; !ok && b.Status == "in_progress" && !tried[b.ID] && !sweepGone(b.Assignee) && parkedWhy(byID, *b) == "" {
+		} else if _, ok := busy[e]; !ok && b.Status == "in_progress" && !tried[b.ID] && !sweepGone(b.Assignee) && parkedWhy(byID, *b) == "" &&
+			(b.Assignee != "" || !asksDK(all, byID, *b)) {
 			busy[e] = busyBy{id: b.ID, why: "in progress"}
 		}
 	}
@@ -485,7 +487,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 		switch bp := prFor(prs, b.ID); {
 		case bp != nil:
 			return "in PR " + bp.ref(), localPR(bp)
-		case needsDK(b) || b.Type != typeEpic && asksDK(every, known, b):
+		case needsDK(b):
 			return "waits on dk", 0
 		case strings.HasPrefix(parked, "held"):
 			return parked, 0
@@ -497,6 +499,8 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			return "triaged; waits on dk", 0
 		case slices.Contains(b.Labels, stoppedTwice):
 			return "stopped twice; build it in a session", 0
+		case b.Type != typeEpic && asksDK(every, known, b):
+			return "waits on dk", 0
 		case sib != "" && !inEpic:
 			return sib, sibPR
 		case sib != "":

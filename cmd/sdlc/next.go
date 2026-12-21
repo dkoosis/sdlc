@@ -259,9 +259,11 @@ func (s state) next() step {
 // shipped, one another actor holds, or one in skip. The banner and the
 // sweep both build from it.
 func (s state) toBuild(skip map[string]bool) (bead, bool) {
+	all := slices.Concat(s.all, s.open, s.ready)
+	byID := indexBeads(all)
 	can := func(b bead) bool {
 		_, parked := s.parkedBy(b)
-		return !parked && !needsDK(b) && !skip[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b)
+		return !parked && !asksDK(all, byID, b) && !skip[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b)
 	}
 	for i := range s.open {
 		b := s.open[i]
