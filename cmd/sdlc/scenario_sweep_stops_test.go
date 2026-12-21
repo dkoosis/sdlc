@@ -581,7 +581,7 @@ func TestScenarioSweepStopsAtUsageLimit(t *testing.T) {
 	for name, work := range map[string]string{"at once": "", "mid work": "echo x >> main.go\n"} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			_, first := w.epic()
+			epic, first := w.epic()
 			second := w.bd("create", "Two", "--silent")
 			w.script("claude", noPlugins+"cat > /dev/null\necho x >> \"$WORLD/built\"\n"+work+usageLimited)
 			got, err := w.sdlc("", "sweep", "--builders", "1")
@@ -603,6 +603,10 @@ func TestScenarioSweepStopsAtUsageLimit(t *testing.T) {
 				if !strings.Contains(b, `"status": "open"`) || strings.Contains(b, stoppedTwice) || strings.Contains(b, `"assignee"`) {
 					t.Errorf("%s is not left open and free:\n%s", id, b)
 				}
+			}
+			status, err := w.sdlc("", "status", epic)
+			if err != nil || strings.Contains(status, "stopped") {
+				t.Errorf("sdlc status calls %s stopped: %v\n%s", first, err, status)
 			}
 			notes := w.bd("comments", first, "--json") + w.bd("comments", second, "--json")
 			if kept := strings.Contains(notes, "so not counted: it changed main.go, kept on "); kept != (work != "") || strings.Contains(notes, " of 2") {
@@ -654,7 +658,7 @@ func TestScenarioSweepTriageAtUsageLimit(t *testing.T) {
 	epic, bead := w.epic()
 	w.bd("update", bead, "--add-label", stoppedTwice)
 	w.bd("comments", "add", bead, "stopped at the time limit, 2 of 2: it changed nothing.")
-	w.script("claude", noPlugins+"cat > /dev/null\necho x >> \"$WORLD/ran\"\n"+usageLimited)
+	w.script("claude", noPlugins+"cat > /dev/null\necho x >> \"$WORLD/ran\"\necho '{\"type\":\"result\",\"total_cost_usd\":0.5}'\n"+usageLimited)
 	for i := range 2 {
 		got, err := w.sdlc("", "sweep", epic)
 		ran, _ := os.ReadFile(w.dir + "/ran")
@@ -665,7 +669,30 @@ func TestScenarioSweepTriageAtUsageLimit(t *testing.T) {
 			t.Errorf("sweep %d left the bead labelled triaged:\n%s", i+1, b)
 		}
 	}
-	if out, err := w.sdlc("", "--outcomes"); err != nil || strings.Contains(out, "escalated to dk") {
-		t.Errorf("a triage the limit ended is counted as escalated: %v\n%s", err, out)
+	if out, err := w.sdlc("", "--outcomes"); err != nil || !strings.Contains(out, "triage runs: 2, 0 settled, 0 escalated to dk, 2 ended by the usage limit, $1.00") {
+		t.Errorf("want the triages the limit ended counted as that, with their cost: %v\n%s", err, out)
+	}
+}
+
+// A builder still being set up when another hits the usage limit is not
+// started, and its bead too goes back open (sdlc-e5pl).
+func TestScenarioSweepUsageLimitSideBySide(t *testing.T) {
+	w := newWorld(t)
+	ids := w.epics(nil, 1, 1)
+	// the second builder reads its plugins until the first has hit the limit
+	w.script("claude", `case "$*" in plugin*--json) if ! mkdir "$WORLD/first" 2>/dev/null; then
+  touch "$WORLD/second"; i=0; while [ ! -e "$WORLD/hit" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; sleep 2; fi; echo '[]'; exit;; plugin*) exit;; esac
+cat > /dev/null; echo x >> "$WORLD/built"
+i=0; while [ ! -e "$WORLD/second" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; touch "$WORLD/hit"
+`+usageLimited)
+	got, err := w.sdlc("", "sweep", "--builders", "2")
+	built, _ := os.ReadFile(w.dir + "/built")
+	if err != nil || strings.Count(got, ": building, limit ") != 2 || string(built) != "x\n" || !strings.HasSuffix(strings.TrimSpace(got), "\n"+usageLimit+": "+usageSays) {
+		t.Fatalf("want two beads picked and one claude run; got %v, %q\n%s", err, built, got)
+	}
+	for _, id := range ids {
+		if b := w.bd("show", id, "--json"); !strings.Contains(b, `"status": "open"`) {
+			t.Errorf("%s is not open:\n%s", id, b)
+		}
 	}
 }

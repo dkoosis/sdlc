@@ -278,6 +278,10 @@ func (s Sweep) headlessRun(ctx context.Context, out io.Writer, dir, name, prompt
 		defer quiet.Stop()
 		wrap = func(f io.Writer) (io.Writer, error) { return heard{f, func() { quiet.Reset(s.Silence) }}, nil }
 	}
+	if why := s.status.limited(); why != "" { // hit by another builder while this one was set up
+		r.Outcome = "usage"
+		return why, "", r
+	}
 	run, err := runLogged(ctx, dir, log, argv, prompt, out, wrap)
 	if err != nil {
 		return "not built: " + err.Error(), "", r
