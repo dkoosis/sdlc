@@ -411,6 +411,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		most = 1 // one epic's beads build one after another
 	}
 	building, ended := map[string]bool{}, make(chan builderEnd)
+	// retried is each bead whose worktree a timeout kept from being made,
+	// picked once more: once, so a dead network ends the sweep
+	retried := map[string]bool{}
 	// halt is how the sweep ends once it starts no more builders; it runs
 	// once those running have ended
 	var halt func() error
@@ -761,6 +764,20 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			starting.Unlock()
 			_ = slot.Close()
 			r := builderEnd{b: b, said: "not built: " + err.Error()}
+			// an ended sweep's work stays held, above, for the next sweep
+			if slow(err.Error()) && !retried[b.ID] && b.Status != statusInProgress {
+				retried[b.ID] = true
+				if b.Type != typeEpic {
+					unclaim(ctx, b)
+				}
+				delete(building, b.ID)
+				s.status.stopped(b.ID)
+				s.status.set(func() { delete(tried, b.ID) })
+				if err := write(out, s.endLine(r)+"; tried again later in this sweep\n"); err != nil {
+					fail(err)
+				}
+				continue
+			}
 			r.err = write(out, s.endLine(r)+"\n")
 			end(r)
 			continue
