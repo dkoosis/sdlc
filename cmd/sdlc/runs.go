@@ -13,7 +13,7 @@ import (
 )
 
 // runRecord is one line of the runs file: a builder run's bead (pr-N for a fix
-// round), how it ended (done, failed, limit, silent), what it cost and when.
+// round), how it ended (done, failed, limit, silent, usage), what it cost and when.
 type runRecord struct {
 	Bead    string    `json:"bead"`
 	Outcome string    `json:"outcome"`

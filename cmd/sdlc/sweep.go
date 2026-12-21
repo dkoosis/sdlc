@@ -355,7 +355,8 @@ func (s Sweep) scopePRs(ctx context.Context) (map[int]bool, error) {
 // cannot run, with why.
 func (s Sweep) handOn() error {
 	old := selfOutdated()
-	if old == "" || s.busy { // an exec now would orphan the running builders
+	// an exec now would orphan the running builders, or forget the usage limit
+	if old == "" || s.busy || s.status.limited() != "" {
 		return nil
 	}
 	selfHandOff(sweepArgs(os.Args[1:], time.Until(s.end)))
@@ -396,7 +397,7 @@ func (s Sweep) awaitSlot(ctx context.Context) (*os.File, error) {
 // left while it ran are answered (sdlc-sow.22), and while builders run it
 // lands a batch left to its CI once that CI ends (batchDue). Between builders it hands
 // on to a newer sdlc (handOn). It starts none while main's CI is red or
-// once a builder leaves its worktree dirty, and stops once those running
+// once a builder leaves its worktree dirty or hits the usage limit, and stops once those running
 // have ended.
 func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
 	out = &syncWriter{w: out} // builders narrate side by side
@@ -560,6 +561,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	}
 	waitedRun := 0                                              // the newer run on main the sweep said it waits for
 	for rest := time.Until(s.end); ; rest = time.Until(s.end) { // the PR pass used some
+		if why := s.status.limited(); why != "" { // it would end every builder
+			stop(why)
+		}
 		if halt != nil || leftEnded.Load() || rest <= 0 || len(building) >= most {
 			if len(building) == 0 {
 				break
@@ -707,7 +711,8 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			continue
 		}
 		starting.Lock()
-		if leftEnded.Load() { // a builder ended dirty during the checks above
+		// a builder ended dirty, or at the usage limit, during the checks above
+		if leftEnded.Load() || s.status.limited() != "" {
 			starting.Unlock()
 			_ = slot.Close()
 			continue
@@ -1021,6 +1026,8 @@ func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map
 	line := s.endLine(r)
 	d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "shipped", PR: r.n}
 	switch {
+	case !r.ok && strings.HasPrefix(r.said, usageLimit): // the account's limit, not the bead's failure
+		d.Outcome, d.Why = "waiting", "waiting: "+r.said
 	case !r.ok:
 		d.Outcome, d.Why = "failed", r.said
 	case strings.HasPrefix(r.said, deferredSaid):
@@ -1486,7 +1493,7 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) strin
 		if said := lastSaid(sweepLog("pr-" + n)); said != "" {
 			msg += "\n\nIt last said: " + said
 		}
-		_ = commitStopped(back, dir, p.Branch, msg, true) // what it could not commit, leftChanges finds
+		_ = commitStopped(back, dir, p.Branch, msg, why != usageLimit) // what it could not commit, leftChanges finds
 	}
 	if leftChanges(back, dir) {
 		return errLeft.Error()
@@ -1524,7 +1531,9 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	case unread != "":
 		seen = "; " + unread
 	}
-	if why := stopOf(fail); why != "" {
+	if why := stopOf(fail); why == usageLimit {
+		return fail + keepLimited(ctx, dir, b) + seen, 0, false
+	} else if why != "" {
 		// the sweep's end cuts only the time limit short
 		return fail + "; " + keep(ctx, dir, b, why, counted, why == atLimit && s.cutShort()) + seen, 0, false
 	}
@@ -1848,6 +1857,9 @@ step:
 				return said(outcomeLeft, left)
 			}
 			line, settled, err := s.triageRun(ctx, out, b, fmt.Sprintf("its PR #%d is refused after %d rounds of fixes: %s", p.Number, fixRounds, why), true)
+			if limit := s.status.limited(); err != nil && limit != "" { // not dk's call: the next sweep triages it
+				return said("waiting", "waiting: "+limit)
+			}
 			if err != nil {
 				line = "not triaged: " + err.Error()
 			}
@@ -1865,6 +1877,8 @@ step:
 				return said(outcomeLeft, "stopped: "+fail)
 			} else if fail == errNoSlot.Error() { // not dk's call (sdlc-vcgj)
 				return said("waiting", "waiting: "+fail+", until the sweep's time was up; its next pass answers it")
+			} else if stopOf(fail) == usageLimit { // nor is this
+				return said("waiting", "waiting: "+fail)
 			} else if fail != "" {
 				return said(outcomeLeft, "left for dk: "+fail)
 			}
@@ -2020,10 +2034,13 @@ func (s Sweep) scoped(ctx context.Context) ([]bead, map[string]bool) {
 // and not settled, so dk's, when it did neither or the run failed. It
 // records the run's cost and outcome, and says what came of it; err is bd
 // refusing the label, or too little left under --total-dollars, when no run
-// starts.
+// starts, or the usage limit, which leaves b to the next sweep's triage.
 func (s Sweep) triageRun(ctx context.Context, out io.Writer, b bead, why string, forPR bool) (said string, settled bool, err error) {
 	t := s
 	t.triage, t.Minutes, t.Dollars = true, min(s.Minutes, 10), 1
+	if limit := t.status.limited(); limit != "" {
+		return "", false, errors.New(limit)
+	}
 	if over := t.overTotal(); over != "" {
 		return "", false, errors.New(over)
 	}
@@ -2032,6 +2049,11 @@ func (s Sweep) triageRun(ctx context.Context, out io.Writer, b bead, why string,
 	}
 	before, _ := allBeads(ctx)
 	fail, _, r := t.headlessRun(ctx, out, "", "triage-"+b.ID, triagePrompt(b, s.ID, why, forPR))
+	if stopOf(fail) == usageLimit { // not triaged, so the next sweep does it
+		record(r)
+		_, err := command(context.WithoutCancel(ctx), "bd", pluginUpdate, b.ID, "--remove-label", triaged)
+		return "", false, errors.Join(errors.New(fail), err)
+	}
 	after, err := allBeads(ctx)
 	said, settled = triageSaid(b.ID, before, after, forPR)
 	switch {

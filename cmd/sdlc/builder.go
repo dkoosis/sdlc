@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -246,6 +247,9 @@ func fixPrompt(p pr, limits string, tests ...statedTest) (doing, prompt string) 
 // for s.Silence, is stopped with what it started; past s.Dollars claude
 // itself exits non-zero, a failed builder.
 func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt string) (fail, took string) {
+	if why := s.status.limited(); why != "" {
+		return why, ""
+	}
 	if why := s.overTotal(); why != "" { // a fix starts a builder too; it is not a run
 		return "not started: " + why, ""
 	}
@@ -290,6 +294,11 @@ func (s Sweep) headlessRun(ctx context.Context, out io.Writer, dir, name, prompt
 		r.Outcome, fail, took = "limit", atLimit+" ("+limitText(limit)+"), see "+log, ""
 	case err != nil && errors.Is(context.Cause(ctx), errSilent):
 		r.Outcome, fail, took = "silent", wentSilent+" ("+s.Silence.String()+"), see "+log, ""
+	case err != nil && hitUsageLimit(log) != "":
+		fail = hitUsageLimit(log)
+		s.status.set(func() { s.status.usage = fail })
+		r.Outcome = "usage"
+		return fail, "", r // it holds the builder's last words
 	case err != nil:
 		r.Outcome, fail = "failed", "the builder failed ("+err.Error()+"), see "+log+took
 	}
@@ -409,10 +418,30 @@ func limitText(d time.Duration) string {
 // for s.Silence, and each note keep leaves on its bead.
 const wentSilent = "stopped when it went silent"
 
+// usageLimit starts what runBuilder says of a builder that claude's usage
+// limit ended, and the note built leaves on its bead when it had changed
+// something. The limit is the account's, not the bead's: it counts against no
+// bead or PR, and the sweep ends (sdlc-e5pl).
+const usageLimit = "stopped at the usage limit"
+
+// usageLine is how claude says it hit a usage limit, as "You've hit your weekly
+// limit · resets 9pm (America/New_York)". A spend limit's line may name no reset.
+var usageLine = regexp.MustCompile(`^You['’]ve hit your .*\blimit\b`)
+
+// hitUsageLimit is usageLimit and claude's line for it when that is the last
+// thing the failed builder that logged to log said, else "". A builder that
+// quotes the line earlier, as from its bead, did not hit the limit.
+func hitUsageLimit(log string) string {
+	if said := lastSaid(log); usageLine.MatchString(said) {
+		return usageLimit + ": " + said
+	}
+	return ""
+}
+
 // stopOf is the limit that stopped a builder whose runBuilder said fail, or
 // "" for none.
 func stopOf(fail string) string {
-	for _, why := range []string{atLimit, wentSilent, sweepEnded} {
+	for _, why := range []string{atLimit, wentSilent, usageLimit, sweepEnded} {
 		if strings.HasPrefix(fail, why) {
 			return why
 		}
@@ -486,8 +515,11 @@ func kept(ctx context.Context, dir, branch string, b bead, why string) (string, 
 			return "it changed " + strings.ReplaceAll(files, "\n", ", ") + ", kept on " + on, nil
 		}
 	}
-	return "it changed nothing", nil
+	return changedNothing, nil
 }
+
+// changedNothing is what kept says of a builder that left no work.
+const changedNothing = "it changed nothing"
 
 // sweepEnded starts the note takeUp leaves on a bead whose sweep ended
 // while its builder ran.
@@ -510,24 +542,51 @@ func takeUp(ctx context.Context, name string, b bead) error {
 	if err != nil {
 		return err
 	}
-	// no comma after sweepEnded: stopNotes counts a note that starts with a
+	return noteUncounted(ctx, b, sweepEnded, did)
+}
+
+// noteUncounted notes on b that why stopped its builder, which did did,
+// through no fault of the bead's, so stopNotes does not count it.
+func noteUncounted(ctx context.Context, b bead, why, did string) error {
+	// no comma after why: stopNotes counts a note that starts with a
 	// stop's words, a comma, and holds " of 2: ", as what the builder last
 	// said may
-	note := sweepEnded + " before its builder finished, so not counted: " + did + "."
+	note := why + " before its builder finished, so not counted: " + did + "."
 	if said := lastSaid(sweepLog(b.ID)); said != "" {
 		note += " It last said: " + said
 	}
-	_, err = command(ctx, "bd", "comments", "add", b.ID, note)
+	_, err := command(ctx, "bd", "comments", "add", b.ID, note)
 	return err
 }
 
+// keepLimited saves the work of b's builder, which the usage limit ended in
+// dir, as keep does, but counts no stop: b is noted only when there is work
+// for its next builder to go on from, and runOne gives it back. It returns
+// what the sweep's line adds of it.
+func keepLimited(ctx context.Context, dir string, b bead) string {
+	ctx = context.WithoutCancel(ctx)
+	named, cancel := context.WithTimeout(ctx, 30*time.Second) // as keep's
+	defer cancel()
+	did, _ := kept(ctx, dir, startName(named, b), b, usageLimit)
+	if did == changedNothing {
+		return ""
+	}
+	if err := noteUncounted(ctx, b, usageLimit, did); err != nil {
+		did += "; not noted: " + err.Error()
+	}
+	return "; " + did
+}
+
 // fixStops is how many wip commits builders fixing a PR a limit stopped left
-// on the branch in dir, and whether its last commit is one.
+// on the branch in dir, and whether its last commit is one. One the usage
+// limit stopped is not counted.
 func fixStops(ctx context.Context, dir string) (stops int, onTop bool) {
 	subjects, _ := command(ctx, "git", "-C", dir, "log", "--format=%s", "refs/remotes/origin/main..HEAD")
 	for i, subject := range strings.Split(subjects, "\n") {
 		if strings.HasPrefix(subject, "wip: PR #") {
-			stops++
+			if !strings.HasSuffix(subject, usageLimit) {
+				stops++
+			}
 			onTop = onTop || i == 0
 		}
 	}
