@@ -130,7 +130,7 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 
 // epic says where the epic s.ID stands.
 func (s Status) epic(ctx context.Context, out io.Writer) error {
-	f := facts{ready: map[string]bool{}, blocked: map[string][]string{}, branch: map[string]string{}, alone: map[string]beadRead{}, gates: map[int]string{}, notesLeft: new(statusWait())}
+	f := facts{ready: map[string]bool{}, blocked: map[string][]string{}, branch: map[string]string{}, alone: map[string]beadRead{}, notesLeft: new(statusWait())}
 	var blocked []struct {
 		ID string   `json:"id"`
 		By []string `json:"blocked_by"`
@@ -202,9 +202,7 @@ func (s Status) epic(ctx context.Context, out io.Writer) error {
 			inReview = append(inReview, *p)
 		}
 	}
-	for i, g := range gateReasons(ctx, inReview) { // side by side, as repoStatus reads them
-		f.gates[inReview[i].Number] = g
-	}
+	f.gates = gateReasons(ctx, inReview) // side by side, as repoStatus reads them
 	for i := range mine {
 		b := &mine[i]
 		st := f.state(ctx, *b)
@@ -435,7 +433,7 @@ func repoStatus(ctx context.Context, common string, out io.Writer, verbose bool)
 	lines = append(lines, uncheckedCuts(bs.all)...)
 	gates := gateReasons(ctx, open)
 	for i := range open {
-		lines = append(lines, "open PR: "+open[i].ref()+" "+open[i].Title+gates[i])
+		lines = append(lines, "open PR: "+open[i].ref()+" "+open[i].Title+gates[open[i].Number])
 	}
 	if r.openLate != "" {
 		lines = append(lines, "open PRs: "+r.openLate+", so a bead to build may have one")
@@ -480,12 +478,19 @@ func gateReason(ctx context.Context, p pr) string {
 	return "; sdlc/gate fails: " + strings.TrimSpace(text)
 }
 
-// gateReasons is gateReason for each of prs, read side by side.
-func gateReasons(ctx context.Context, prs []pr) []string {
-	out := make([]string, len(prs))
+// gateReasons is gateReason for each of prs, by number, read side by side.
+func gateReasons(ctx context.Context, prs []pr) map[int]string {
+	out := map[int]string{}
+	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for i := range prs {
-		wg.Go(func() { out[i] = gateReason(ctx, prs[i]) })
+		p := prs[i]
+		wg.Go(func() {
+			r := gateReason(ctx, p)
+			mu.Lock()
+			defer mu.Unlock()
+			out[p.Number] = r
+		})
 	}
 	wg.Wait()
 	return out
