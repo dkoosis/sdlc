@@ -63,20 +63,23 @@ lint: ## golangci-lint, whatever version is installed
 	$(HEAVY) golangci-lint run ./...
 
 # -short skips the scenarios: each runs the real bd about 30 times, and all
-# of them take about 4 minutes. CI runs them on each PR (scenarios) and daily (audit).
+# of them take about 21 minutes on one CI runner. CI runs them on each PR (scenarios) and daily (audit).
 test: ## go test -short: the unit tests, not the scenarios
 	$(HEAVY) go test -short $(if $(CI),-count=1,) ./...
 
 # Every test, the scenarios too, without the race detector: what CI runs on each PR
-# that changes code, after check, so a PR that changes their output fails its own CI.
-scenarios: ## Every test, the scenarios too, no race (about 4 minutes); CI runs it on each PR
-	$(HEAVY) go test -count=1 -timeout 30m ./...
+# that changes code, beside check, so a PR that changes their output fails its own CI.
+# SHARD=2/6 runs the second of six shares of them; CI runs the six at once, 3 to 6
+# minutes each, where all of them on one of its runners take about 21 (2026-12-21).
+scenarios: ## Every test, the scenarios too, no race (21 minutes on one CI runner; SHARD=I/N runs a share); CI runs it on each PR
+	@run=$$(bash scripts/shard '$(SHARD)'); \
+	$(HEAVY) go test -count=1 -timeout 30m -run "$$run" ./...
 
 # Every test, the scenarios too, under the race detector, uncached. go test's default
 # 10m timeout panics when several worktrees run this at once (sdlc-74o): the scenarios
 # queue for the machine's test slots.
-race: ## Every test, the scenarios too, under the race detector (about 4 minutes)
-	@echo "=== race: the scenarios take about 4 minutes (longer beside other runs) and print nothing until done ==="
+race: ## Every test, the scenarios too, under the race detector (about 18 minutes on a CI runner)
+	@echo "=== race: the scenarios take about 18 minutes on a CI runner (longer beside other runs) and print nothing until done ==="
 	$(HEAVY) go test -race -count=1 -timeout 30m ./...
 
 # Runs each Fuzz function it finds, FUZZTIME apiece.
