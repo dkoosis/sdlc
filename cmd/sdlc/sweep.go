@@ -676,7 +676,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			landed, held, err := s.landElsewhere(ctx, out, waited)
 			if err != nil {
 				return err
-			} else if landed {
+			} else if landed || s.status.limited() != "" {
 				continue
 			}
 			stuck = append(stuck, held...)
@@ -1284,6 +1284,9 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 		ran, err := commandIn(ctx, dir, self, args...)
 		said := strings.TrimSpace(ran)
 		for line := range strings.Lines(ran) {
+			if strings.HasPrefix(line, usageLimit+": ") { // the account's limit, so this sweep's too
+				s.status.set(func() { s.status.usage = strings.TrimSpace(line) })
+			}
 			if strings.HasPrefix(line, "#"+n+" ") {
 				said = strings.TrimSpace(strings.TrimPrefix(line, "#"+n+" "+p.Title+": "))
 			}
@@ -1307,6 +1310,9 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 		seen[key] = said
 		if err := write(out, head+strings.TrimSpace(said)+"\n"); err != nil {
 			return landed, stuck, err
+		}
+		if s.status.limited() != "" {
+			break
 		}
 	}
 	return landed, stuck, nil
@@ -1496,7 +1502,10 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) strin
 		if said := lastSaid(sweepLog("pr-" + n)); said != "" {
 			msg += "\n\nIt last said: " + said
 		}
-		_ = commitStopped(back, dir, p.Branch, msg, why != usageLimit) // what it could not commit, leftChanges finds
+		// at the usage limit, with nothing left to commit, only a fix not
+		// yet pushed is marked: its next builder is told to push it
+		ahead, _ := command(back, "git", "-C", dir, "log", "--format=%h", "refs/remotes/origin/"+p.Branch+"..HEAD")
+		_ = commitStopped(back, dir, p.Branch, msg, why != usageLimit || ahead != "") // what it could not commit, leftChanges finds
 	}
 	if leftChanges(back, dir) {
 		return errLeft.Error()

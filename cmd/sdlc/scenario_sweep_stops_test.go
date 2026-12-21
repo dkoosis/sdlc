@@ -633,21 +633,28 @@ func TestScenarioSweepStopsAtUsageLimit(t *testing.T) {
 // and leaves nothing for dk; a sweep that builds nothing ends on the limit
 // too (sdlc-e5pl).
 func TestScenarioSweepFixAtUsageLimit(t *testing.T) {
-	w := newWorld(t)
-	w.branch()
-	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
-	w.write("gh/pr-view-5", strings.Replace(pull(5, ""), "SUCCESS", "FAILURE", 1))
-	w.script("claude", noPlugins+"cat > \"$WORLD/prompt\"\necho x >> main.go\n"+usageLimited)
-	for i := range 3 { // a third fix runs only while none counts
-		_ = os.Remove(w.dir + "/prompt")
-		got, err := w.sdlc("", "sweep", "-t", "0")
-		prompt, _ := os.ReadFile(w.dir + "/prompt")
-		if err != nil || len(prompt) == 0 || strings.Contains(got, "left for dk") || !strings.HasSuffix(strings.TrimSpace(got), "\n"+usageLimit+": "+usageSays) {
-			t.Fatalf("sweep %d: %v, prompt %q\n%s", i+1, err, prompt, got)
-		}
-		if told := strings.Contains(string(prompt), "An earlier builder was stopped"); told != (i > 0) {
-			t.Errorf("sweep %d: told of the kept work: %v", i+1, told)
-		}
+	for name, work := range map[string]string{
+		"not committed": "",
+		"not pushed":    "git commit -q --no-verify -am 'fix: x'\n", // its next builder is told to push it
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.branch()
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+			w.write("gh/pr-view-5", strings.Replace(pull(5, ""), "SUCCESS", "FAILURE", 1))
+			w.script("claude", noPlugins+"cat > \"$WORLD/prompt\"\necho x >> main.go\n"+work+usageLimited)
+			for i := range 3 { // a third fix runs only while none counts
+				_ = os.Remove(w.dir + "/prompt")
+				got, err := w.sdlc("", "sweep", "-t", "0")
+				prompt, _ := os.ReadFile(w.dir + "/prompt")
+				if err != nil || len(prompt) == 0 || strings.Contains(got, "left for dk") || !strings.HasSuffix(strings.TrimSpace(got), "\n"+usageLimit+": "+usageSays) {
+					t.Fatalf("sweep %d: %v, prompt %q\n%s", i+1, err, prompt, got)
+				}
+				if told := strings.Contains(string(prompt), "An earlier builder was stopped"); told != (i > 0) {
+					t.Errorf("sweep %d: told of the kept work: %v", i+1, told)
+				}
+			}
+		})
 	}
 }
 
