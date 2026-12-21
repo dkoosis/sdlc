@@ -35,6 +35,7 @@ type progress struct {
 	Rounds map[int]int     `json:"rounds,omitempty"`
 	Tried  map[string]bool `json:"tried,omitempty"`
 	ledger string          // --total-spent: the file each spend is added to as well
+	usage  string          // the usage limit a builder hit, as hitUsageLimit says it; "" for none
 	mu     *sync.Mutex     // its builders spend side by side; nil in a copy read back
 }
 
@@ -171,6 +172,13 @@ func (p *progress) spend(cost float64) {
 	if p.ledger != "" && cost > 0 {
 		_ = os.WriteFile(p.ledger, []byte(strconv.FormatFloat(readSpent(p.ledger)+cost, 'f', -1, 64)), 0o600)
 	}
+}
+
+// limited is the usage limit one of the sweep's builders hit, "" for none:
+// it stops every builder after it, so the sweep starts no more (sdlc-e5pl).
+func (p *progress) limited() string {
+	defer p.hold()()
+	return p.usage
 }
 
 // hold locks p until the func it returns is called; a progress made

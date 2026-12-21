@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -33,7 +35,75 @@ type facts struct {
 	byID           map[string]bead
 	blocked        map[string][]string
 	open, merged   []pr
-	branch         map[string]string // each bead's local branch, <id>-…
+	branch         map[string]string   // each bead's local branch, <id>-…
+	mergedUnread   string              // why merged was not read, "" when it was
+	alone          map[string]beadRead // each closed bead's own read (readPRs)
+	refsLate       string              // why branch was not read, "" when it was
+	notesLeft      *time.Duration      // what is left of the time all the beads' stop notes share
+}
+
+// beadRead is a closed bead's PR, nil for none, and why it could not be read.
+type beadRead struct {
+	pr     *pr
+	unread string
+}
+
+// statusWait is how long status waits for one read.
+func statusWait() time.Duration { return 4 * sourceWait }
+
+// inTime runs read, whose program is name, for at most statusWait: bd list takes up to 6s while a sweep runs, and waits without
+// end while another bd holds the store's lock (sdlc-hs9g). late says a read
+// was given up on, "not read: <why>"; any other failure is err.
+func inTime(ctx context.Context, name string, read func(context.Context) error) (late string, err error) {
+	wait := statusWait()
+	ctx, cancel := context.WithTimeoutCause(ctx, wait, errors.New(name+": no answer in "+wait.String()))
+	defer cancel()
+	if err = read(ctx); err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return "not read: " + why(ctx, err), nil
+	}
+	return "", err
+}
+
+// statusReads is what both forms of Status read of bd and GitHub, side by
+// side, each with why it was given up on, "" when it answered.
+type statusReads struct {
+	bs                           beads
+	open                         []pr
+	allLate, readyLate, openLate string
+}
+
+// lateLines is a line for each of lates that is not "", after what.
+func lateLines(what string, lates ...string) string {
+	var lines strings.Builder
+	for _, l := range lates {
+		if l != "" {
+			lines.WriteString(what + ": " + l + "\n")
+		}
+	}
+	return lines.String()
+}
+
+func readStatus(ctx context.Context) (r statusReads, err error) {
+	var wg sync.WaitGroup
+	var allErr, readyErr, openErr error
+	wg.Go(func() {
+		r.allLate, allErr = inTime(ctx, "bd list", func(ctx context.Context) (err error) {
+			r.bs.all, err = allBeads(ctx)
+			return err
+		})
+	})
+	wg.Go(func() {
+		r.readyLate, readyErr = inTime(ctx, "bd ready", func(ctx context.Context) error {
+			return bdJSON(ctx, &r.bs.ready, "ready", "--limit", "0")
+		})
+	})
+	wg.Go(func() {
+		r.openLate, openErr = inTime(ctx, "gh pr list", func(ctx context.Context) error {
+			return ghJSON(ctx, &r.open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body")
+		})
+	})
+	wg.Wait()
+	return r, errors.Join(allErr, readyErr, openErr)
 }
 
 func (s Status) run(ctx context.Context, out io.Writer) error {
@@ -43,35 +113,57 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 	if s.Sweep {
 		return write(out, strings.Join(sweepBoard(ctx), "\n")+"\n")
 	}
-	bs, err := readBeads(ctx)
-	if err != nil {
-		return err
+	// the sweep's line comes from files and the process table, so it prints
+	// before bd or GitHub is asked
+	common, sweep := sweepLine(ctx)
+	if s.ID == "" || sweep != noSweep {
+		if err := write(out, sweep+"\n"); err != nil {
+			return err
+		}
 	}
 	if s.ID == "" {
-		return repoStatus(ctx, bs, out, s.Verbose)
+		return repoStatus(ctx, common, out, s.Verbose)
 	}
-	in := inScope(bs.all, s.ID)
-	if len(in) == 0 {
-		return bdJSON(ctx, &[]bead{}, "show", s.ID)
-	}
-	if e := indexBeads(bs.all)[s.ID]; e.Type != typeEpic {
-		return fmt.Errorf("%s is a %s, not an epic: bd show %s says where it stands", s.ID, e.Type, s.ID)
-	}
-	f := facts{ready: map[string]bool{}, blocked: map[string][]string{}, branch: map[string]string{}, byID: indexBeads(bs.all)}
+	return s.epic(ctx, out)
+}
+
+// epic says where the epic s.ID stands.
+func (s Status) epic(ctx context.Context, out io.Writer) error {
+	f := facts{ready: map[string]bool{}, blocked: map[string][]string{}, branch: map[string]string{}, alone: map[string]beadRead{}, notesLeft: new(statusWait())}
 	var blocked []struct {
 		ID string   `json:"id"`
 		By []string `json:"blocked_by"`
 	}
-	if err := bdJSON(ctx, &blocked, "blocked"); err != nil {
+	var blockedLate string
+	var blockedErr error
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		blockedLate, blockedErr = inTime(ctx, "bd blocked", func(ctx context.Context) error { return bdJSON(ctx, &blocked, "blocked") })
+	})
+	wg.Go(func() { f.merged, f.mergedUnread = mergedPRs(ctx) }) // a bead it misses is read alone (readPRs)
+	r, err := readStatus(ctx)
+	wg.Wait()
+	// each of these settles a bead's state, so without one no bead's is said
+	late := lateLines(s.ID, r.allLate, r.readyLate, blockedLate, r.openLate)
+	if err := errors.Join(err, blockedErr); err != nil || late != "" {
+		return errors.Join(write(out, late), err)
+	}
+	bs := r.bs
+	in := inScope(bs.all, s.ID)
+	if len(in) == 0 {
+		late, err := inTime(ctx, "bd show", func(ctx context.Context) error { return bdJSON(ctx, &[]bead{}, "show", s.ID) })
+		if late != "" {
+			return write(out, s.ID+": "+late+"\n")
+		}
 		return err
 	}
+	if e := indexBeads(bs.all)[s.ID]; e.Type != typeEpic {
+		return fmt.Errorf("%s is a %s, not an epic: bd show %s says where it stands", s.ID, e.Type, s.ID)
+	}
+	f.byID, f.open, f.dkChild = indexBeads(bs.all), r.open, dkChildren(bs.all)
 	for _, b := range blocked {
 		f.blocked[b.ID] = b.By
 	}
-	if f.open, f.dkChild, err = openAndDK(ctx, bs.all); err != nil {
-		return err
-	}
-	f.merged, _ = mergedPRs(ctx) // a bead it misses is read alone (beadPR)
 	for i := range bs.ready {
 		f.ready[bs.ready[i].ID] = true
 	}
@@ -83,7 +175,11 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 		}
 	}
 	slices.SortStableFunc(mine, func(a, b bead) int { return strings.Compare(a.CreatedAt, b.CreatedAt) })
-	refs, _ := command(ctx, "git", "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads")
+	var refs string
+	f.refsLate, _ = inTime(ctx, "git for-each-ref", func(ctx context.Context) error {
+		refs, _ = command(ctx, "git", "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads")
+		return ctx.Err()
+	})
 	for r := range strings.FieldsSeq(refs) {
 		for i := range mine {
 			if strings.HasPrefix(r, mine[i].ID+"-") {
@@ -92,6 +188,13 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 		}
 	}
 	lines, landed := []string{}, 0
+	if f.refsLate != "" {
+		lines = append(lines, "branches: "+f.refsLate)
+	}
+	if f.mergedUnread != "" {
+		lines = append(lines, "not read: "+f.mergedUnread)
+	}
+	f.readPRs(ctx, mine)
 	for i := range mine {
 		b := &mine[i]
 		st := f.state(ctx, *b)
@@ -100,7 +203,13 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 		}
 		lines = append(lines, b.ID+" "+b.Title+": "+st)
 	}
-	lines = append(lines, f.stranded(ctx, mine)...)
+	strandedLate, _ := inTime(ctx, "git", func(ctx context.Context) error {
+		lines = append(lines, f.stranded(ctx, mine)...)
+		return ctx.Err()
+	})
+	if strandedLate != "" {
+		lines = append(lines, "work not on GitHub: "+strandedLate)
+	}
 	n, cost := runsOf(in, s.ID)
 	e := indexBeads(bs.all)[s.ID]
 	head := fmt.Sprintf("%s %s: %d of %d landed, %d runs, $%.2f so far", e.ID, e.Title, landed, len(mine), n, cost)
@@ -122,17 +231,21 @@ var dropped = regexp.MustCompile(`(?i)^(won'?t\b|wontfix\b|duplicate\b|supersede
 // blocked, deferred to a date; else unknown, with what is missing. A claim held by a sweep that has ended is free.
 func (f facts) state(ctx context.Context, b bead) string {
 	if b.Status == statusClosed {
-		p := prFor(f.merged, b.ID)
+		p, unread := prFor(f.merged, b.ID), ""
 		if p == nil {
-			p, _ = beadPR(ctx, b, time.Time{})
+			p, unread = f.alone[b.ID].pr, f.alone[b.ID].unread
 		}
 		if p != nil && (p.State == "" || p.State == prMerged) {
 			return "landed as " + p.ref()
 		}
-		if r := strings.TrimSpace(b.CloseReason); p == nil && r != "" && r != "Closed" {
-			if dropped.MatchString(r) {
-				return "closed, not built: " + r
-			}
+		r := strings.TrimSpace(b.CloseReason)
+		if p == nil && dropped.MatchString(r) {
+			return "closed, not built: " + r
+		}
+		if unread != "" {
+			return "closed, " + unread // "its PR on GitHub not read: …"
+		}
+		if p == nil && r != "" && r != "Closed" {
 			return "landed with no PR: " + r // its result posted, as bead text or a reading
 		}
 		return "unknown: closed, but no merged PR names it"
@@ -149,7 +262,11 @@ func (f facts) state(ctx context.Context, b bead) string {
 	if by := holdOf(f.byID, b); by != "" {
 		return holdWhy(b, by)
 	}
-	if last, _ := stopNotes(ctx, b.ID); last != "" {
+	last, late := f.stopNote(ctx, b.ID)
+	if late != "" {
+		return late
+	}
+	if last != "" && stopOf(last) != usageLimit { // that limit is the account's, not the bead's
 		why, _, _ := strings.Cut(last, ":")
 		return why
 	}
@@ -160,12 +277,59 @@ func (f facts) state(ctx context.Context, b bead) string {
 		return "blocked by " + strings.Join(f.blocked[b.ID], ", ")
 	case b.Status == statusInProgress && (b.Assignee != "" || f.branch[b.ID] != ""):
 		return "ready"
+	case b.Status == statusInProgress && f.refsLate != "":
+		return "in progress, its branch " + f.refsLate
 	case b.Status == statusInProgress:
 		return "unknown: in progress, but no claim, branch or worktree"
 	case b.DeferUntil != "":
 		return "deferred until " + deferDate(b.DeferUntil)
 	}
 	return "unknown: " + b.Status + ", but neither ready nor blocked"
+}
+
+// readPRs reads the PR of each closed bead of bs that no merged PR read so
+// far names, eight at once. They share one mergedWait for each 40 of them,
+// as each takes about 2s, and many slow ones would add up to minutes.
+func (f facts) readPRs(ctx context.Context, bs []bead) {
+	wait := mergedWait * time.Duration(1+len(bs)/40)
+	ctx, cancel := context.WithTimeoutCause(ctx, wait, errors.New("no answer in "+wait.String()))
+	defer cancel()
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	slots := make(chan struct{}, 8)
+	for i := range bs {
+		b := bs[i]
+		if b.Status != statusClosed || prFor(f.merged, b.ID) != nil {
+			continue
+		}
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			p, unread := beadPR(ctx, b, time.Time{})
+			if p == nil && unread == "" {
+				unread = f.mergedUnread // its PR may be in another repo, which only that read sees
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			f.alone[b.ID] = beadRead{p, unread}
+		})
+	}
+	wg.Wait()
+}
+
+// stopNote is the last stop note on bead id, or late, why bd did not say in
+// time. All the beads' reads share one statusWait, as an epic's many beads,
+// each slow, would add up to minutes.
+func (f facts) stopNote(ctx context.Context, id string) (last, late string) {
+	began := time.Now()
+	ctx, cancel := context.WithTimeoutCause(ctx, *f.notesLeft, errors.New("bd comments: no answer in "+statusWait().String()))
+	defer cancel()
+	last, _ = stopNotes(ctx, id)
+	*f.notesLeft -= time.Since(began)
+	if ctx.Err() != nil {
+		return "", "not read: " + why(ctx, ctx.Err())
+	}
+	return last, ""
 }
 
 // deferDate is a bead's defer_until as the local day bd shows, else its
@@ -208,35 +372,37 @@ func plural(n int, thing string) string {
 	return fmt.Sprintf("%d %ss", n, thing)
 }
 
-// openAndDK reads the repo's open PRs, and marks each bead with an open
-// needs-dk bead under it: both Status.run and repoStatus need them.
-func openAndDK(ctx context.Context, all []bead) ([]pr, map[string]bool, error) {
-	var open []pr
-	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body"); err != nil {
-		return nil, nil, err
-	}
+// dkChildren marks each bead with an open needs-dk bead under it.
+func dkChildren(all []bead) map[string]bool {
 	dkChild := map[string]bool{}
 	for i := range all {
 		if needsDK(all[i]) && all[i].Status != statusClosed {
 			dkChild[all[i].Parent] = true
 		}
 	}
-	return open, dkChild, nil
+	return dkChild
 }
 
-// repoStatus says where the repo stands, changing nothing: first the
-// running sweep's bead, its step and how long it has run, in one line;
-// then each bead still to build, ready and not waiting on dk (its own
+// repoStatus says where the repo whose common dir is common stands, after
+// its sweep's line, changing nothing: each bead still to build, ready and not waiting on dk (its own
 // label or an open needs-dk bead under it), not held, with no PR open; then each
 // bead or epic labelled hold, with the question that holds it; then each
 // epic held for dk's review of its words; then each open PR; then each
-// proposal for Bruce.
-func repoStatus(ctx context.Context, bs beads, out io.Writer, verbose bool) error {
-	open, dkChild, err := openAndDK(ctx, bs.all)
+// proposal for Bruce. A read of bd or GitHub given up on is a line that
+// says so in place of what it would have told.
+func repoStatus(ctx context.Context, common string, out io.Writer, verbose bool) error {
+	r, err := readStatus(ctx)
 	if err != nil {
-		return err
+		return errors.Join(write(out, lateLines("status", r.allLate, r.readyLate, r.openLate)), err)
 	}
-	lines := []string{sweepLine(ctx)}
+	bs, open, dkChild := r.bs, r.open, dkChildren(r.bs.all)
+	var lines []string
+	if r.allLate != "" {
+		lines, bs.ready = append(lines, "beads: "+r.allLate), nil // a ready bead's hold or question is not known
+	}
+	if r.readyLate != "" {
+		lines = append(lines, "to build: "+r.readyLate)
+	}
 	byID := indexBeads(bs.all)
 	for i := range bs.ready {
 		b, ok := byID[bs.ready[i].ID]
@@ -260,8 +426,13 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer, verbose bool) erro
 	for i := range open {
 		lines = append(lines, "open PR: "+open[i].ref()+" "+open[i].Title)
 	}
-	lines = append(lines, proposals(ctx, bs.all)...)
-	if common, err := commonDir(ctx); err == nil {
+	if r.openLate != "" {
+		lines = append(lines, "open PRs: "+r.openLate+", so a bead to build may have one")
+	}
+	if r.allLate == "" { // else a proposal a bead cites would read as new
+		lines = append(lines, proposals(ctx, bs.all)...)
+	}
+	if common != "" {
 		repo := filepath.Dir(common)
 		plain := plainHealth(repo, time.Now())
 		if plain != "" {
@@ -270,6 +441,9 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer, verbose bool) erro
 		if h := healthLine(repo); h != "" && (plain == "" || verbose) {
 			lines = append(lines, h)
 		}
+	}
+	if len(lines) == 0 {
+		return nil
 	}
 	return write(out, strings.Join(lines, "\n")+"\n")
 }
@@ -362,13 +536,22 @@ func sweepRunning(common string) (progress, bool) {
 	return p, true
 }
 
-// sweepLine is the repo's sweep in one line: what it is on and for how
-// long, its pid and output file, else that none is running.
-func sweepLine(ctx context.Context) string {
+// noSweep is the sweep's line when none runs.
+const noSweep = "sweep: none running"
+
+// sweepLine is the repo's common dir, "" outside one, and its sweep in one
+// line: what it is on and for how long, its pid and output file, else that
+// none is running. git and lsof share one sourceWait, so it comes within 5s.
+func sweepLine(ctx context.Context) (common, line string) {
+	ctx, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
 	common, err := commonDir(ctx)
+	if err != nil && ctx.Err() != nil {
+		return "", "sweep: not read: git: " + why(ctx, err)
+	}
 	p, running := sweepRunning(common)
 	if err != nil || !running {
-		return "sweep: none running"
+		return common, noSweep
 	}
 	var steps []string
 	for _, d := range append(slices.Clone(p.Builders), prStep(p.Doing)...) {
@@ -386,9 +569,9 @@ func sweepLine(ctx context.Context) string {
 	}
 	where := " (" + sweepProcess(ctx, p.PID) + ")"
 	if len(steps) == 0 {
-		return "sweep: running, between beads" + where
+		return common, "sweep: running, between beads" + where
 	}
-	return "sweep: " + strings.Join(steps, "; ") + where
+	return common, "sweep: " + strings.Join(steps, "; ") + where
 }
 
 // boardDone is how many done items the board shows.
@@ -416,7 +599,7 @@ func sweepBoard(ctx context.Context) []string {
 	common, err := commonDir(ctx)
 	p, running := sweepRunning(common)
 	if err != nil || !running {
-		return []string{"sweep: none running"}
+		return []string{noSweep}
 	}
 	now := time.Now()
 	quiet := time.Duration(-1)
@@ -497,6 +680,8 @@ func sweepProcess(ctx context.Context, pid int) string {
 		return fmt.Sprintf("pid %d, output %s", pid, path)
 	case piped:
 		return fmt.Sprintf("pid %d, output to a pipe or terminal", pid)
+	case ctx.Err() != nil:
+		return fmt.Sprintf("pid %d, output file not read: lsof: %s", pid, why(ctx, ctx.Err()))
 	}
 	return fmt.Sprintf("pid %d, output file unknown", pid)
 }
@@ -622,7 +807,7 @@ func prStep(d *item) []item {
 // turned into a bead or declined (sdlc-d8t5). Bruce re-tags a nug he has
 // handled seen/bruce, so mnemd no longer finds it, even when its bead is in
 // another repo. None on a machine with no mnemd; when mnemd fails or does
-// not answer in sourceWait, one line says the proposals are unknown, so a
+// not answer in sourceWait, one line says they are not read, so a
 // failed read is not taken for none.
 func proposals(ctx context.Context, all []bead) []string {
 	if _, err := exec.LookPath("mnemd"); err != nil {
@@ -632,7 +817,7 @@ func proposals(ctx context.Context, all []bead) []string {
 	defer cancel()
 	raw, err := command(ctx, "mnemd", "--json", "recall", "--tag", "to/bruce", "--limit", "0")
 	if err != nil {
-		return []string{"proposals for Bruce: unknown, mnemd did not answer: " + err.Error()}
+		return []string{"proposals for Bruce: not read: mnemd: " + why(ctx, err)}
 	}
 	var lines []string
 	for l := range strings.Lines(raw) {

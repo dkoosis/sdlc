@@ -562,3 +562,144 @@ func TestScenarioSweepSaysDeferredParent(t *testing.T) {
 		t.Errorf("status offers a bead under deferred %s to build:\n%s", parent, st)
 	}
 }
+
+// usageLimited is a fake claude that ends as one at its usage limit does. Its
+// line is the one a session printed on 2026-12-19 (claude 2.1.353); no
+// contract test holds it, as only a spent account prints it.
+const (
+	usageSays    = "You've hit your weekly limit · resets 9pm (America/New_York) · out of usage credits"
+	usageLimited = `printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"You'"'"'ve hit your weekly limit · resets 9pm (America/New_York) · out of usage credits"}]}}'
+exit 1
+`
+)
+
+// A builder that hits claude's usage limit ends the sweep, with one line that
+// names the limit and its reset: no second bead is started, and neither bead
+// is marked stopped or failed, so the next sweep builds both (sdlc-e5pl). What
+// the builder had changed is kept for the next one.
+func TestScenarioSweepStopsAtUsageLimit(t *testing.T) {
+	for name, work := range map[string]string{"at once": "", "mid work": "echo x >> main.go\n"} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			epic, first := w.epic()
+			second := w.bd("create", "Two", "--silent")
+			w.script("claude", noPlugins+"cat > /dev/null\necho x >> \"$WORLD/built\"\n"+work+usageLimited)
+			got, err := w.sdlc("", "sweep", "--builders", "1")
+			built, _ := os.ReadFile(w.dir + "/built")
+			if err != nil || string(built) != "x\n" || !strings.HasSuffix(strings.TrimSpace(got), "\n"+usageLimit+": "+usageSays) {
+				t.Fatalf("want one builder, then an end that names the limit; got %v, builders %q:\n%s", err, built, got)
+			}
+			var p progress
+			data, err := os.ReadFile(w.dir + "/" + w.status())
+			must(t, err)
+			must(t, json.Unmarshal(data, &p))
+			for _, d := range p.Done {
+				if d.Outcome != "waiting" {
+					t.Errorf("%s is recorded %s, want waiting", d.ID, d.Outcome)
+				}
+			}
+			for _, id := range []string{first, second} {
+				b := w.bd("show", id, "--json")
+				if !strings.Contains(b, `"status": "open"`) || strings.Contains(b, stoppedTwice) || strings.Contains(b, `"assignee"`) {
+					t.Errorf("%s is not left open and free:\n%s", id, b)
+				}
+			}
+			status, err := w.sdlc("", "status", epic)
+			if err != nil || strings.Contains(status, "stopped") {
+				t.Errorf("sdlc status calls %s stopped: %v\n%s", first, err, status)
+			}
+			notes := w.bd("comments", first, "--json") + w.bd("comments", second, "--json")
+			if kept := strings.Contains(notes, "so not counted: it changed main.go, kept on "); kept != (work != "") || strings.Contains(notes, " of 2") {
+				t.Errorf("the notes on the beads:\n%s", notes)
+			}
+			w.script("claude", noPlugins+"cat >> \"$WORLD/prompts\"\n")
+			if got, err = w.sdlc("", "sweep", "--builders", "1"); err != nil {
+				t.Fatalf("%v\n%s", err, got)
+			}
+			prompts, _ := os.ReadFile(w.dir + "/prompts")
+			for _, id := range []string{first, second} {
+				if !strings.Contains(string(prompts), "Build bead "+id+" ") {
+					t.Errorf("the next sweep did not build %s:\n%s", id, got)
+				}
+			}
+			if told := strings.Contains(string(prompts), "Its note: "+usageLimit); told != (work != "") {
+				t.Errorf("the next builder told of kept work: %v\n%s", told, prompts)
+			}
+		})
+	}
+}
+
+// A PR's fix that hits the usage limit does not count toward its two stops
+// and leaves nothing for dk; a sweep that builds nothing ends on the limit
+// too (sdlc-e5pl).
+func TestScenarioSweepFixAtUsageLimit(t *testing.T) {
+	for name, work := range map[string]string{
+		"not committed": "",
+		"not pushed":    "git commit -q --no-verify -am 'fix: x'\n", // its next builder is told to push it
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.branch()
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+			w.write("gh/pr-view-5", strings.Replace(pull(5, ""), "SUCCESS", "FAILURE", 1))
+			w.script("claude", noPlugins+"cat > \"$WORLD/prompt\"\necho x >> main.go\n"+work+usageLimited)
+			for i := range 3 { // a third fix runs only while none counts
+				_ = os.Remove(w.dir + "/prompt")
+				got, err := w.sdlc("", "sweep", "-t", "0")
+				prompt, _ := os.ReadFile(w.dir + "/prompt")
+				if err != nil || len(prompt) == 0 || strings.Contains(got, "left for dk") || !strings.HasSuffix(strings.TrimSpace(got), "\n"+usageLimit+": "+usageSays) {
+					t.Fatalf("sweep %d: %v, prompt %q\n%s", i+1, err, prompt, got)
+				}
+				if told := strings.Contains(string(prompt), "An earlier builder was stopped"); told != (i > 0) {
+					t.Errorf("sweep %d: told of the kept work: %v", i+1, told)
+				}
+			}
+		})
+	}
+}
+
+// A triage that hits the usage limit leaves its bead untriaged, so the next
+// sweep triages it rather than leave it for dk (sdlc-e5pl).
+func TestScenarioSweepTriageAtUsageLimit(t *testing.T) {
+	w := newWorld(t)
+	epic, bead := w.epic()
+	w.bd("update", bead, "--add-label", stoppedTwice)
+	w.bd("comments", "add", bead, "stopped at the time limit, 2 of 2: it changed nothing.")
+	w.script("claude", noPlugins+"cat > /dev/null\necho x >> \"$WORLD/ran\"\necho '{\"type\":\"result\",\"total_cost_usd\":0.5}'\n"+usageLimited)
+	for i := range 2 {
+		got, err := w.sdlc("", "sweep", epic)
+		ran, _ := os.ReadFile(w.dir + "/ran")
+		if err != nil || strings.Count(string(ran), "x") != i+1 || !strings.HasSuffix(strings.TrimSpace(got), usageLimit+": "+usageSays) {
+			t.Fatalf("sweep %d: %v, runs %q\n%s", i+1, err, ran, got)
+		}
+		if b := w.bd("show", bead, "--json"); strings.Contains(b, `"`+triaged+`"`) {
+			t.Errorf("sweep %d left the bead labelled triaged:\n%s", i+1, b)
+		}
+	}
+	if out, err := w.sdlc("", "--outcomes"); err != nil || !strings.Contains(out, "triage runs: 2, 0 settled, 0 escalated to dk, 2 ended by the usage limit, $1.00") {
+		t.Errorf("want the triages the limit ended counted as that, with their cost: %v\n%s", err, out)
+	}
+}
+
+// A builder still being set up when another hits the usage limit is not
+// started, and its bead too goes back open (sdlc-e5pl).
+func TestScenarioSweepUsageLimitSideBySide(t *testing.T) {
+	w := newWorld(t)
+	ids := w.epics(nil, 1, 1)
+	// the second builder reads its plugins until the first has hit the limit
+	w.script("claude", `case "$*" in plugin*--json) if ! mkdir "$WORLD/first" 2>/dev/null; then
+  touch "$WORLD/second"; i=0; while [ ! -e "$WORLD/hit" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; sleep 2; fi; echo '[]'; exit;; plugin*) exit;; esac
+cat > /dev/null; echo x >> "$WORLD/built"
+i=0; while [ ! -e "$WORLD/second" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; touch "$WORLD/hit"
+`+usageLimited)
+	got, err := w.sdlc("", "sweep", "--builders", "2")
+	built, _ := os.ReadFile(w.dir + "/built")
+	if err != nil || strings.Count(got, ": building, limit ") != 2 || string(built) != "x\n" || !strings.HasSuffix(strings.TrimSpace(got), "\n"+usageLimit+": "+usageSays) {
+		t.Fatalf("want two beads picked and one claude run; got %v, %q\n%s", err, built, got)
+	}
+	for _, id := range ids {
+		if b := w.bd("show", id, "--json"); !strings.Contains(b, `"status": "open"`) {
+			t.Errorf("%s is not open:\n%s", id, b)
+		}
+	}
+}

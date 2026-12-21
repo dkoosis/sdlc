@@ -13,7 +13,7 @@ import (
 )
 
 // runRecord is one line of the runs file: a builder run's bead (pr-N for a fix
-// round), how it ended (done, failed, limit, silent), what it cost and when.
+// round), how it ended (done, failed, limit, silent, usage), what it cost and when.
 type runRecord struct {
 	Bead    string    `json:"bead"`
 	Outcome string    `json:"outcome"`
@@ -84,23 +84,30 @@ func records() []runRecord {
 }
 
 // triageRuns is the line --outcomes prints of the sweep's triage runs: how
-// many, settled against escalated to dk, and their cost; "" for none.
+// many, settled against escalated to dk or ended by the usage limit, and their cost; "" for none.
 func triageRuns() string {
-	var n, settled int
+	var n, settled, limited int
 	var cost float64
 	for _, r := range runs() {
 		if strings.HasPrefix(r.Bead, "triage-") {
 			n++
 			cost += r.Cost
-			if r.Outcome == "settled" {
+			switch r.Outcome {
+			case "settled":
 				settled++
+			case "usage": // the usage limit ended it: nothing reached dk
+				limited++
 			}
 		}
 	}
 	if n == 0 {
 		return ""
 	}
-	return fmt.Sprintf("triage runs: %d, %d settled, %d escalated to dk, $%.2f\n", n, settled, n-settled, cost)
+	ended := ""
+	if limited > 0 {
+		ended = fmt.Sprintf(", %d ended by the usage limit", limited)
+	}
+	return fmt.Sprintf("triage runs: %d, %d settled, %d escalated to dk%s, $%.2f\n", n, settled, n-settled-limited, ended, cost)
 }
 
 // runsOf is how many runs went to the beads in, epic's check and their

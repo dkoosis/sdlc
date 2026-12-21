@@ -83,6 +83,8 @@ happening" runs Status alone.
    headless (`claude -p` from `sdlc health`), no one
    reads the relay, so relay nothing. Act on the sweep only when it exits, from its lines and `sdlc status <epic>`. Every bead landed:
    close the epic (step 3). It ended with `time's up`: start it again.
+   It ended with `stopped at the usage limit`: ask dk nothing; start it
+   again once the reset time in that line has passed.
    The sweep itself waits for a PR's CI and checks the epic again after
    its gaps close. Any other stop (a PR held for dk, say): file the line
    that stopped it as a needs-dk bead, under the bead it holds and under
@@ -106,8 +108,9 @@ happening" runs Status alone.
    the beads still waiting unless dk asks; then relay those lines as they
    are.
 3. Close. For the backlog: each epic whose beads all landed closes as
-   below; the backlog is done when `sdlc status` names no bead to build
-   and no open PR. The epic closes only when every bead is merged, its acceptance
+   below; the backlog is done when `sdlc status` names no bead to build,
+   no open PR, and no `beads:`, `to build:` or `open PRs:` line that says
+   "not read". The epic closes only when every bead is merged, its acceptance
    holds on main, with proof from CI and the merged PRs (SPEC.md R40),
    what it built has run for real at least once since its merge, shown
    in its own record (a log or ledger row, a file it wrote, a report
