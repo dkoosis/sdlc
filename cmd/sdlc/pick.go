@@ -151,7 +151,7 @@ func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bo
 	b, ok, skipped = pickBead(st, bs.ready, prs, tried, bs.all)
 	if !ok {
 		skipped = append(skipped, kept...)
-		skipped = append(skipped, waitOnPRs(cands, prs, tried, skipped, indexBeads(bs.all), st.me)...)
+		skipped = append(skipped, waitOnPRs(bs.all, cands, prs, tried, skipped, st.me)...)
 		skipped = append(skipped, claimedPRs(cands, prs, tried, skipped, st)...)
 	}
 	return b, ok, skipped, nil
@@ -160,15 +160,15 @@ func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bo
 // waitOnPRs is each open bead of cands, not tried nor in skipped, that a
 // bead in an open PR blocks: it is in no bd ready, so without it the sweep
 // named no PR to wait on and ended while that PR's CI ran (sdlc-4ma3).
-func waitOnPRs(cands []bead, prs []pr, tried map[string]bool, skipped []item, byID map[string]bead, me string) []item {
-	named := idsOf(skipped)
+func waitOnPRs(all, cands []bead, prs []pr, tried map[string]bool, skipped []item, me string) []item {
+	named, byID := idsOf(skipped), indexBeads(all)
 	var left []item
 	for k := range cands {
 		b := &cands[k]
 		// a bead this sweep would not build however its blocker lands is
 		// not waited for: deferred, waiting on dk or held, stopped twice,
 		// in its own PR or claimed by another, or under a deferred bead
-		if b.Type == typeEpic || b.Status == statusClosed || b.Status == statusDeferred || parkedWhy(byID, *b) != "" || needsDK(*b) || tried[b.ID] || named[b.ID] ||
+		if b.Type == typeEpic || b.Status == statusClosed || b.Status == statusDeferred || parkedWhy(byID, *b) != "" || asksDK(all, byID, *b) || tried[b.ID] || named[b.ID] ||
 			slices.Contains(b.Labels, stoppedTwice) ||
 			prFor(prs, b.ID) != nil || (state{me: me}).heldElsewhere(*b) {
 			continue
@@ -392,10 +392,11 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	// a bead filed after bd list was read, as a checker files its gaps, is
 	// in bd ready alone, which is read beside it; its epic holds it too
 	known := indexBeads(all)
-	epic := epicOf(slices.Concat(all, slices.DeleteFunc(slices.Clone(ready), func(b bead) bool {
+	every := slices.Concat(all, slices.DeleteFunc(slices.Clone(ready), func(b bead) bool {
 		_, ok := known[b.ID]
 		return ok
-	})))
+	}))
+	epic := epicOf(every)
 	// a bead this sweep is building holds its epic, though it is tried
 	idle := maps.Clone(tried)
 	for id := range st.building {
@@ -431,12 +432,12 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	bs := slices.Concat(st.open, ready)
 	for k := range bs {
 		b := &bs[k]
-		if why, _ := sibling(*b); why != "" || prFor(prs, b.ID) != nil || st.heldElsewhere(*b) || slices.Contains(b.Labels, stoppedTwice) || parkedWhy(known, *b) != "" {
+		if why, _ := sibling(*b); why != "" || prFor(prs, b.ID) != nil || st.heldElsewhere(*b) || slices.Contains(b.Labels, stoppedTwice) || parkedWhy(known, *b) != "" || asksDK(every, known, *b) {
 			skip[b.ID] = true
 		}
 	}
-	for k := range all { // an ended sweep's bead, or a done epic, dk holds or has parked
-		if parkedWhy(known, all[k]) != "" {
+	for k := range all { // an ended sweep's bead, or a done epic, dk holds, is asked about or has parked
+		if parkedWhy(known, all[k]) != "" || asksDK(every, known, all[k]) {
 			skip[all[k].ID] = true
 		}
 	}
@@ -484,7 +485,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 		switch bp := prFor(prs, b.ID); {
 		case bp != nil:
 			return "in PR " + bp.ref(), localPR(bp)
-		case needsDK(b):
+		case needsDK(b) || b.Type != typeEpic && asksDK(every, known, b):
 			return "waits on dk", 0
 		case strings.HasPrefix(parked, "held"):
 			return parked, 0
