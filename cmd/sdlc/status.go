@@ -149,7 +149,7 @@ func (f facts) state(ctx context.Context, b bead) string {
 	if by := holdOf(f.byID, b); by != "" {
 		return holdWhy(b, by)
 	}
-	if last, _ := stopNotes(ctx, b.ID); last != "" {
+	if last, _ := stopNotes(ctx, b.ID); last != "" && stopOf(last) != usageLimit { // that limit is the account's, not the bead's
 		why, _, _ := strings.Cut(last, ":")
 		return why
 	}

@@ -80,6 +80,19 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	// its finding, left open, a builder answers in plugins before the
 	// merge, as for a PR of plugins' own (sdlc-ldcv)
 	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+	unposted, listed := w.dir+"/gh/pr-view-12", w.dir+"/gh/pr-view-12.posted"
+	before, err := os.ReadFile(unposted)
+	must(t, err)
+	after, err := os.ReadFile(listed)
+	must(t, err)
+	// the usage limit its builder hits in plugins is this sweep's too (sdlc-e5pl)
+	w.script("claude", noPlugins+`case "$(cat)" in *"/sdlc:findings"*) `+usageLimited+`;; *) cat "$WORLD/answer";; esac`+"\n")
+	if got, err = w.sdlc("", "sweep"); err != nil || !strings.Contains(got, "plugins#12 fix: x: not merged: #12 feat: x: waiting: "+usageLimit) || !strings.HasSuffix(got, "\n"+usageLimit+": "+usageSays) {
+		t.Fatalf("the sweep does not end on the usage limit hit in plugins: %v\n%s", err, got)
+	}
+	_ = os.Remove(w.dir + "/gh/posted") // the review that sweep posted, undone
+	w.write("gh/pr-view-12", string(before))
+	w.write("gh/pr-view-12.posted", string(after))
 	w.script("claude", noPlugins+`case "$(cat)" in *"/sdlc:findings"*) git rev-parse --show-toplevel > "$WORLD/answered"; echo '{}' > "$WORLD/gh/threads";; *) touch "$WORLD/built"; cat "$WORLD/answer";; esac`+"\n")
 	// a PR the search matched that closes no bead of this repo is not merged
 	other := `{"number":13,"title":"fix: y","url":"https://github.com/o/plugins/pull/13","headRefName":"y","baseRefName":"main","body":"Closes: zz-1\n"}`

@@ -83,6 +83,8 @@ happening" runs Status alone.
    headless (`claude -p` from `sdlc health`), no one
    reads the relay, so relay nothing. Act on the sweep only when it exits, from its lines and `sdlc status <epic>`. Every bead landed:
    close the epic (step 3). It ended with `time's up`: start it again.
+   It ended with `stopped at the usage limit`: ask dk nothing; start it
+   again once the reset time in that line has passed.
    The sweep itself waits for a PR's CI and checks the epic again after
    its gaps close. Any other stop (a PR held for dk, say): file the line
    that stopped it as a needs-dk bead, under the bead it holds and under
