@@ -21,7 +21,8 @@ jobs:
   # Always triggers, never paths/paths-ignore: a skipped workflow never reports
   # the required check context. The detect step decides docs-only on a PR; the
   # steps after it skip and check still reports green. Scheduled and dispatched
-  # runs are audits and always run. One job, so a docs-only PR bills one run.
+  # runs are audits and always run. main requires this job alone, so on a PR it
+  # also waits for the scenarios jobs and fails when one does.
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -36,24 +37,9 @@ jobs:
             echo "run_check=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          base="${{ github.event.pull_request.base.sha }}"
-          head="${{ github.event.pull_request.head.sha }}"
-          if ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            echo "run_check=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # The docs set is repo-standard's (ci-docs-skip), narrowed: skills/,
-          # spec/, SPEC.md, README.md, AGENTS.md, CLAUDE.md and REVIEWERS.md are inputs
-          # of make check's tests and budget, so they run the gate.
-          # Keep in step with docsSet and gateInputs in cmd/sdlc/ship.go.
-          # the diff is read first, so a failed git diff fails the detect step and the
-          # job (check goes red) instead of reading as an empty, docs-only diff
-          changed="$(git diff --name-only --no-renames "$base" "$head")"
-          run_check="$(printf '%s\n' "$changed" | awk '
-            $0 !~ /(\.md$|^docs\/|^\.beads\/|^\.claude\/|^\.gitignore$|^LICENSE$)/ { print "true" }
-            $0 ~ /^(skills\/|spec\/|SPEC\.md$|README\.md$|AGENTS\.md$|CLAUDE\.md$|REVIEWERS\.md$)/ { print "true" }
-          ' | sort -u)"
-          echo "run_check=${run_check:-false}" >> "$GITHUB_OUTPUT"
+          # what counts as docs (ci-docs-skip) is the script's to say
+          code="$(bash scripts/changes-code "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
+          echo "run_check=$code" >> "$GITHUB_OUTPUT"
       - name: docs-only, skip the gate
         if: steps.detect.outputs.run_check == 'false'
         run: echo "Only docs changed; reporting check without running the gate."
@@ -79,10 +65,11 @@ jobs:
           bd version
       - run: make check
         if: steps.detect.outputs.run_check != 'false' && (github.event_name == 'push' || github.event_name == 'pull_request')
-      # A PR that changes code runs the scenarios too (no race, to keep it short),
-      # so one that changes their output fails its own CI, not main overnight (R40).
-      - run: make scenarios
+      - name: the scenarios passed
         if: steps.detect.outputs.run_check != 'false' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/await-shards 6 # as many as the scenarios job's matrix
       # Skip the full audit when main has not moved since its last green
       # scheduled run (push runs never ran the audit, so only the schedule
       # counts); vuln and the gh contract tests still run, since new advisories
@@ -132,3 +119,40 @@ jobs:
           fi
           if [ "$FULL" = true ]; then make audit; else make vuln; fi # unchanged main: vuln only
           exit "$contract"
+
+  # A PR that changes code runs the scenarios too (no race, to keep it short),
+  # so one that changes their output fails its own CI, not main overnight (R40).
+  # One runner takes about 21 minutes over them, so they are split across six,
+  # beside make check: 3 to 6 minutes each (timed 2026-12-21, sdlc-n6wl).
+  scenarios:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false # one push shows every scenario that fails
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: detect
+        run: |
+          set -euo pipefail
+          code="$(bash scripts/changes-code "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
+          echo "run_check=$code" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        if: steps.detect.outputs.run_check != 'false'
+        with:
+          go-version: '1.27'
+          check-latest: true
+      - name: bd (the scenarios run the real one; the release dk runs, checked by its sha256)
+        if: steps.detect.outputs.run_check != 'false'
+        run: |
+          set -euo pipefail
+          curl -sSfL --retry 3 -o /tmp/bd.tgz https://github.com/steveyegge/beads/releases/download/v1.3.0/beads_1.3.0_linux_amd64.tar.gz
+          echo "2f92b904ecf35b607e44dc5c39229173af69c54f1183e8d709f1773540cdcf3b  /tmp/bd.tgz" | sha256sum -c -
+          tar -xzf /tmp/bd.tgz -C "$(go env GOPATH)/bin" bd
+          bd version
+      - run: make scenarios SHARD=${{ matrix.shard }}/${{ strategy.job-total }}
+        if: steps.detect.outputs.run_check != 'false'

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# scripts/shard [I/N] — print the go test -run pattern of the I'th of N shares
+# of the repo's tests, or one that matches every test when no share is named.
+# The names are dealt out in turn from go's own list, so each test is in
+# exactly one share and a new one needs no entry anywhere.
+set -euo pipefail
+share="${1:-}"
+if [[ -z "$share" ]]; then
+  echo .
+  exit 0
+fi
+if ! [[ "$share" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || ((BASH_REMATCH[1] > BASH_REMATCH[2])); then
+  echo "shard: want I/N with I from 1 to N, got $share" >&2
+  exit 2
+fi
+i="${BASH_REMATCH[1]}" n="${BASH_REMATCH[2]}"
+names="$(go test -short -list . ./...)" # -short: a list needs no scenario's setup
+pattern="$(grep -E '^(Test|Fuzz|Example)' <<<"$names" | LC_ALL=C sort -u | awk -v i="$i" -v n="$n" 'NR % n == i % n' | paste -sd '|' -)"
+if [[ -z "$pattern" ]]; then
+  echo "shard: no test in share $share" >&2
+  exit 1
+fi
+echo "^($pattern)\$"
