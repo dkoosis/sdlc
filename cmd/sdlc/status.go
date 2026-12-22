@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -279,7 +280,7 @@ func (f *facts) state(b bead) string {
 	}
 	last, read := f.notes[b.ID]
 	if !read {
-		return f.notesLate
+		return cmp.Or(f.notesLate, "building") // skipped by readNotes: its claim ended since
 	}
 	if last != "" && stopOf(last) != usageLimit { // that limit is the account's, not the bead's
 		why, _, _ := strings.Cut(last, ":")

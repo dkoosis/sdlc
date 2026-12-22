@@ -230,6 +230,11 @@ func TestScenarioStatusAnswersWhileACallHangs(t *testing.T) {
 	for i := range 80 {
 		fmt.Fprintf(&many, `{"id":"ex-m.%d","title":"old note","status":"closed","issue_type":"task","parent":"ex-m","close_reason":"Closed"},`, i)
 	}
+	claim := exec.Command("sleep", "60") // the sweep whose claim ends while status reads
+	must(t, claim.Start())
+	go func() { _ = claim.Wait() }()
+	t.Cleanup(func() { _ = claim.Process.Kill() })
+	fmt.Fprintf(&many, `{"id":"ex-c","title":"claims","status":"open","issue_type":"epic"},{"id":"ex-c.1","title":"note moves","status":"in_progress","issue_type":"task","parent":"ex-c","assignee":"sweep-%d"},{"id":"ex-c.2","title":"note shuts","status":"closed","issue_type":"task","parent":"ex-c","close_reason":"Closed"},`, claim.Process.Pid)
 	w.write("bd/all", `[{"id":"ex-m","title":"old notes","status":"open","issue_type":"epic"},`+many.String()+`{"id":"ex-e","title":"notes app","status":"open","issue_type":"epic"},
 {"id":"ex-e.0","title":"note opens","status":"in_progress","issue_type":"task","parent":"ex-e","assignee":"another"},
 {"id":"ex-e.1","title":"note saves","status":"open","issue_type":"task","parent":"ex-e"},
@@ -248,7 +253,7 @@ func TestScenarioStatusAnswersWhileACallHangs(t *testing.T) {
 		w.script(name, hang+"exec "+path+` "$@"`)
 	}
 	w.script("bd", hang+`case "$1" in list) [ "$HANG" = many ] && sleep 4; cat "$WORLD/bd/all";; ready) echo '[{"id":"ex-e.1"}]';; comments) [ "$HANG" = slow ] && sleep 12; echo '[]';; *) echo '[]';; esac`)
-	w.script("gh", `[ -z "$GH_FAILS" ] || { echo 'not signed in' >&2; exit 1; }
+	w.script("gh", fmt.Sprintf(`case "$HANG $*" in claim-ends*"--state all"*) sleep 2; kill %d 2>/dev/null; sleep 1;; esac`+"\n", claim.Process.Pid)+`[ -z "$GH_FAILS" ] || { echo 'not signed in' >&2; exit 1; }
 case "$*" in *"$HANG"*) exec sleep 60;; *"--state all"*) [ "$HANG" = slow-prs ] && sleep 3; [ "$HANG" = many ] && sleep 0.9;; esac`+"\n"+fakes["gh"])
 	common := strings.TrimSpace(w.git("rev-parse", "--path-format=absolute", "--git-common-dir"))
 	w.write("state/sdlc/sweep/"+strings.ReplaceAll(common, "/", "%")+".json",
@@ -272,6 +277,7 @@ case "$*" in *"$HANG"*) exec sleep 60;; *"--state all"*) [ "$HANG" = slow-prs ] 
 		"an epic's slow PRs":            {"slow-prs", []string{"status", "ex-e"}, "ex-e.6 note links: unknown: closed, but no merged PR names it", "not read", "", ""},
 		"an epic's many closed beads":   {"many", []string{"status", "ex-m"}, "\nex-m.79 old note: unknown: closed, but no merged PR names it", "not read", "", ""},
 		"a claimed bead's notes":        {"comments ex-e.0", []string{"status", "ex-e"}, "\nex-e.0 note opens: building\nex-e.1 note saves: ready", "not read", "", ""},
+		"a claim that ends":             {"claim-ends", []string{"status", "ex-c"}, "\nex-c.1 note moves: building\n", "not read", "", ""},
 		"an unknown id":                 {"show ex-x", []string{"status", "ex-x"}, "\nex-x: not read: bd show: no answer in 20s", "landed", "", ""},
 		"an epic's slow notes":          {"slow", []string{"status", "ex-e"}, "ex-e.1 note saves: ready\nex-e.2 note loads: not read: bd comments: no answer in 20s", "ex-e.2 note loads: unknown", "", ""},
 		"an epic's merged PRs":          {"--state merged", []string{"status", "ex-e"}, "\nnot read: merged PRs unavailable", "no merged PR names it", "", ""},
