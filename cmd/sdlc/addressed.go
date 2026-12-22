@@ -189,11 +189,18 @@ type tally struct {
 	failing               int // the scratch-copy read's findings with a failing test
 }
 
+// addressedBy is whether one of commits authored after at, when a finding
+// was left on path's line, changed path within 3 lines of it.
+func addressedBy(commits []change, path string, line int, at time.Time) bool {
+	return slices.ContainsFunc(commits, func(c change) bool { return c.at.After(at) && near(changed(c.diff, nil)[path], line) })
+}
+
 // count counts each reviewer's findings on prs. A bot's finding is a remark that is not a reply; it is addressed when a
 // commit of the PR authored after it (commits) changed its file within 3
 // lines (Bosu, Greiler and Bird 2015, with 3 for drift), else declined
 // when a reply answers it. The pre-push review's findings come from the PR body: the
-// blocking findings fixed since its first run are addressed. A paid bot
+// blocking findings fixed since its first run are addressed, and the P3s
+// the same rule counts (markFixed). A paid bot
 // is priced from its fee (bot.fee); the pre-push review from what claude reported; the
 // rest, dk's own review among them, are not priced.
 func count(prs, all []pr, remarks map[int][]remark, commits map[int][]change) tally {
@@ -233,7 +240,7 @@ func count(prs, all []pr, remarks map[int][]remark, commits map[int][]change) ta
 			name := r.reviewer()
 			found[name]++
 			switch {
-			case slices.ContainsFunc(commits[p.Number], func(c change) bool { return c.at.After(r.At) && near(changed(c.diff, nil)[r.Path], r.Line) }):
+			case addressedBy(commits[p.Number], r.Path, r.Line, r.At):
 				done[name]++
 			case slices.ContainsFunc(remarks[p.Number], func(o remark) bool { return o.ReplyTo == r.ID }):
 				declined[name]++
