@@ -407,7 +407,8 @@ func TestScenarioSweepStopsOnceOutdated(t *testing.T) {
 // lift the hold when no question is open, and nothing under a held epic
 // (sdlc-gx5b). A needs-dk question that took hold from its parent is the
 // question, not a hold (sdlc-6ioa), and any other bead that took it is
-// under its parent's line (sdlc-yq5p).
+// under its parent's line (sdlc-yq5p). That last case is the one #996 and
+// #1038 missed (R33's answer to both escapes).
 func TestScenarioSweepStatus(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
