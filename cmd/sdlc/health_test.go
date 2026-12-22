@@ -205,7 +205,7 @@ would spend at most $35.00; --dollars stops the run at $30.00 and its reviews at
 		t.Errorf("a dry run removed clutter: %d worktrees beside lib's", n)
 	}
 
-	w.write("answers/altitude", `{"findings":[{"title":"pkg/a tests assert at run() and pin each internal step of the store, so they break on refactors","severity":"P2","where":"pkg/a/a_test.go:3","problem":"It pins an internal.","fix":"Move it up.","dk_question":""}]}`)
+	w.write("answers/altitude", `{"findings":[{"title":"pkg/a tests assert at run() and pin each internal step of the store, so they break on refactors","severity":"P2","where":"pkg/a/a_test.go:3","problem":"It pins an internal.","fix":"Move it up.","dk_question":""},{"title":"--stream reports malformed lines on stderr","severity":"P2","where":"pkg/a/a.go:9","problem":"p","fix":"f","dk_question":""}]}`)
 	w.write("answers/effectiveness", `{"findings":[{"title":"PKG/A TESTS ASSERT AT RUN() AND PIN EACH INTERNAL STEP OF THE STORE, SO THEY BREAK ON REFACTORS","severity":"P2","where":"pkg/a/a_test.go:3","problem":"p","fix":"f","dk_question":""},{"title":"a nit","severity":"P3"}]}`)
 	w.write("answers/pass1", `{"findings":[{"title":"pkg/b cache drops a write","severity":"p1 ","where":"pkg/b/b.go:2","problem":"p","fix":"f","dk_question":"Keep the cache or drop it? I recommend drop."}]}`)
 	w.write("answers/arete", "I ran out of budget before the report.")
@@ -219,11 +219,11 @@ exec `+git+` "$@"`)
 	if fetches := slices.Sorted(strings.SplitSeq(strings.TrimSpace(string(log)), "\n")); !slices.Equal(fetches, []string{"app", "lib", "lib-wt-1"}) {
 		t.Errorf("the run fetched, by repo: %q", fetches)
 	}
-	ids := regexp.MustCompile(`filed under (\S+) \((\S+), (\S+) needs dk\)`).FindStringSubmatch(got)
+	ids := regexp.MustCompile(`filed under (\S+) \((\S+), (\S+), (\S+) needs dk\)`).FindStringSubmatch(got)
 	if ids == nil {
 		t.Fatalf("first run filed no beads:\n%s", got)
 	}
-	epic, plain, asked := ids[1], ids[2], ids[3]
+	epic, plain, dashed, asked := ids[1], ids[2], ids[3], ids[4]
 	if want := `dk/app: kept 1 with work not on GitHub; left folder dk/app-wt-1: no origin
 dk/chores: clutter not checked: no origin
 dk/lib: cleared 3 worktrees, 2 branches, 1 stash and 1 folder; kept 1 with work not on GitHub
@@ -268,9 +268,9 @@ dk/lib: cleared 3 worktrees, 2 branches, 1 stash and 1 folder; kept 1 with work 
 	if runs, _ := os.ReadFile(w.dir + "/claude.runs"); strings.Contains(string(runs), "/lib\n") {
 		t.Errorf("a review ran in lib, which did not change:\n%s", runs)
 	}
-	if want := skipped + fmt.Sprintf(`dk/app: active, 156 code lines changed; 3 reviews ran, 2 filed under %s (%s, %s needs dk), 1 already open, 1 P3 not filed ($3.00)
+	if want := skipped + fmt.Sprintf(`dk/app: active, 156 code lines changed; 3 reviews ran, 3 filed under %s (%s, %s, %s needs dk), 1 already open, 1 P3 not filed ($3.00)
 dk/app: arete; 1 review ran, no findings to file, arete gave no findings line, see %s ($1.00)
-dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/health/runs/dk-app-arete.log", epic); got != want {
+dk/app: Bruce started on %s ($3.00)`, epic, plain, dashed, asked, w.dir+"/state/sdlc/health/runs/dk-app-arete.log", epic); got != want {
 		t.Errorf("first run:\n%s\nwant:\n%s", got, want)
 	}
 	var made []bead
@@ -294,6 +294,9 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 	}
 	if b := beads[plain]; b.Parent != epic || needsDK(b) || !strings.Contains(b.Description, "Where: pkg/a/a_test.go:3") {
 		t.Errorf("the finding's bead is %+v", b)
+	}
+	if b := beads[dashed]; b.Parent != epic || b.Title != "--stream reports malformed lines on stderr" {
+		t.Errorf("the bead of the finding whose title starts with -- is %+v", b)
 	}
 	if b := beads[asked]; b.Parent != epic || !needsDK(b) || !strings.Contains(b.Acceptance, "I recommend drop") {
 		t.Errorf("dk's finding's bead is %+v", b)
@@ -328,7 +331,7 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 		t.Errorf("a review ran in dk's checkout, or its worktree was left:\n%s", runs)
 	}
 	w.script("gh", fakes["gh"]) // sdlc status asks gh more than health's fake answers
-	if got := w.must(app, sdlcBin, "status"); !strings.Contains(got, "health ("+time.Now().Format(time.DateOnly)+"): kept 1 with work not on GitHub; left folder dk/app-wt-1: no origin; North Star not read: no make northstar-readings.; active, 156 code lines changed; 3 reviews ran, 2 filed") || !strings.Contains(got, "; arete; 1 review ran") || !strings.Contains(got, "; Bruce started on "+epic+" ($3.00)") {
+	if got := w.must(app, sdlcBin, "status"); !strings.Contains(got, "health ("+time.Now().Format(time.DateOnly)+"): kept 1 with work not on GitHub; left folder dk/app-wt-1: no origin; North Star not read: no make northstar-readings.; active, 156 code lines changed; 3 reviews ran, 3 filed") || !strings.Contains(got, "; arete; 1 review ran") || !strings.Contains(got, "; Bruce started on "+epic+" ($3.00)") {
 		t.Errorf("status:\n%s", got)
 	}
 	w.script("gh", healthGh)
@@ -352,7 +355,7 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 	w.write("projects/dk/lib/.claude/worktrees/wip/z.go", "package main\n")
 	// a second run files nothing again, the long title included, and arete,
 	// though it failed, waits for 25 PRs; Bruce starts again on the bead still open
-	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, nothing new filed, 3 already open, 1 P3 not filed ($3.00)\ndk/app: Bruce started on "+epic+" ($3.00)"; got != want || bruces() != 2 {
+	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, nothing new filed, 4 already open, 1 P3 not filed ($3.00)\ndk/app: Bruce started on "+epic+" ($3.00)"; got != want || bruces() != 2 {
 		t.Errorf("second run:\n%s\nwant:\n%s", got, want)
 	}
 	if got := dkAsked(); got != askedWant || !strings.Contains(clutter, "dk/lib: kept 1 with work not on GitHub\n") {
@@ -366,10 +369,10 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 	// the cap stops the run before a review it cannot pay for
 	land()
 	// Bruce's $10 and one builder's $5 are kept first, so the reviews have $1.50 of the $16.50
-	if got := health("--dry-run", "--dollars", "16.5"); !strings.Contains(got, "\ndk/app: would start Bruce on "+epic+": 1 bead to build\nwould spend") {
+	if got := health("--dry-run", "--dollars", "16.5"); !strings.Contains(got, "\ndk/app: would start Bruce on "+epic+": 2 beads to build\nwould spend") {
 		t.Errorf("dry run does not say where Bruce starts:\n%s", got)
 	}
-	if got, want := health("--dollars", "16.5"), skipped+`dk/app: active, 156 code lines changed; 1 review ran, nothing new filed, 1 already open, not run: test-effectiveness, bug-audit pass 1 ($1.00)
+	if got, want := health("--dollars", "16.5"), skipped+`dk/app: active, 156 code lines changed; 1 review ran, nothing new filed, 2 already open, not run: test-effectiveness, bug-audit pass 1 ($1.00)
 dk/app: Bruce started on `+epic+` ($3.00)
 stopped: $1.00 of the $1.50 review cap spent (--dollars less Bruce's cap and one builder's); later repos not reviewed`; got != want || bruces() != 3 {
 		t.Errorf("capped run:\n%s\nwant:\n%s", got, want)
@@ -399,7 +402,7 @@ stopped: $1.00 of the $1.50 review cap spent (--dollars less Bruce's cap and one
 	}
 	// with only dk's questions left and nothing filed, Bruce is not started
 	land()
-	w.must(app, "bd", "close", plain)
+	w.must(app, "bd", "close", plain, dashed)
 	for _, r := range []string{"altitude", "effectiveness", "pass1"} {
 		must(t, os.Remove(w.dir+"/answers/"+r))
 	}

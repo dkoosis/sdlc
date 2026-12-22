@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -128,6 +129,15 @@ func TestScenarioHealthAsks(t *testing.T) {
 	out, _ = w.run(app, "", sdlcBin, "health", "--day-line", monday.Format(time.DateOnly))
 	if want := "app asks: 1 filed this week (" + bs[0].ID + "); then read 1 main session; 0 filed, not filed (exit status 1: bd: database locked): A new ask bd cannot file, not filed (no title or words): ask 1 ($2.00)\n"; !strings.HasPrefix(out, want) || strings.Contains(out, "every ask is carried") {
 		t.Errorf("Monday's line:\n%s\nwant it to start:\n%s", out, want)
+	}
+	// an ask whose title starts with -- is filed under that title, not read as a flag
+	must(t, os.Remove(w.dir+"/bd-fails"))
+	w.write("answers/asks", fmt.Sprintf(`[{"title":"--stream names the malformed line","words":"name the bad line","date":%q,"why":"none"}]`, date))
+	w.write("answers/confirm", "[0]")
+	got = health()
+	bs = slices.DeleteFunc(filed(), func(b bead) bool { return b.Title != "--stream names the malformed line" })
+	if len(bs) != 1 || got != "dk/app: asks: read 1 main session; 1 filed ("+bs[0].ID+") ($2.00)" {
+		t.Errorf("an ask whose title starts with -- filed %d beads:\n%s", len(bs), got)
 	}
 }
 

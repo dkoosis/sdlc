@@ -1015,7 +1015,8 @@ func (h Health) file(ctx context.Context, wk repoWeek, found []healthFinding) []
 			p = "1"
 		}
 		body := "## Goal\n\n" + f.Problem + "\n\nWhere: " + f.Where + "\nFix: " + f.Fix + "\nFound by: sdlc health, " + time.Now().Format(time.DateOnly)
-		args := []string{"create", title, "--parent", epic, "-t", "task", "-p", p, "--silent", "--description", body}
+		// --title= holds a title that starts with "--", which bd would read as a flag
+		args := []string{"create", "--title=" + title, "--parent", epic, "-t", "task", "-p", p, "--silent", "--description", body}
 		if f.DKQuestion != "" {
 			args = append(args, "--labels", "needs-dk", "--acceptance", "dk answers: "+f.DKQuestion)
 		}
