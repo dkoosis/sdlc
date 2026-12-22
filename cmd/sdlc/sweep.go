@@ -413,9 +413,9 @@ func sweepArgs(args []string, left time.Duration) []string {
 
 // awaitSlot waits for one of the machine's builder slots until the sweep's
 // time is up (errNoSlot), or ctx's error when it is cancelled first. A
-// sweep with no builder of its own waits so, or a sweep already running
-// elsewhere would take back each slot it frees and this one would never
-// build.
+// sweep with a bead to build waits so, its own builders running or not, or
+// a sweep already running elsewhere would take back each slot it frees and
+// this one would never start another.
 func (s Sweep) awaitSlot(ctx context.Context) (*os.File, error) {
 	wctx, cancel := context.WithDeadline(ctx, s.end)
 	defer cancel()
@@ -509,12 +509,36 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	defer quit()
 	go s.batchDue(pctx, due)
 	// next waits for a builder to end, or for a waiting batch's CI to end,
-	// when it gives the batch's PRs their step as an ended builder does
-	next := func() {
+	// when it gives the batch's PRs their step as an ended builder does, or,
+	// with awaiting, for a builder slot to free, which it leaves in held. It
+	// keeps no slot while it waits for another reason, or through a PR's
+	// step, whose fix may wait for one.
+	next := func(awaiting bool) {
+		release()
+		var freed chan *os.File // nil, and never ready, unless awaiting
+		drop := func() {}
+		if awaiting {
+			freed = make(chan *os.File, 1)
+			wctx, cancel := context.WithCancel(ctx)
+			go func() {
+				f, _ := s.awaitSlot(wctx) // nil once the time is up or ctx ends, which the loop reads itself
+				freed <- f
+			}()
+			drop = func() {
+				cancel()
+				if f := <-freed; f != nil {
+					_ = f.Close()
+				}
+			}
+			defer cancel()
+		}
 		select {
+		case held = <-freed:
 		case r := <-ended:
+			drop()
 			end(r)
 		case bn := <-due:
+			drop()
 			sw := s
 			sw.busy = true
 			if err := sw.sweepPRs(ctx, out, shipped, rounds); err != nil {
@@ -524,28 +548,35 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			s.leftBatch.CompareAndSwap(bn, nil)
 		}
 	}
+	waitSaid := false // the sweep said it waits for a slot, and has had none since
 	take := func() (*os.File, error) {
-		if f := held; f != nil {
-			held = nil
-			return f, nil
+		f, err := held, error(nil)
+		if held = nil; f == nil {
+			f, err = takeSlot()
 		}
-		return takeSlot()
+		if err == nil {
+			waitSaid = false
+		}
+		return f, err
 	}
-	// noSlot settles a slot not taken: wait for one of this sweep's own
-	// builders to end, or else for another sweep's slot to free, or stop
+	// noSlot settles a slot not taken: wait for one to free, here or in
+	// another sweep, or stop
 	noSlot := func(err error) {
 		if !errors.Is(err, errNoSlot) {
 			stop("no bead built: " + err.Error())
 			return
 		}
-		if len(building) > 0 {
-			next()
-			return
-		}
 		// said, so a sweep that waits is not taken for one that hangs; a
 		// waiting line, which the watch does not relay as a milestone
-		if err := write(out, "next bead: waiting: no builder slot free on this machine until "+s.end.Format("15:04:05")+"\n"); err != nil {
-			fail(err)
+		if !waitSaid {
+			waitSaid = true
+			if err := write(out, "next bead: waiting: no builder slot free on this machine until "+s.end.Format("15:04:05")+"\n"); err != nil {
+				fail(err)
+				return
+			}
+		}
+		if len(building) > 0 {
+			next(true)
 			return
 		}
 		f, err := s.awaitSlot(ctx)
@@ -613,10 +644,11 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			stop(why)
 		}
 		if halt != nil || leftEnded.Load() || rest <= 0 || len(building) >= most {
+			release() // no builder starts: a PR's last fix may need it
 			if len(building) == 0 {
 				break
 			}
-			next()
+			next(false)
 			continue
 		}
 		if len(building) == 0 { // a newer sdlc takes over only between builders
@@ -647,7 +679,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				}
 			}
 			if len(building) > 0 {
-				next()
+				next(false)
 				continue
 			}
 			release() // it waits on CI, not on a builder: another sweep may take the slot
@@ -660,7 +692,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 		if why := s.overTotal(); why != "" {
 			if len(building) > 0 { // a running builder's cap counts until it ends
-				next()
+				next(false)
 				continue
 			}
 			stop("no bead built: " + why)
@@ -695,9 +727,10 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			continue
 		}
 		if !ok {
-			release()              // it waits on PRs, not on a builder
+			release() // it waits on PRs, not on a builder
+			waitSaid = false
 			if len(building) > 0 { // an ending builder may free its epic's next bead
-				next()
+				next(false)
 				continue
 			}
 			// a bead left only for an open PR has that PR seen to here, so
