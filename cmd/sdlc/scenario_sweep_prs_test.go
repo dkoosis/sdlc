@@ -1271,6 +1271,15 @@ func TestScenarioSweepLeavesBranchCheckedOutElsewhere(t *testing.T) {
 	if b, _ := os.ReadFile(w.dir + "/ran"); !strings.Contains(string(b), "/.claude/worktrees/session") {
 		t.Errorf("the builder ran in %q, want the session's worktree\n%s", b, got)
 	}
+	// the session back at work there once the sweep's builder has exited
+	// holds it again (sdlc-g9xe)
+	now := time.Now()
+	if err := os.Chtimes(tree, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = w.sdlc("", "sweep", "-t", "0"); !strings.Contains(got, "its branch is checked out in "+tree+", where a session worked ") {
+		t.Errorf("a sweep took over a worktree a session worked in after its builder left:\n%s", got)
+	}
 }
 
 // A sweep stopped by SIGTERM, or by SIGHUP as its session quits, while its
@@ -1370,27 +1379,45 @@ func TestScenarioSweepStopsOnChangesAfterFix(t *testing.T) {
 // A finding a bot leaves on a PR the sweep shipped is answered before the
 // sweep ends: the builder ships #8, cubic leaves a finding on it, and the
 // sweep has the builder answer it on #8's branch, then merges #8
-// (sdlc-sow.22).
+// (sdlc-sow.22). It does so at once in a worktree the sweep did not make, as
+// its own builder, which has exited, was the last to work there (sdlc-g9xe).
 func TestScenarioSweepAnswersFindingsOnWhatItShips(t *testing.T) {
-	w := newWorld(t)
-	_, bead := w.epic()
-	w.write("gh/pr-list-open", `[]`)
-	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
-	w.write("gh/pr-view-built", strings.Replace(pull(8, ""), `"feat"`, `"`+bead+`-it"`, 1))
-	w.write("gh/threads-built", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
-	w.script("claude", noPlugins+`if grep -q /sdlc:findings; then git branch --show-current > "$WORLD/fixed-on"; echo '{}' > "$WORLD/gh/threads"; exit; fi
-git switch -q -c `+bead+`-it
+	for name, tree := range map[string]string{
+		"the sweep's worktree":                "",
+		"a session's, at the bead's path":     "work/.claude/worktrees/",
+		"a session's, with the bead's branch": "session/",
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			branch := bead + "-build-it"
+			switch tree {
+			case "session/":
+				w.git("worktree", "add", "-q", "-b", branch, w.dir+"/"+tree+branch)
+			case "":
+			default:
+				w.git("worktree", "add", "-q", "--detach", w.dir+"/"+tree+branch)
+			}
+			w.write("gh/pr-list-open", `[]`)
+			w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+branch+`"}]`)
+			w.write("gh/pr-view-built", strings.Replace(pull(8, ""), `"feat"`, `"`+branch+`"`, 1))
+			w.write("gh/threads-built", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+			// it goes where sdlc start would send it
+			w.script("claude", noPlugins+`if grep -q /sdlc:findings; then git branch --show-current > "$WORLD/fixed-on"; echo '{}' > "$WORLD/gh/threads"; exit; fi
+if [ -d "$WORLD/session" ]; then cd "$WORLD/session/`+branch+`"; else git switch -q -c `+branch+`; fi
 git commit -q --allow-empty -m built
-git push -q -u origin `+bead+`-it
+git push -q -u origin `+branch+`
 cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 && cp threads-built threads
 `)
-	got, err := w.sdlc("", "sweep")
-	want := bead + " Build it: building, limit 1h30m0s\n" + bead + " Build it: opus: shipped as #8\n#8 feat: x: answering its review\n#8 feat: x: merged\nno bead left to build"
-	if err != nil || got != want {
-		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
-	}
-	if on, _ := os.ReadFile(w.dir + "/fixed-on"); string(on) != bead+"-it\n" {
-		t.Errorf("the finding was not answered on #8's branch: %q", on)
+			got, err := w.sdlc("", "sweep")
+			want := bead + " Build it: building, limit 1h30m0s\n" + bead + " Build it: opus: shipped as #8\n#8 feat: x: answering its review\n#8 feat: x: merged\nno bead left to build"
+			if err != nil || got != want {
+				t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
+			}
+			if on, _ := os.ReadFile(w.dir + "/fixed-on"); string(on) != branch+"\n" {
+				t.Errorf("the finding was not answered on #8's branch: %q", on)
+			}
+		})
 	}
 }
 

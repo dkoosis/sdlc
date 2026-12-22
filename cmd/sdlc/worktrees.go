@@ -74,6 +74,21 @@ func swept(dir string) bool {
 	return slices.Contains(strings.Split(string(b), "\n"), dir)
 }
 
+// builderLeft is the file in a worktree's git folder whose time says when a
+// sweep's builder last exited there; it goes when the worktree does.
+const builderLeft = "sdlc-builder-left"
+
+// markLeft records that a sweep's builder in dir has exited, once the sweep's
+// own git commands there are done, so inUse takes no change made up to now
+// for a session's. A mark not written leaves the worktree held for
+// sessionQuiet, as one a session worked in is.
+func markLeft(ctx context.Context, dir string) {
+	gitDir, err := command(context.WithoutCancel(ctx), "git", "-C", dir, "rev-parse", "--absolute-git-dir")
+	if err == nil {
+		_ = os.WriteFile(filepath.Join(gitDir, builderLeft), nil, 0o600)
+	}
+}
+
 // worktree is .claude/worktrees/name at the main checkout's root, where a
 // builder works, so a sweep never moves the main checkout's branch or
 // files (sdlc-i5kk.1). It is made detached at ref, fetched from origin.

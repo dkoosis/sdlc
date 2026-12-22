@@ -1069,6 +1069,14 @@ func (s Sweep) runOne(ctx context.Context, out io.Writer, b bead, dir string) bu
 	r.said, r.n, r.ok = work(ctx, out, dir, b)
 	stop()
 	r.left = leftChanges(ctx, dir)
+	markLeft(ctx, dir)
+	if r.n != 0 {
+		// sdlc start sends a builder to the worktree that has b's branch
+		// checked out already, wherever it sits
+		if at, _ := checkedOut(ctx, startName(ctx, b)); at != "" && at != dir {
+			markLeft(ctx, at)
+		}
+	}
 	if !r.ok && !r.left && b.Type != typeEpic {
 		// a builder may open its PR and still fail; only GitHub, read in
 		// full, says no PR holds b's work
@@ -1385,7 +1393,8 @@ const sessionQuiet = time.Hour
 // inUse says why a sweep may not take over dir, another session's worktree
 // of a PR's branch, or "" when it may: dir is a linked worktree of this
 // repo, wherever it sits, no running process holds its lock, and neither its
-// git files nor its folder changed within sessionQuiet, and it holds no
+// git files nor its folder changed within sessionQuiet, but for what a
+// builder of a sweep's did before it exited (markLeft), and it holds no
 // change, untracked files included. The main checkout, git's first worktree,
 // is dk's and never taken. An agent's worktree outside .claude/worktrees left
 // #1348 and #1359 for dk until it was removed by hand (sdlc-10su).
@@ -1424,6 +1433,9 @@ func inUse(ctx context.Context, dir string) string {
 	// status leaves the index as it is, so it does not read as a session
 	if st, err := command(ctx, "git", "--no-optional-locks", "-C", dir, "status", "--porcelain", "--untracked-files=all"); err != nil || st != "" {
 		return "which holds changes not committed"
+	}
+	if fi, err := os.Stat(filepath.Join(gitDir, builderLeft)); err == nil && !last.After(fi.ModTime()) {
+		return "" // the last to work there was a sweep's builder, which has exited
 	}
 	if ago := time.Since(last); ago < sessionQuiet {
 		return "where a session worked " + ago.Round(time.Minute).String() + " ago"
@@ -1572,6 +1584,7 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) strin
 	if _, onTop := fixStops(back, dir); why != "" && onTop {
 		fail += "; a wip commit on " + p.Branch + " marks where it stopped"
 	}
+	markLeft(back, dir)
 	if !s.oneFix {
 		s.watchCI(ctx, n) // the next round reads what CI said
 	}
