@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -193,4 +194,22 @@ func TestSpendBesideTried(t *testing.T) {
 		delete(p.Tried, strconv.Itoa(i-1))
 	}
 	<-done
+}
+
+// Sweeps in different processes share one --total-spent file, and each
+// has its own mutex: no builder's cost may be lost (sdlc-ism0.4).
+func TestSpendSharedLedger(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	ledger := filepath.Join(t.TempDir(), "spent")
+	var wg sync.WaitGroup
+	for range 2 {
+		p := &progress{ledger: ledger, mu: &sync.Mutex{}}
+		for range 200 {
+			wg.Go(func() { p.spend(0.01) })
+		}
+	}
+	wg.Wait()
+	if got := strconv.FormatFloat(readSpent(ledger), 'f', 2, 64); got != "4.00" {
+		t.Errorf("the shared file reads %s, want 4.00", got)
+	}
 }

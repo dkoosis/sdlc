@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -170,8 +172,30 @@ func (p *progress) spend(cost float64) {
 	defer p.hold()()
 	p.Spent += cost
 	if p.ledger != "" && cost > 0 {
-		_ = os.WriteFile(p.ledger, []byte(strconv.FormatFloat(readSpent(p.ledger)+cost, 'f', -1, 64)), 0o600)
+		_ = addSpent(p.ledger, cost) // what it cannot write stays in p.Spent
 	}
+}
+
+// addSpent adds cost to the dollars the file at path holds. Sweeps in other
+// processes add to it too, so it holds a file lock from the read to the
+// write, and renames a temporary file of its own over path, so readSpent,
+// which takes no lock, never reads it half written (sdlc-ism0.4).
+func addSpent(path string, cost float64) error {
+	held, err := lock("spent-"+filepath.Base(path), syscall.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = held.Close() }()
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }() // gone already once renamed
+	_, werr := tmp.WriteString(strconv.FormatFloat(readSpent(path)+cost, 'f', -1, 64))
+	if err := errors.Join(werr, tmp.Close()); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // limited is the usage limit one of the sweep's builders hit, "" for none:
