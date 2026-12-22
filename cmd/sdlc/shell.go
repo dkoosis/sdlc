@@ -57,7 +57,7 @@ type ghOnceMore struct{}
 type ghMore struct{}
 
 // ghRetryWait is how long a failed gh call waits before it runs again.
-const ghRetryWait = 2 * time.Second
+var ghRetryWait = 2 * time.Second // a test shortens it
 
 // withGHRetries is ctx, under which each gh call that fails runs up to more
 // times again.

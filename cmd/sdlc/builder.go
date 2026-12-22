@@ -355,7 +355,7 @@ func spawn(ctx context.Context, dir string, argv []string, in string, log io.Wri
 	// are asked to end with it, and after WaitDelay stop waiting for them.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
-	cmd.WaitDelay = 10 * time.Second
+	cmd.WaitDelay = builderWaitDelay
 	stream, w := io.Pipe()
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(in), io.MultiWriter(log, w), log
 	said := make(chan struct{})
@@ -371,6 +371,10 @@ func spawn(ctx context.Context, dir string, argv []string, in string, log io.Wri
 	}
 	return err
 }
+
+// builderWaitDelay is how long spawn waits on a stopped builder's tools before
+// it gives up on them; a test shortens it.
+var builderWaitDelay = 10 * time.Second
 
 // wallNow is the clock wallDeadline reads; a test moves it past a deadline,
 // as a Mac that slept through one does.

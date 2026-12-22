@@ -47,6 +47,7 @@ exec "`+bd+`" "$@"`)
 func TestRunEndsItsProcesses(t *testing.T) {
 	if mode := os.Getenv("SDLC_PHTT"); mode != "" {
 		dir := filepath.Dir(filepath.Dir(sdlcBin))
+		endGrace = 200 * time.Millisecond // this child leaks on purpose: do not wait it out
 		must(t, os.WriteFile(dir+"/leak", []byte("sleep 60\n"), 0o755))
 		left := exec.Command("/bin/sh", dir+"/leak") // run from the run's folder, as sdlc is
 		left.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

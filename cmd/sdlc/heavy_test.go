@@ -24,17 +24,19 @@ func heavy(dir string, report string, step ...string) *exec.Cmd {
 // what it waits on (sdlc-87t5).
 func TestHeavyLockedWaiterSaysWhoHoldsIt(t *testing.T) {
 	dir := t.TempDir()
-	holder := heavy(dir, "300", "sleep", "4")
+	holder := heavy(dir, "300", "sleep", "1.8")
 	if err := holder.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = holder.Wait() })
-	time.Sleep(time.Second)
+	for stop := time.Now().Add(10 * time.Second); !exists(filepath.Join(dir, "lock", "what")) && time.Now().Before(stop); {
+		time.Sleep(10 * time.Millisecond) // until the holder has the lock
+	}
 	got, err := heavy(dir, "1", "true").CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, got)
 	}
-	line := regexp.MustCompile(`(?m)^heavy-locked: waiting for pid \d+ \(.+: sleep 4\), held \d+ min$`)
+	line := regexp.MustCompile(`(?m)^heavy-locked: waiting for pid \d+ \(.+: sleep 1\.8\), held \d+ min$`)
 	if n := len(line.FindAll(got, -1)); n < 2 {
 		t.Errorf("%d waiting lines, want at least 2:\n%s", n, got)
 	}

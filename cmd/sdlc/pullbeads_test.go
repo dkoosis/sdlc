@@ -104,6 +104,9 @@ esac
 // remote on the next 15-minute run, as trixi's pull reads it. Runs the real
 // bd against a file remote.
 func TestPullBeadsPushesAClose(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the real bd and dolt for 10 s: CI's scenarios run it")
+	}
 	if _, err := exec.LookPath("bd"); err != nil {
 		t.Skip("bd not installed")
 	}

@@ -157,7 +157,10 @@ esac`
 // that deadline (sdlc-v2y3.15).
 func TestRatingReadAgainPastItsDeadline(t *testing.T) {
 	dir := t.TempDir()
-	fakeBins(t, dir, map[string]string{"gh": `[ -e "` + dir + `/failed" ] && { echo low; exit 0; }; : > "` + dir + `/failed"; sleep 1.5; echo 'HTTP 502' >&2; exit 1`})
+	fakeBins(t, dir, map[string]string{"gh": `[ -e "` + dir + `/failed" ] && { echo low; exit 0; }; : > "` + dir + `/failed"; sleep 0.2; echo 'HTTP 502' >&2; exit 1`})
+	// the first read and the wait together pass the first read's deadline
+	shorten(t, &sourceWait, time.Second)
+	shorten(t, &ghRetryWait, time.Second)
 	p := pr{Head: "abc", Checks: []check{{Context: ratingStatus}}}
 	got, err := rating(withGHRetries(context.Background(), 1), p)
 	if err != nil || got.Rating != "low" {
@@ -169,10 +172,12 @@ func TestRatingReadAgainPastItsDeadline(t *testing.T) {
 // past its 3s has 3s too, not the reading's whole time (sdlc-v2y3.15).
 func TestRatingReadAgainHasItsOwnDeadline(t *testing.T) {
 	dir := t.TempDir()
-	fakeBins(t, dir, map[string]string{"gh": "sleep 30"})
+	fakeBins(t, dir, map[string]string{"gh": "exec sleep 30"}) // exec: the kill at the deadline ends it
+	shorten(t, &sourceWait, 200*time.Millisecond)
+	shorten(t, &ghRetryWait, 10*time.Millisecond)
 	began := time.Now()
 	_, err := rating(withGHRetries(context.Background(), 1), pr{Head: "abc", Checks: []check{{Context: ratingStatus}}})
-	if took := time.Since(began); err == nil || took > 12*time.Second {
-		t.Errorf("rating with gh stalled: %v after %s, want an error within twice 3s and the 2s wait", err, took)
+	if took := time.Since(began); err == nil || took > 8*time.Second {
+		t.Errorf("rating with gh stalled: %v after %s, want an error within twice sourceWait and ghRetryWait", err, took)
 	}
 }

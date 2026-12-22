@@ -134,6 +134,7 @@ func TestFirstSentence(t *testing.T) {
 // the banner: standing gives up at sourceWait (sdlc-e940.3).
 func TestStandingGivesUpOnHungMnemd(t *testing.T) {
 	fakeBins(t, t.TempDir(), map[string]string{"mnemd": "sleep 8"})
+	shorten(t, &sourceWait, 200*time.Millisecond)
 	start := time.Now()
 	if got := standing(context.Background(), t.TempDir(), t.TempDir(), plain); got != "" || time.Since(start) > sourceWait+2*time.Second {
 		t.Errorf("got %q after %s, want nothing within sourceWait", got, time.Since(start))
