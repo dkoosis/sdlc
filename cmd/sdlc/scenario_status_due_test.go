@@ -12,6 +12,16 @@ import (
 	"time"
 )
 
+// pinClock pins the clock of the sdlc w runs to the last 23:59:59 UTC, the
+// second before a day turns, and is that time: the test dates its beads from
+// it, so a run that crosses midnight reads the same (sdlc-26uv). It is under a
+// day behind the real clock, which bd still stamps updates and leases from.
+func pinClock(w *world) time.Time {
+	at := time.Now().UTC().Truncate(24 * time.Hour).Add(-time.Second).Local()
+	w.env = append(w.env, "SDLC_NOW="+at.Format(time.RFC3339))
+	return at
+}
+
 // sdlc status --due lists, oldest first and across every repo under
 // ~/Projects/*/*, each bet whose date has passed or comes within 2 days and
 // each stalled bead; a repo whose bd does not answer in time (30 s, which
@@ -23,6 +33,7 @@ import (
 // (R24, sdlc-jg91.1).
 func TestStatusDue(t *testing.T) {
 	w := newWorld(t)
+	now := pinClock(w)
 	if got, err := w.sdlc("", "status", "--due"); err != nil || got != "Nothing is due." {
 		t.Fatalf("with no repos: %v\n%s", err, got)
 	}
@@ -37,7 +48,6 @@ func TestStatusDue(t *testing.T) {
 	w.script("bd", `case "$*" in *"/slow "*) exec sleep 10;; esac
 exec `+realBd+` "$@"`)
 
-	now := time.Now()
 	day := func(d int) string { return now.AddDate(0, 0, d).Format(time.DateOnly) }
 	md := func(d int) string { return now.AddDate(0, 0, d).Format("01-02") }
 	create := func(title string, args ...string) string {
@@ -148,6 +158,7 @@ exec `+realBd+` "$@"`)
 // keeps the row as not read, with why, and the run carries on (sdlc-jg91.2).
 func TestHealthDueReading(t *testing.T) {
 	w := newWorld(t)
+	now := pinClock(w)
 	releases := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(releases.Close)
 	root := w.dir + "/Projects"
@@ -159,7 +170,7 @@ func TestHealthDueReading(t *testing.T) {
 	w.must(app, "bd", "update", id, "--status", "in_progress")
 	w.must(app, "git", "switch", "-q", "-c", id+"-work")
 	env := w.env
-	w.env = append(slices.Clone(env), "GIT_COMMITTER_DATE="+time.Now().AddDate(0, 0, -4).Format(time.RFC3339))
+	w.env = append(slices.Clone(env), "GIT_COMMITTER_DATE="+now.AddDate(0, 0, -4).Format(time.RFC3339))
 	w.must(app, "git", "commit", "-q", "--allow-empty", "-m", "work")
 	w.env = env
 	w.must(app, "git", "switch", "-q", "main")
@@ -169,7 +180,7 @@ func TestHealthDueReading(t *testing.T) {
 		var rows []string
 		for _, l := range readLines(ledger) {
 			if len(l) == 9 && l[2] == "lead: bets and stalled beads past due" {
-				if !strings.HasSuffix(l[1], "/dk/sdlc") || l[0] != days(0) {
+				if !strings.HasSuffix(l[1], "/dk/sdlc") || l[0] != now.Format(time.DateOnly) {
 					t.Errorf("row not under sdlc's repo today: %q", l)
 				}
 				rows = append(rows, l[3])
