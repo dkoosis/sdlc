@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,19 +25,36 @@ func heavy(dir string, report string, step ...string) *exec.Cmd {
 // what it waits on (sdlc-87t5).
 func TestHeavyLockedWaiterSaysWhoHoldsIt(t *testing.T) {
 	dir := t.TempDir()
-	holder := heavy(dir, "300", "sleep", "4")
+	release := filepath.Join(dir, "release")
+	// the holder keeps the lock until release is there, 30 s at most
+	holder := heavy(dir, "300", "bash", "-c", `for i in {1..300}; do [ -e "$0" ] && exit; sleep 0.1; done`, release)
 	if err := holder.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = holder.Wait() })
-	time.Sleep(time.Second)
-	got, err := heavy(dir, "1", "true").CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v\n%s", err, got)
+	for stop := time.Now().Add(10 * time.Second); !exists(filepath.Join(dir, "lock", "what")) && time.Now().Before(stop); {
+		time.Sleep(10 * time.Millisecond) // until the holder has the lock
 	}
-	line := regexp.MustCompile(`(?m)^heavy-locked: waiting for pid \d+ \(.+: sleep 4\), held \d+ min$`)
-	if n := len(line.FindAll(got, -1)); n < 2 {
-		t.Errorf("%d waiting lines, want at least 2:\n%s", n, got)
+	waiter := heavy(dir, "1", "true")
+	out, err := waiter.StderrPipe()
+	must(t, err)
+	must(t, waiter.Start())
+	line := regexp.MustCompile(`^heavy-locked: waiting for pid \d+ \(.+: bash -c .+\), held \d+ min$`)
+	var got []string
+	n := 0
+	for s := bufio.NewScanner(out); s.Scan(); {
+		got = append(got, s.Text())
+		if line.MatchString(s.Text()) {
+			if n++; n == 2 {
+				must(t, os.WriteFile(release, nil, 0o644))
+			}
+		}
+	}
+	if err := waiter.Wait(); err != nil {
+		t.Fatalf("%v\n%s", err, strings.Join(got, "\n"))
+	}
+	if n < 2 {
+		t.Errorf("%d waiting lines, want at least 2:\n%s", n, strings.Join(got, "\n"))
 	}
 }
 

@@ -162,6 +162,7 @@ func TestWatchChecksWaitsPastSkipped(t *testing.T) {
 	dir := t.TempDir()
 	fakeBins(t, dir, map[string]string{"gh": "if [ -e " + dir + "/asked ]; then touch " + dir + "/done; echo '[{\"name\":\"check\",\"bucket\":\"pass\"}]'; else touch " + dir + "/asked; echo '[{\"name\":\"CodeRabbit\",\"bucket\":\"skipping\"}]'; fi\n"})
 	shorten(t, &checksWait, 5*time.Second)
+	shorten(t, &checksPoll, 10*time.Millisecond)
 	watchChecks(t.Context(), "5")
 	if !exists(dir + "/done") {
 		t.Error("the watch ended on a skipped check before CI showed")
@@ -174,6 +175,7 @@ func TestWatchChecksSkipOnly(t *testing.T) {
 	dir := t.TempDir()
 	fakeBins(t, dir, map[string]string{"gh": "echo '[{\"name\":\"CodeRabbit\",\"bucket\":\"skipping\"}]'\n"})
 	shorten(t, &checksWait, 100*time.Millisecond)
+	shorten(t, &checksPoll, 10*time.Millisecond)
 	if none := watchChecks(t.Context(), "5"); none {
 		t.Error("a skip-only head read as no CI started")
 	}

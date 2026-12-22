@@ -55,6 +55,7 @@ func TestFindings(t *testing.T) {
 // passed on the wall clock while the Mac slept, which Go's timers there do not
 // count (sdlc-7b1c).
 func TestHeadlessStopsAtLimit(t *testing.T) {
+	shorten(t, &builderWaitDelay, 200*time.Millisecond)
 	for _, tt := range []struct {
 		name, claude string
 		limit, slept time.Duration
@@ -74,7 +75,7 @@ func TestHeadlessStopsAtLimit(t *testing.T) {
 				defer func() { wallNow = time.Now }()
 			}
 			_, _, _, err := headless(ctx, "", []string{"claude", "-p"}, "", io.Discard, io.Discard)
-			if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 15*time.Second {
+			if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 8*time.Second {
 				t.Errorf("got %v after %s", err, time.Since(start))
 			}
 		})
