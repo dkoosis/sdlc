@@ -37,6 +37,11 @@ So that: "cost": each PR gets one reviewer, the best free for its rating.
 
 So that: "dk's attention": dk sees what each reviewer's review is worth and routes review where it buys the most.
 
+**R87.** (adds) Each specialist is a trial. Once it has reviewed 10 PRs in a repo, it keeps its `paths:` only while `sdlc --outcomes`, read in that repo, shows at least half its findings addressed; otherwise its `paths:` is removed and it reviews no PR.
+(source: dk: 316372acdf8b for "stays only if its findings get fixed"; the 10 PRs and the half: mine)
+
+So that: "rework" and "cost": a specialist whose findings are not fixed stops costing a read on every PR. Check: the epic's bet bead, read on its due date.
+
 **R26.** A change MUST count as done only when the reviewer, an agent that did not build it, has checked it against the bead's acceptance criteria:
 
 - The builder MAY write the tests: the acceptance criteria, then tests, then code, until green.
@@ -54,6 +59,11 @@ So that: "dk's attention": dk sees what each reviewer's review is worth and rout
 So that: "lands as meant": the builder cannot certify its own work, and the check does not double each bead's sessions.
 
 Check: `TestScenarioShipKnowsAFinding`, `TestFindings`: the pre-push review judges each acceptance clause, and a clause not met or not judged stops the push unless declined. A verdict that drops the clause's trailing test name is that clause's verdict; one on any other text leaves it not judged (`TestScenarioShipJudgesClauseWithoutTestName`, `TestShipMatchesVerdictWithoutTestName`). A clause not judged says why after its words: no verdict was printed, or how many were, counting the verdict lines that could not be read, and that none readable is on its words; the push stops exactly as before. A pre-push review that cannot run refuses nothing, as R22's cold read, and the section lists each clause not judged (`TestScenarioShipRefusesUnreviewed`). sdlc ship alone writes the PR body's `Pre-push review` section. `TestScenarioShipReadsOnlyTheChange` shows a later read told the commit and each earlier finding, and a rebase told neither, and a finding left out in an untouched file refusing the push. `TestFindings` accepts a verdict whose `tests` starts `low:`, and `TestSkillsCarryTheBoundaryRule` finds that field in `skills/review`. `TestScenarioShipProvesInAScratchCopy` shows a run leave the branch and worktree unchanged, `TestScenarioShipReadsWithoutAScratchCopy` the read-only read over each failure and over 500 test lines, and `TestAddressed` these reads' own line. `TestScenarioShipStopsAtTwoRounds` shows a third ship push without a read, listing the open P2 under the commit it was read at and the one commit not read since, and `TestScenarioShipReadsOnlyTheChange` a rebase that does not reset the count.
+
+**R88.** (changes R26) The scratch-copy read of a medium diff MUST run in a Go repo or in one that lists its stated tests (R81); in the second it writes its proof test in a file the list's globs match and runs that file alone with the listed command.
+(source: dk: 316372acdf8b, for sdlc naming no language; the wording: mine)
+
+So that: "rework": the pre-push review proves a suspected bug with a failing test in any repo, not only in Go. Check: a review scenario with a Tests section.
 
 **R38.** A builder MUST test at the highest boundary that proves the behaviour: the binary's `run()`, else the exported API. It MUST test an internal function only for a parser, an injected fault or a race, and MUST add a case to a boundary test before adding a test.
 
