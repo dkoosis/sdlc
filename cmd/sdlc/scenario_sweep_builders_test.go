@@ -349,6 +349,53 @@ func TestScenarioSweepWaitsForSlot(t *testing.T) {
 	}
 }
 
+// A sweep whose own builder runs still takes a slot another sweep frees: it
+// says once that it waits, and its second builder starts beside the first,
+// which runs until it sees two, or for 60s (sdlc-nvp0).
+func TestScenarioSweepTakesFreedSlotBesideItsBuilder(t *testing.T) {
+	w := newWorld(t)
+	ids := w.epics(nil, 1, 1)
+	w.write("want", "2")
+	w.script("claude", sideBySide())
+	dir := filepath.Join(w.dir, "state", "sdlc", "builders")
+	must(t, os.MkdirAll(dir, 0o755))
+	other, err := os.OpenFile(filepath.Join(dir, "slot-"+strconv.Itoa(machineBuilders)+".lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	must(t, err)
+	must(t, syscall.Flock(int(other.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
+	t.Cleanup(func() { _ = other.Close() })
+	holdSlots(t, w, machineBuilders-2) // one is left for the first builder
+
+	cmd := reaped(t, exec.Command(sdlcBin, "sweep"))
+	cmd.Dir, cmd.Env = w.work, w.env
+	out, err := cmd.StdoutPipe()
+	must(t, err)
+	must(t, cmd.Start())
+	var got strings.Builder
+	waits := 0
+	for sc := bufio.NewScanner(out); sc.Scan(); {
+		got.WriteString(sc.Text() + "\n")
+		if strings.HasPrefix(sc.Text(), "next bead: waiting: no builder slot free on this machine until ") {
+			waits++
+			time.AfterFunc(3*time.Second, func() { _ = other.Close() })
+		}
+	}
+	err = cmd.Wait()
+	if err != nil || w.most() != 2 || outstanding(got.String()) != 2 {
+		t.Errorf("%d builders ran at once, want the second beside the first: %v\n%s", w.most(), err, got.String())
+	}
+	if waits != 1 {
+		t.Errorf("the sweep said %d times that it waits for a slot, want once:\n%s", waits, got.String())
+	}
+	for _, id := range ids {
+		if !strings.Contains(got.String(), id+" Build ") {
+			t.Errorf("%s was not built:\n%s", id, got.String())
+		}
+	}
+	if n := heldSlots(t, w); n != machineBuilders-2 {
+		t.Errorf("%d slots are held once the sweep ended, want the other sweeps' %d", n, machineBuilders-2)
+	}
+}
+
 // A sweep with nothing to build waits for no slot.
 func TestScenarioSweepNothingToBuildNoWait(t *testing.T) {
 	w := newWorld(t)
