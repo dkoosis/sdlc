@@ -2,7 +2,7 @@
 
 **R5.** Each piece of a plan MUST be either settled (an agent can build it without guessing) or open (it has a named question). Readiness is per piece, not all or nothing: settled pieces MUST move forward while open ones wait. A bead labelled `hold`, or any bead under an epic labelled `hold`, waits whole: the sweep MUST build none of it and `sdlc status` MUST list none of it to build, until the label is removed, so one question that holds many beads is asked once and not under each (sdlc-89da).
 
-So that: "deployment frequency": settled pieces get built while an open one waits, so one question stalls nothing else.
+So that: "lands without rescue": settled pieces get built while an open one waits, so one question stalls nothing else.
 
 Check: `TestScenarioSweepStatus` builds the settled bead while a `needs-dk` one waits, and leaves a bead labelled `hold` and a bead under an epic so labelled; `bd ready` lists it.
 
@@ -29,7 +29,7 @@ Check: `skills/task/references/title.md` states the rule. `TestScenarioTitle` gi
 - The read is advice: a flag, a style note or a read that cannot run each print and exit 0. Nothing else reads titles with a model.
 - A script MUST check a title's length (80 characters) and a PR title's type, with no model; ship refuses a PR title that fails it.
 
-So that: "rework": a model that did not write the title catches one that names a part for the whole before it misleads a builder.
+So that: "lands as meant": a model that did not write the title catches one that names a part for the whole before it misleads a builder.
 
 **R37.** A project's words MUST be its term nugs, `projects/dk/<repo>/terms/<word>.md` in the vault, one per word: the word, one line of meaning, and an `Avoid:` line of phrases wrong in every context. No file in the repo copies them.
 
@@ -42,7 +42,7 @@ So that: "dk's attention": each word means one thing and lives in one place.
 
 **R23.** A task bead's body MUST be written for Claude: its goal, the North Star measure it moves, what it does not cover, and the facts the repo does not state, as fields and bullets, not paragraphs. Each acceptance criterion MUST be one plain sentence naming what a builder will see when it holds; why the work matters is said once, in the Goal and its North Star measure, not in each criterion.
 
-So that: "rework": any Claude given the bead alone builds the right thing without asking.
+So that: "lands as meant": any Claude given the bead alone builds the right thing without asking.
 
 **R44.** A bead whose change adds or alters lines a person reads MUST quote each line exactly, as it will appear, in its body's `## Lines dk reads` section, and name the golden file that pins them in a `Golden: <path>` line there when the repo has one. Before dk is shown the lines, a fresh agent given only the lines and who reads each MUST say in its own words what each tells its reader, and a line it misreads or stumbles on MUST be rewritten. The agent writes the lines and the build does not wait on dk; he corrects the wording afterwards, in the PR or in use.
 
@@ -55,4 +55,4 @@ So that: "dk's attention": no build waits on dk for wording, a line reaches him 
 
 **R45.** Each requirement MUST end with its source: `(source: dk: <decision id>)` for a settled decision, `(source: dk said: "<quote>", <date>)` for a remark, or `(source: mine)` for Claude's own observation. A task bead MUST name its source once, in a `Source:` line under its Goal, in the same three forms. Only a `dk:` source makes a MUST; a remark or an observation is proposed until dk rules. A bead that changes a contract (schema, relations, SPEC, rules) MUST cite `Follows: <id>` or `Reopens: <id>` after searching the decisions on its topic, and a Reopens MUST wait for dk's ruling on the substance (decision 0ae5f010711e).
 
-So that: "rework": a passing remark does not harden into a rule that dk then reverses.
+So that: "lands as meant": a passing remark does not harden into a rule that dk then reverses.
