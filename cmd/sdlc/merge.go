@@ -795,7 +795,7 @@ func beadHome(ctx context.Context, id string) string {
 }
 
 // prefixes is each of dirs, repos with beads, by its bead prefix, all asked
-// at once; one whose prefix cannot be read is left out.
+// at once; one whose prefix cannot be read is under "".
 func prefixes(ctx context.Context, dirs []string) map[string]string {
 	found := make([]string, len(dirs))
 	var wg sync.WaitGroup
@@ -805,9 +805,7 @@ func prefixes(ctx context.Context, dirs []string) map[string]string {
 	wg.Wait()
 	homes := map[string]string{}
 	for i, prefix := range found {
-		if prefix != "" {
-			homes[prefix] = dirs[i]
-		}
+		homes[prefix] = dirs[i]
 	}
 	return homes
 }
@@ -820,6 +818,9 @@ func homeOf(homes map[string]string, id string) string {
 		if strings.HasPrefix(id, prefix+"-") && len(prefix) > len(best) {
 			best = prefix
 		}
+	}
+	if best == "" {
+		return ""
 	}
 	return homes[best]
 }

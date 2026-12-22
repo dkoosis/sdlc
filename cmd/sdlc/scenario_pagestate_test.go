@@ -127,6 +127,15 @@ func TestScenarioBannerPageState(t *testing.T) {
 	if shown, _ := hook(); !strings.Contains(shown, "bead yy-nryk was closed ") {
 		t.Errorf("a closed bead of a renamed prefix: want it said closed:\n%s", shown)
 	}
+	// a prefix neither the config nor bd gives: the id may be that repo's bead
+	mute := w.dir + "/Projects/acme/mute"
+	w.must(w.dir, "mkdir", "-p", mute+"/.beads")
+	w.must(mute, "git", "init", "-q")
+	w.write("pages"+folder+".json", `{"path":"`+page+`"`+line("next", "2026-11-10", "decide mu-nryk")+`}`)
+	if _, agent := hook(); !strings.Contains(agent, "bead mu-nryk, "+unsure) {
+		t.Errorf("a repo whose prefix cannot be read: want the id's state unsure:\n%s", agent)
+	}
+	must(t, os.RemoveAll(mute))
 	w.write("pages"+folder+".json", `{"path":"`+page+`"}`)
 	must(t, os.Remove(w.dir+"/vault/logs/feeds/signal.md"))
 	if shown, agent := hook(); strings.Contains(shown, "▶") || !strings.Contains(agent, "could not be read from the signal feed") {

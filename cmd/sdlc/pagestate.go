@@ -76,7 +76,7 @@ func nextState(ctx context.Context, text, vault string, homes func() map[string]
 		called := strings.Contains(text, "bead "+id) || strings.Contains(text, "bead="+id) // else it may be a word with a hyphen
 		dir := homeOf(homes(), id)
 		if dir == "" {
-			if called {
+			if homes()[""] != "" || called { // it may be a bead of the repo whose prefix was not read
 				add("bead "+id, "", false)
 			}
 			continue
@@ -148,7 +148,9 @@ var rtmAsOf = regexp.MustCompile(`(?m)^- rtm: (\S+)$`)
 func beadHomes(ctx context.Context) map[string]string {
 	kept := filepath.Join(stateDir(), "bead-prefixes.json")
 	homes := map[string]string{}
+	began := time.Now() // of the week, which adding a repo does not restart
 	if fi, err := os.Stat(kept); err == nil && time.Since(fi.ModTime()) < 7*24*time.Hour {
+		began = fi.ModTime()
 		_ = readJSON(kept, &homes) // one it cannot read is asked again
 	}
 	repos := beadRepos(filepath.Join(os.Getenv("HOME"), "Projects"))
@@ -165,8 +167,14 @@ func beadHomes(ctx context.Context) map[string]string {
 	}
 	if len(ask) > 0 {
 		maps.Copy(homes, prefixes(ctx, ask))
+		unread := homes[""]
+		delete(homes, "")
 		if b, err := json.Marshal(homes); err == nil && os.MkdirAll(stateDir(), 0o755) == nil {
 			_ = os.WriteFile(kept, b, 0o600) // unwritten, they are asked again
+			_ = os.Chtimes(kept, began, began)
+		}
+		if unread != "" {
+			homes[""] = unread
 		}
 	}
 	maps.Copy(homes, prefixes(ctx, inConfig))
