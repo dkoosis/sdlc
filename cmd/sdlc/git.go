@@ -192,7 +192,7 @@ func notOnGitHub(ctx context.Context, path, branch string, merged []pr) (commits
 			}
 		}
 	}
-	status, err := command(ctx, "git", "-C", path, "status", "--porcelain")
+	status, err := command(ctx, "git", "--no-optional-locks", "-C", path, "status", "--porcelain")
 	if err != nil {
 		return 0, 0, err
 	}

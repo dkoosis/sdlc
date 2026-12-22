@@ -1437,6 +1437,15 @@ cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 &&
 `+end)
 			got, err := w.sdlc("", "sweep")
 			if tt.failed { // the sweep after it takes the PR up
+				// a file rewritten as it was has git status write the index,
+				// which sdlc's own status must not
+				main, rerr := os.ReadFile(tree + "/main.go")
+				if rerr != nil || os.WriteFile(tree+"/main.go", main, 0o600) != nil {
+					t.Fatalf("main.go not rewritten: %v", rerr)
+				}
+				if out, serr := w.sdlc(""); serr != nil {
+					t.Fatalf("%v\n%s", serr, out)
+				}
 				var again string
 				again, err = w.sdlc("", "sweep")
 				got += "\n" + again

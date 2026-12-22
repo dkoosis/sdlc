@@ -120,7 +120,7 @@ func (t *tidier) worktrees() error {
 		unstarted := !inUse && t.unstarted(wt, branch)
 		inUse = inUse || unstarted
 		// a worktree tidy cannot read may hold work: keep it (NFR-12)
-		dirty, err := command(t.ctx, "git", "-C", wt, "status", "--porcelain")
+		dirty, err := command(t.ctx, "git", "--no-optional-locks", "-C", wt, "status", "--porcelain")
 		if err != nil {
 			t.kept = append(t.kept, fmt.Sprintf("worktree %s: %v", wt, err))
 			t.held = append(t.held, branch)

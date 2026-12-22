@@ -251,7 +251,7 @@ func (h Health) readied(ctx context.Context, dir string) (t *tidier, prs []prRef
 // so it counts; an ignored folder, such as .bin/ or node_modules/, is build
 // output a build makes again, and does not.
 func (t *tidier) notOnGitHub(wt, branch string, merged []string) (files []string, err error) {
-	status, err := command(t.ctx, "git", "-C", wt, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching")
+	status, err := command(t.ctx, "git", "--no-optional-locks", "-C", wt, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching")
 	if err != nil {
 		return nil, err
 	}
