@@ -152,7 +152,7 @@ func banner(v view, st style, width int) string {
 	if v.next.do != "" {
 		b.WriteString("\n")
 	}
-	b.WriteString(stepLines(v, st, width) + todoLine(v.todo, v.meeting, st))
+	b.WriteString(stepLines(v, st, width) + todoLine(v.todo, v.meeting, st, width))
 	return b.String()
 }
 
@@ -189,14 +189,14 @@ func short(v view, st style, width int) string {
 		}
 		b.WriteString(st.dim(clip("! "+n[0], width-len(n[1]))+n[1]) + "\n")
 	}
-	return b.String() + stepLines(v, st, width) + todoLine(v.todo, v.meeting, st)
+	return b.String() + stepLines(v, st, width) + todoLine(v.todo, v.meeting, st, width)
 }
 
 // todoLine is the line under the ▶ lines, "  Todo: 2 · 14:00 Check-in
 // with Acme", so dk sees what waits on him: the subject's open tasks,
 // linked to them in RTM (todo), and today's meeting for its client
 // (meeting), joined by " · ", or "" when it has neither.
-func todoLine(todo link, meeting string, st style) string {
+func todoLine(todo link, meeting string, st style, width int) string {
 	var parts []string
 	if todo.text != "" {
 		parts = append(parts, st.link(todo.url, todo.text))
@@ -207,7 +207,7 @@ func todoLine(todo link, meeting string, st style) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	return "  " + strings.Join(parts, " · ") + "\n"
+	return indented(strings.Join(parts, " · "), width) + "\n"
 }
 
 // stepLines is the ▶ line for the next step, when there is one (stepLine).

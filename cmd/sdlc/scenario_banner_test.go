@@ -222,7 +222,7 @@ func TestScenarioBanner(t *testing.T) {
 // on the page's Tasks line (sdlc-e940.6), and today's meeting that names
 // the page's RTM tag, not its Prep line or an italic one (sdlc-e940.7).
 func TestScenarioBannerStart(t *testing.T) {
-	w := newWorld(t)
+	w, today := newWorld(t), time.Now()
 	golden, err := os.ReadFile("testdata/banner-start.golden")
 	must(t, err)
 	w.env = append(w.env, "COLUMNS=126") // the ▶ lines fit on one line
@@ -243,7 +243,7 @@ func TestScenarioBannerStart(t *testing.T) {
 	w.write("work/main.go", "package main\n// wip\n")
 	rtm := "https://www.rememberthemilk.com/app/#search/tag%3A%2Bacme"
 	// with a recap, the page's Standing line does not show (sdlc-e940.13)
-	w.write("pages"+w.work+".json", `{"path":"`+w.dir+`/vault/projects/work/_index.md","standing":{"date":"2026-11-12","text":"the ledger runs nightly."},"tasks":{"text":"in [RTM](`+rtm+`)","links":[{"text":"RTM","target":"`+rtm+`"}]},`+
+	w.write("pages"+w.work+".json", `{"path":"`+w.dir+`/vault/projects/work/_index.md","standing":{"date":"`+today.Format(time.DateOnly)+`","text":"the ledger runs nightly."},"tasks":{"text":"in [RTM](`+rtm+`)","links":[{"text":"RTM","target":"`+rtm+`"}]},`+
 		`"owedCount":{"count":2,"tag":"+acme","asOf":"`+time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)+`"}}`)
 	// today's Schedule names the client by the page's RTM tag, +acme, beside lines that are not its meetings
 	w.write(strings.TrimPrefix(journalPage(w.dir+"/vault", time.Now()), w.dir+"/"), schedule("- **06:56** *Sunrise over Acme*\n- **09:00** Prep: Check-in with Acme\n- **11:00** Call with Globex\n- **14:00** Check-in with Acme\n"))
@@ -301,14 +301,14 @@ func TestScenarioBannerStart(t *testing.T) {
 	start("no epic", "▶ plan · no epic is open  →  pick the next goal")
 	// with no recap, the page's Standing line; with neither, no line
 	must(t, os.Remove(filepath.Join(w.dir, prior)))
-	w.write("pages"+w.work+".json", `{"path":"`+w.dir+`/vault/projects/work/_index.md","standing":{"date":"2026-11-12","text":"the ledger runs nightly. Two epics are open."}}`)
-	if shown := start("no recap", "▶ plan · no epic is open  →  pick the next goal"); !strings.Contains(shown, "★ Acme pays every vendor once, on time.\n  Standing (11-12): the ledger runs nightly.\n▶") {
+	w.write("pages"+w.work+".json", `{"path":"`+w.dir+`/vault/projects/work/_index.md","standing":{"date":"`+today.Format(time.DateOnly)+`","text":"the ledger runs nightly. Two epics are open."}}`)
+	if shown := start("no recap", "▶ plan · no epic is open  →  pick the next goal"); !strings.Contains(shown, "★ Acme pays every vendor once, on time.\n  Standing ("+today.Format("01-02")+"): the ledger runs nightly.\n▶") {
 		t.Errorf("no recap: want the Standing line second:\n%s", shown)
 	}
 	// a link in it shows its text, linked to the nug in strand (sdlc-e940.12)
-	w.write("pages"+w.work+".json", `{"path":"`+w.dir+`/vault/projects/work/_index.md","standing":{"date":"2026-11-12","text":"the ledger runs [nightly](projects/work/ledger.md). Two epics are open.","links":[{"text":"nightly","target":"projects/work/ledger.md"}]}}`)
+	w.write("pages"+w.work+".json", `{"path":"`+w.dir+`/vault/projects/work/_index.md","standing":{"date":"`+today.Format(time.DateOnly)+`","text":"the ledger runs [nightly](projects/work/ledger.md). Two epics are open.","links":[{"text":"nightly","target":"projects/work/ledger.md"}]}}`)
 	w.env = append(w.env, "STRAND_URL=")
-	if shown, _ := w.hook(); !strings.Contains(shown, "Standing (11-12): the ledger runs \x1b]8;;"+nugLink(w.dir+"/vault/projects/work/ledger.md")+"\anightly\x1b]8;;\a.\n") {
+	if shown, _ := w.hook(); !strings.Contains(shown, "Standing ("+today.Format("01-02")+"): the ledger runs \x1b]8;;"+nugLink(w.dir+"/vault/projects/work/ledger.md")+"\anightly\x1b]8;;\a.\n") {
 		t.Errorf("a link in the Standing line: want its text linked to the nug:\n%q", shown)
 	}
 	w.env = w.env[:len(w.env)-1]
@@ -324,12 +324,14 @@ func TestScenarioBannerStart(t *testing.T) {
 // page two folders up and a repo from its twin's; a folder with no page,
 // or a headless session, prints nothing (sdlc-e940.1). Under the ▶ line,
 // "Todo: N" when the page's RTM count is fresh and not zero; a count over
-// 36 h old, or none for a Tasks line, leaves it out and the context says
-// why (sdlc-e940.6). Beside it, today's meeting for the page's client
+// 36 h old, or none for a Tasks line, is said to be unavailable, and why
+// (sdlc-e940.6, sdlc-nryk). Beside it, today's meeting for the page's client
 // (sdlc-e940.7). Between the ★ and the ▶ line, the folder's last recap,
 // else the page's Standing line, else nothing (sdlc-e940.13).
 func TestScenarioBannerFromPage(t *testing.T) {
 	w := newWorld(t)
+	now := time.Date(2026, 11, 12, 12, 0, 0, 0, time.Local) // the pages' lines are 2 days old
+	w.env = append(w.env, "SDLC_NOW="+now.Format(time.RFC3339))
 	folder, repo, bare := w.dir+"/vault/projects/acme/notes/deep", w.dir+"/code/acme/app", w.dir+"/vault/elsewhere"
 	for _, d := range []string{folder, repo, bare} {
 		must(t, os.MkdirAll(d, 0o755))
@@ -369,8 +371,8 @@ func TestScenarioBannerFromPage(t *testing.T) {
 	if !strings.HasSuffix(agent, acmeNotes(w.dir+"/vault")) || strings.Contains(shown, "Read first") || strings.Contains(shown, "logo") {
 		t.Errorf("a page with a Before you act section: want its links and Owed line in context only:\n%s\ncontext:\n%s", shown, agent)
 	}
-	if strings.Contains(shown+agent, "  Todo:") {
-		t.Errorf("a count over 36 h old: want no Todo line:\n%s\ncontext:\n%s", shown, agent)
+	if want := "  Todo: count unavailable (RTM's count is stamped " + time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC).Local().Format("01-02 15:04") + ", over 36 h old)\n"; !strings.Contains(shown, want) || !strings.Contains(agent, want) {
+		t.Errorf("a count over 36 h old: want it unavailable and why:\n%s\ncontext:\n%s", shown, agent)
 	}
 	acme := fmt.Sprintf(acmeLines, w.dir+"/vault/projects/acme/_index.md")
 	// between the ★ and the ▶ line, where the work stands: the folder's last
@@ -394,13 +396,13 @@ func TestScenarioBannerFromPage(t *testing.T) {
 	// or its RTM tag, its end time dropped; a Prep line, an italic line, a
 	// done one (✓), another client's meeting or no journal page leaves it
 	// out (sdlc-e940.7)
-	day := strings.TrimPrefix(journalPage(w.dir+"/vault", time.Now()), w.dir+"/")
+	day := strings.TrimPrefix(journalPage(w.dir+"/vault", now), w.dir+"/")
 	fresh := func(n string) string {
-		return `"count":` + n + `,"tag":"+acme","asOf":"` + time.Now().UTC().Format(time.RFC3339) + `"`
+		return `"count":` + n + `,"tag":"+acme","asOf":"` + now.UTC().Format(time.RFC3339) + `"`
 	}
 	meeting := "- **10:19** Sent Acme the notes ✓ #client/acme\n- **15:00** Gym\n- **14:00–14:45** Check-in with [[entities/organization/acme|Acme]] #client/acme\n"
 	for _, c := range []struct{ name, owed, day, line, note string }{
-		{"two open tasks and a meeting", `"count":2,"tag":"+acme","asOf":"` + time.Now().Add(-35*time.Hour).UTC().Format(time.RFC3339) + `"`, meeting, "send Acme the draft\n  Todo: 2 · 14:00 Check-in with Acme\n", ""},
+		{"two open tasks and a meeting", `"count":2,"tag":"+acme","asOf":"` + now.Add(-35*time.Hour).UTC().Format(time.RFC3339) + `"`, meeting, "send Acme the draft\n  Todo: 2 · 14:00 Check-in with Acme\n", ""},
 		{"a meeting and no open task", fresh("0"), meeting, "send Acme the draft\n  14:00 Check-in with Acme\n", ""},
 		{"no open task or meeting", fresh("0"), "- **15:00** Gym\n", "", ""},
 		{"another client's meeting", fresh("0"), "- **14:00** Check-in with Globex\n", "", ""},
@@ -411,7 +413,7 @@ func TestScenarioBannerFromPage(t *testing.T) {
 		{"another subject's person", fresh("0"), "- **14:00** Call with [[entities/person/pat-lee|Pat]]\n- **15:00** Bo's party\n- **16:00** Call with Jane Smith\n- **17:00** Call with Mary Jane\n- **18:00** Order a plain jane salad\n", "", ""},
 		{"a Prep line and an italic line", fresh("0"), "- **06:56** *Sunrise over Acme*\n- **09:00** Prep: Check-in with Acme\n", "", ""},
 		{"no journal page", fresh("0"), "", "", ""},
-		{"no count", "", "", "", "Todo line left out: mnemd page-lines read no RTM count; RTM's feed nug"},
+		{"no count", "", "", "send Acme the draft\n  Todo: count unavailable (mnemd could not read RTM's feed or its stamp)\n", ""},
 		{"no tag, a meeting named by the folder", "", meeting, "send Acme the draft\n  14:00 Check-in with Acme\n", "Todo line left out: the page's Tasks line has no RTM link that names a tag"},
 	} {
 		page := strings.Replace(acme, `"count":2,"tag":"+acme","asOf":"2026-11-01T12:00:00Z"`, c.owed, 1)
@@ -492,15 +494,14 @@ func TestScenarioBannerFromPage(t *testing.T) {
 
 // acmeNotes is what the context gets from acmeLines' page beside the
 // report: its read-first links, under the vault or on the page itself,
-// what dk owes, and why its stale RTM count shows no Todo line.
+// and what dk owes.
 func acmeNotes(vault string) string {
 	return "\nRead first, as the subject's page says:\n" +
 		"- the brief: " + vault + "/projects/acme/brief.md\n" +
 		"- who is who: " + vault + "/projects/acme/people.md\n" +
 		"- the board: https://example.com/b\n" +
 		"- the scope: " + vault + "/projects/acme/_index.md\n" +
-		"Owed by dk (2026-11-09): the logo files\n" +
-		"Todo line left out: RTM's count is as of 2026-11-01T12:00:00Z, over 36 h old.\n"
+		"Owed by dk (2026-11-09): the logo files\n"
 }
 
 // With a bot benched and a worktree holding unpushed commits, the banner
@@ -789,6 +790,7 @@ func digestDueIn(t *testing.T, state string) bool {
 // --vault names the vault: a session at its root opens on dk's daily brief.
 func TestScenarioVaultOpensOnDailyBrief(t *testing.T) {
 	w := newWorld(t)
+	w.env = append(w.env, "SDLC_NOW="+time.Date(2026, 11, 12, 12, 0, 0, 0, time.Local).Format(time.RFC3339)) // the Next line is 2 days old
 	const brief = "If dk says good morning or this is the day's first session, read projects/dk/daily-brief.md"
 	// a vault bd tracks lists each subject's Next too (sdlc-fvs1)
 	w.write("work/projects/acme/_index.md", "---\nid: abc123abc123\n---\n")
@@ -805,10 +807,13 @@ func TestScenarioVaultOpensOnDailyBrief(t *testing.T) {
 // each subject page's Next line, newest date first, at most 14 under one
 // heading; the vault root also shows the daily brief's ★ and gives its
 // instruction (R12). A face page, a page under archive/ or inquiries/, one
-// with no Next and one whose page-lines fails or hangs is left out; a
-// headless run gets nothing (sdlc-fvs1).
+// with no Next is left out, and one whose page-lines fails or hangs is
+// named as not read; a line over 7 days old gives its age, and one whose
+// task is closed says so (sdlc-nryk); a headless run gets nothing
+// (sdlc-fvs1).
 func TestScenarioStartListsNext(t *testing.T) {
 	w := newWorld(t)
+	w.env = append(w.env, "SDLC_NOW="+time.Date(2026, 11, 24, 12, 0, 0, 0, time.Local).Format(time.RFC3339))
 	vault := w.dir + "/vault"
 	page := func(folder, id, date, next string) {
 		t.Helper()
@@ -853,7 +858,8 @@ func TestScenarioStartListsNext(t *testing.T) {
 	}
 	page("projects/dk/sdlc", "ecc0b3aa662b", "2026-11-22", "dk decides whether to keep or cut the two review bots on GitHub, cubic and copilot. Then the sweep resumes.")
 	page("projects/lifund", "dc1f03a6b1d6", "2026-11-17", "Start with the plankton plan: read the spec draft (written 11-17, not yet read by dk; vendor status is not in it yet), then run the sign-in and Neon test on Cloudflare Workers.")
-	page("areas/mom", "9ddd0388bf12", "2026-11-13", "dk retries Vrbo support.")
+	page("areas/mom", "9ddd0388bf12", "2026-11-13", "dk retries Vrbo support (RTM task 1240000002).")
+	w.write("vault/logs/feeds/sigint/acme/sigint-acme-rtm-2026-11.md", rtmMonth)
 	page("projects/acme/archive/old", "bbb000bbb000", "2026-11-30", "an archived Next")
 	page("projects/acme/inquiries/q", "ccc000ccc000", "2026-11-30", "an inquiry's Next")
 	page("projects/broken", "ddd000ddd000", "2026-11-30", "a page mnemd cannot read")
@@ -868,7 +874,8 @@ func TestScenarioStartListsNext(t *testing.T) {
 	const lines = "\nNext steps from dk's subject pages, newest date first (3 of 3 shown). Open a page with mnemd recall --id <id>.\n" +
 		"- dk/sdlc (page ecc0b3aa662b), Next dated 11-22: dk decides whether to keep or cut the two review bots on GitHub, cubic and copilot.\n" +
 		"- lifund (page dc1f03a6b1d6), Next dated 11-17: Start with the plankton plan: read the spec draft (written 11-17, not yet read by dk; vendor status is not in it yet), then run the sign-in and Neon test on Cloudflare Workers.\n" +
-		"- mom (page 9ddd0388bf12), Next dated 11-13: dk retries Vrbo support.\n"
+		"- mom (page 9ddd0388bf12), Next dated 11-13, stale: 11 days old: RTM task 1240000002 was completed 11-20, so the page needs its next step.\n" +
+		"Subject pages that could not be read: broken, slow.\n"
 	shown, agent, _ = hook(vault)
 	if !strings.HasSuffix(agent, lines) || !strings.Contains(agent, brief) || shown != "\n▌ ★ dk: daily brief\n" {
 		t.Errorf("vault root: want the daily brief and the subjects' Next lines:\n%q\ncontext:\n%s\nwant suffix:\n%s", shown, agent, lines)
@@ -888,6 +895,9 @@ func TestScenarioStartListsNext(t *testing.T) {
 	_, agent, _ = hook(w.dir)
 	var got []string
 	for l := range strings.SplitSeq(strings.TrimSpace(agent), "\n") {
+		if strings.HasPrefix(l, "Subject pages") {
+			continue
+		}
 		got = append(got, strings.SplitN(l, " (", 2)[0])
 	}
 	want := []string{"Next steps from dk's subject pages, newest date first", "- slow", "- dk/sdlc", "- lifund", "- mom",

@@ -777,7 +777,7 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 // beadHome is the checkout beside this repo's whose bd prefix id has, the
 // longest when several do, or "" when none does: dk keeps his repos side by
 // side, ~/Projects/dk/<repo>, and a bead id is its repo's prefix, "-" and a
-// hash. Each repo's prefix is asked of its bd at once.
+// hash.
 func beadHome(ctx context.Context, id string) string {
 	common, err := commonDir(ctx)
 	if err != nil {
@@ -785,23 +785,44 @@ func beadHome(ctx context.Context, id string) string {
 	}
 	own := filepath.Dir(common)
 	entries, _ := os.ReadDir(filepath.Dir(own))
-	prefixes := make([]string, len(entries))
-	var wg sync.WaitGroup
-	for i, e := range entries {
-		dir := filepath.Join(filepath.Dir(own), e.Name())
-		if dir == own || !exists(filepath.Join(dir, ".beads")) {
-			continue
+	beside := []string{} // never nil, so nilaway accepts prefixes, which indexes it
+	for _, e := range entries {
+		if dir := filepath.Join(filepath.Dir(own), e.Name()); dir != own && exists(filepath.Join(dir, ".beads")) {
+			beside = append(beside, dir)
 		}
-		wg.Go(func() { prefixes[i], _ = command(ctx, "bd", "-C", dir, "config", "get", "issue_prefix") })
+	}
+	return homeOf(prefixes(ctx, beside), id)
+}
+
+// prefixes is each of dirs, repos with beads, by its bead prefix, all asked
+// at once; one whose prefix cannot be read is under "".
+func prefixes(ctx context.Context, dirs []string) map[string]string {
+	found := make([]string, len(dirs))
+	var wg sync.WaitGroup
+	for i, dir := range dirs {
+		wg.Go(func() { found[i] = issuePrefix(ctx, dir) })
 	}
 	wg.Wait()
-	home, best := "", ""
-	for i, e := range entries {
-		if prefix := prefixes[i]; prefix != "" && strings.HasPrefix(id, prefix+"-") && len(prefix) > len(best) {
-			home, best = filepath.Join(filepath.Dir(own), e.Name()), prefix
+	homes := map[string]string{}
+	for i, prefix := range found {
+		homes[prefix] = dirs[i]
+	}
+	return homes
+}
+
+// homeOf is the repo of homes (prefixes) whose prefix id has, the longest
+// when several do, or "" when none does.
+func homeOf(homes map[string]string, id string) string {
+	best := ""
+	for prefix := range homes {
+		if strings.HasPrefix(id, prefix+"-") && len(prefix) > len(best) {
+			best = prefix
 		}
 	}
-	return home
+	if best == "" {
+		return ""
+	}
+	return homes[best]
 }
 
 // leftOpen says bead id stays open because p merged into a branch other than main.
