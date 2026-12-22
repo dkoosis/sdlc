@@ -43,3 +43,7 @@ So that: "dk's attention": work with no code opens the same way.
 **R55.** At session start the session's context MUST get the report (R12), and the subject page's read-first links and who owes what (source: mine).
 
 So that: "dk's attention": Claude names what dk does not see and reads first what the page says to.
+
+**R98.** At session start, in every folder, the session's context MUST get what `sdlc status --due` finds, under the report (R55): the bets due and the stalled beads, oldest first, from dk's own repos and from the session's client's repos only, never another client's (a repo under `~/Projects/<client>/` belongs to that client, and `~/Projects/dk/*` to dk). Each repo is read on its own within 5 seconds: one that fails or has not answered by then adds nothing, and the rest still count. The context MUST list at most 8 due lines, then "<n> more: sdlc status --due", and nothing when none is due. The banner dk sees MUST NOT change (source: dk said: "let's improve it so that at the very least, it can persist across sessions", 2026-12-08; the rest: mine)
+
+So that: "dk's attention": a later session knows of unfinished work without dk restating it, and dk's banner stays as he reads it.

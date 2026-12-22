@@ -16,7 +16,7 @@ import (
 // one heading, at most 8 lines, then how many more; nothing when none is
 // due. A session in a client's folder gets dk's own repos and its client's,
 // never another client's. dk's banner does not change, and a due read that
-// fails adds nothing (R83, sdlc-jg91.4).
+// fails adds nothing (R98, sdlc-jg91.4).
 func TestHookListsDue(t *testing.T) {
 	w := newWorld(t)
 	vault, lifund := w.dir+"/vault", w.dir+"/vault/projects/lifund"
