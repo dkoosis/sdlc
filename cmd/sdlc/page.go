@@ -3,7 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -53,8 +53,9 @@ const owedFresh = 36 * time.Hour
 
 // todo is "Todo: 2", the open tasks p's subject holds in RTM, linked to
 // the RTM address on its page's Tasks line, as of now; none when nothing
-// waits on dk or the count was not read, and then, when the page has a
-// Tasks line to count, why, for the context.
+// waits on dk. A count that is old or was not read is "Todo: count
+// unavailable" and why, with no link, which could not wrap. A Tasks line with no tag to count is the page's to
+// say, so only the context hears why there is no line.
 func todo(p subject, now time.Time) (line link, note string) {
 	tag := rtmLink(p)
 	c := p.OwedCount
@@ -63,15 +64,19 @@ func todo(p subject, now time.Time) (line link, note string) {
 		return link{}, ""
 	case c == nil && tag == "":
 		return link{}, "Todo line left out: the page's Tasks line has no RTM link that names a tag, so mnemd page-lines read no count.\n"
-	case c == nil:
-		return link{}, "Todo line left out: mnemd page-lines read no RTM count; RTM's feed nug or rtm-nightly's stamp could not be read.\n"
+	}
+	out := func(why string) (link, string) {
+		return link{text: "Todo: count unavailable (" + why + ")"}, ""
+	}
+	if c == nil {
+		return out("mnemd could not read RTM's feed or its stamp")
 	}
 	at, err := time.Parse(time.RFC3339, c.AsOf)
 	switch {
 	case err != nil:
-		return link{}, "Todo line left out: RTM's count has no time it was read.\n"
+		return out("RTM's count has no time it was read")
 	case now.Sub(at) > owedFresh:
-		return link{}, "Todo line left out: RTM's count is as of " + c.AsOf + ", over 36 h old.\n"
+		return out("RTM's count is stamped " + at.Local().Format("01-02 15:04") + ", over 36 h old")
 	case c.Count == 0:
 		return link{}, ""
 	}
@@ -134,8 +139,8 @@ type name struct {
 // their nug ("jane-doe", Jane Doe).
 func clientNames(p subject, vault string) []name {
 	var names []name
-	if rel, err := filepath.Rel(filepath.Join(vault, "projects"), filepath.Dir(p.Path)); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
-		names = append(names, name{words: []string{strings.ToLower(strings.Split(filepath.ToSlash(rel), "/")[0])}})
+	if c := clientOf(p, vault); c != "" {
+		names = append(names, name{words: []string{strings.ToLower(c)}})
 	}
 	u, _ := url.PathUnescape(rtmLink(p))
 	if _, tag, ok := strings.Cut(u, "tag:"); ok && len(words(tag)) > 0 {
@@ -150,6 +155,12 @@ func clientNames(p subject, vault string) []name {
 		}
 	}
 	return names
+}
+
+// clientOf is the client whose folder p's page is in, <client> of the
+// vault's projects/<client>/, or "".
+func clientOf(p subject, vault string) string {
+	return sessionClient(filepath.Dir(p.Path), vault, filepath.Join(vault, "projects"))
 }
 
 // holds says whether title's words hold n's, in order and side by side,
@@ -246,24 +257,21 @@ func linked(l dated, page, vault string, st style) string {
 func standing(ctx context.Context, root, vault string, st style) string {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
-	p, _ := readPage(ctx, root)
+	p, _ := readPage(ctx, root) // reports says when it cannot be read
 	return standingLine(p, vault, st)
 }
 
 // standingLine is the line dk sees in place of a recap when there is none:
 // the first sentence of p's Standing line, its links drawn in st (linked),
-// "Standing (11-12): the freeze is over.", or "" when it has none.
+// "Standing (11-12): the freeze is over.", or "" when it has none. A stale
+// line gives its age, and one with no date says so (lineDate).
 func standingLine(p subject, vault string, st style) string {
 	line := p.Standing
 	line.Text = firstSentence(strings.TrimSpace(line.Text))
 	if line.Text == "" {
 		return ""
 	}
-	head := "Standing"
-	if d, err := time.Parse(time.DateOnly, line.Date); err == nil {
-		head += " (" + d.Format("01-02") + ")"
-	}
-	return head + ": " + linked(line, p.Path, vault, st)
+	return "Standing (" + lineDate(line.Date, clockNow()) + "): " + linked(line, p.Path, vault, st)
 }
 
 // mdLink is a markdown link, [text](address).
@@ -292,21 +300,26 @@ func firstSentence(text string) string {
 	return text
 }
 
-// readPage is dir's page, or false when it has none, or mnemd cannot
-// answer: a page with no ★ still shows, so dk sees the gap (R13).
-func readPage(ctx context.Context, dir string) (subject, bool) {
+// readPage is dir's page, with no Path when it has none, or why mnemd
+// could not answer: a page with no ★ still shows, so dk sees the gap (R13).
+func readPage(ctx context.Context, dir string) (subject, error) {
 	var p subject
 	raw, err := command(ctx, "mnemd", "page-lines", "--", dir)
-	if err != nil || json.Unmarshal([]byte(raw), &p) != nil {
-		return subject{}, false
+	if err == nil {
+		err = decode(raw, &p)
 	}
-	return p, p.Path != ""
+	if err != nil {
+		why := strings.TrimPrefix(err.Error(), "mnemd page-lines -- "+dir+": ") // the folder is dk's to see already
+		return subject{}, fmt.Errorf("the subject's page could not be read: mnemd page-lines: %s", firstLine(why, 100))
+	}
+	return p, nil
 }
 
 // pageHook is the SessionStart hook in a folder bd does not track: its
 // page's ★ and Next line, or nothing when it has no page (R52, R54), and
-// for the context its notes (pageNotes). Where the work stands is the
-// folder's last recap, as in a repo, else the page's Standing line (R51).
+// for the context its notes (pageNotes). A page that cannot be read says
+// so. Where the work stands is the folder's last recap, as in a repo, else
+// the page's Standing line (R51).
 func pageHook(ctx context.Context, vault string, out io.Writer) error {
 	dir, err := os.Getwd()
 	if err != nil {
@@ -318,8 +331,15 @@ func pageHook(ctx context.Context, vault string, out io.Writer) error {
 	if isVault(vault, dir) || isVault(os.Getenv("HOME"), dir) {
 		return startHook(ctx, vault, dir, due, out)
 	}
-	p, ok := readPage(ctx, dir)
-	if !ok {
+	p, err := readPage(ctx, dir)
+	if err == nil && p.Path == "" && pageAbove(dir, vault) {
+		err = errors.New("the subject's page could not be read: mnemd page-lines gave no line of it")
+	}
+	if err != nil {
+		say := "! " + err.Error() + "\n"
+		return writeHook(out, "\n"+bannerStyle().dim(strings.TrimSpace(say))+"\n", say+dueSection(<-due))
+	}
+	if p.Path == "" {
 		if d := dueSection(<-due); d != "" {
 			return writeHook(out, "", d)
 		}
@@ -327,20 +347,30 @@ func pageHook(ctx context.Context, vault string, out io.Writer) error {
 	}
 	found := make(chan string, 1)
 	go func() { found <- lastRecap(transcripts(os.Getenv("HOME"), dir), session(os.Stdin)) }() // the session's own recaps are not shown
-	var recap string
+	now := clockNow()
+	f := pageFacts{day: meeting(p, vault, now), unread: unreadLines(p)}
+	var unsure string
+	if client := clientOf(p, vault); p.Next.Text == "" && client != "" {
+		if f.wait, err = longestWait(vault, client, now); err != nil {
+			unsure = "The page has no Next line, and what waits on dk longest could not be read from the signal feed: " + err.Error() + "\n"
+		}
+	} else {
+		bdCtx, cancel := context.WithTimeout(ctx, stateWait())
+		f.done, unsure = nextState(bdCtx, p.Next.Text, vault, func() map[string]string { return beadHomes(bdCtx) }, now)
+		cancel()
+	}
 	select {
-	case recap = <-found:
+	case f.recap = <-found:
 	case <-ctx.Done(): // a long scan costs the recap, not the banner: the Standing line stands in
 	}
-	day := meeting(p, vault, time.Now())
-	return writeHook(out, "\n"+pageBanner(p, recap, vault, day, bannerStyle(), termWidth(ctx)), pageBanner(p, recap, vault, day, plain, 80)+pageNotes(p, vault)+dueSection(<-due))
+	return writeHook(out, "\n"+pageBanner(p, f, vault, bannerStyle(), termWidth(ctx)), pageBanner(p, f, vault, plain, 80)+pageNotes(p, vault)+unsure+dueSection(<-due))
 }
 
 // pageNotes is what the session's context gets from the page beside the
 // report (R55): its Read first links, each a file under the vault Claude can
 // open or a URL, and what dk owes, or "" when the page has neither. dk's
 // banner does not get them: the page already holds them for him. Last, why
-// the Todo line is left out, when RTM's count was not read (todo).
+// there is no Todo line, when the page's Tasks line names no tag (todo).
 func pageNotes(p subject, vault string) string {
 	var b strings.Builder
 	if len(p.ReadFirst) > 0 {
@@ -352,41 +382,58 @@ func pageNotes(p subject, vault string) string {
 	if p.Owed.Text != "" {
 		fmt.Fprintf(&b, "Owed by dk (%s): %s\n", p.Owed.Date, p.Owed.Text)
 	}
-	_, note := todo(p, time.Now())
+	_, note := todo(p, clockNow())
 	return b.String() + note
 }
 
+// pageFacts is what the page's banner says beside the page's own lines: the
+// folder's last recap; today's meeting for the page's client (meeting);
+// that what Next names is closed (nextState); with no Next, what has waited
+// on dk longest (longestWait); and the lines of Now mnemd could not read
+// (unreadLines).
+type pageFacts struct {
+	recap, day, done, unread string
+	wait                     waited
+}
+
 // pageBanner is the page's ★, linked to it, or north star missing! when
-// mnemd hands over no star; under it, dimmed, where the work stands: recap,
-// the folder's last, or with none the page's Standing line (standingLine);
+// mnemd hands over no star; under it, dimmed, where the work stands: the
+// folder's last recap, or with none the page's Standing line (standingLine),
+// then the lines of Now that could not be read;
 // and its Next line in R52's one
 // line, "▶ page · Next line of 11-10  →  send Acme the draft": no stage is
-// read from a page, so the facts name the page and the line's date, and
-// the step is the line, its links drawn in st (linked). Under it, the Todo
-// line (todoLine), with day, today's meeting for the page's client
-// (meeting).
-func pageBanner(p subject, recap, vault, day string, st style, width int) string {
+// read from a page, so the facts name the page and the line's date
+// (lineDate), and the step is the line, its links drawn in st (linked).
+// When what the line names is closed, the facts say so and the line does
+// not show; with no Next line, the step is what has waited on dk longest.
+// Under it, the Todo line (todoLine), with today's meeting.
+func pageBanner(p subject, f pageFacts, vault string, st style, width int) string {
 	var b strings.Builder
 	star := link{text: p.Star.Text, url: nugLink(p.Path)}
 	if star.text == "" {
 		star.text = starMissing.text // the gap is dk's to see, and the link opens the page to fill it
 	}
 	b.WriteString(starBar(star, st, width))
-	if recap == noRecap {
-		recap = standingLine(p, vault, st)
+	if f.recap == noRecap {
+		f.recap = standingLine(p, vault, st)
 	}
-	if recap != "" {
-		b.WriteString(st.dim(indented(recap, width)) + "\n")
+	if f.recap != "" {
+		b.WriteString(st.dim(indented(f.recap, width)) + "\n")
 	}
-	if p.Next.Text != "" {
-		facts := "Next line"
-		if d, err := time.Parse(time.DateOnly, p.Next.Date); err == nil {
-			facts += " of " + d.Format("01-02")
-		}
-		b.WriteString(stepLine("page", facts, linked(p.Next, p.Path, vault, st), st, width))
+	if f.unread != "" {
+		b.WriteString(st.dim("! "+wrap("the page's Now has lines the banner cannot read: "+f.unread, width-2, "  ")) + "\n")
 	}
-	line, _ := todo(p, time.Now())
-	return b.String() + todoLine(line, day, st)
+	next := "Next line of " + lineDate(p.Next.Date, clockNow())
+	switch {
+	case f.done != "":
+		b.WriteString(stepLine("page", next+": "+f.done, "write the page's next step", st, width))
+	case p.Next.Text != "":
+		b.WriteString(stepLine("page", next, linked(p.Next, p.Path, vault, st), st, width))
+	case f.wait.what != "":
+		b.WriteString(stepLine("page", "no Next line; longest wait on dk: "+f.wait.age, f.wait.what, st, width))
+	}
+	line, _ := todo(p, clockNow())
+	return b.String() + todoLine(line, f.day, st, width)
 }
 
 // startHook is the SessionStart hook at the vault root or in the home dir,
@@ -412,39 +459,53 @@ const maxNext = 14
 // nextLines is, for the context, each subject page's Next line, newest
 // date first and at most maxNext, under one heading: "- dk/sdlc (page
 // ecc0b3aa662b), Next dated 11-22: <its first sentence>", or "" when no
-// page has one. A page mnemd page-lines cannot read within sourceWait is
-// left out.
+// page has one. A stale line gives its age (lineDate), and one whose task
+// or bead is closed says so in place of the step (nextState). Last, the
+// pages mnemd page-lines could not read within sourceWait.
 func nextLines(ctx context.Context, vault string) string {
 	folders := subjectFolders(vault)
-	pages := make([]subject, len(folders))
+	pages, done, unsure := make([]subject, len(folders)), make([]string, len(folders)), make([]string, len(folders))
+	bdCtx, cancel := context.WithTimeout(ctx, stateWait())
+	defer cancel()
+	homes := sync.OnceValue(func() map[string]string { return beadHomes(bdCtx) })
 	var wg sync.WaitGroup
 	for i, f := range folders {
 		wg.Go(func() {
 			ctx, cancel := context.WithTimeout(ctx, sourceWait)
 			defer cancel()
-			pages[i], _ = readPage(ctx, f)
+			pages[i], _ = readPage(ctx, f) // one with no Path is named below
+			done[i], unsure[i] = nextState(bdCtx, pages[i].Next.Text, vault, homes, clockNow())
 		})
 	}
 	wg.Wait()
 	type row struct{ folder, date, line string }
 	var rows []row
+	var unread []string
 	for i := range pages {
 		p := &pages[i]
+		rel, _ := filepath.Rel(vault, folders[i])
+		name := strings.SplitN(filepath.ToSlash(rel), "/", 2)[1] // the folder under projects/ or areas/
+		if p.Path == "" {
+			unread = append(unread, name)
+		}
 		if strings.TrimSpace(p.Next.Text) == "" {
 			continue
 		}
-		rel, _ := filepath.Rel(vault, folders[i])
-		name := strings.SplitN(filepath.ToSlash(rel), "/", 2)[1] // the folder under projects/ or areas/
-		line := "- " + name + " (page " + p.ID + "), Next"
-		if d, err := time.Parse(time.DateOnly, p.Next.Date); err == nil {
-			line += " dated " + d.Format("01-02")
-		}
+		line := "- " + name + " (page " + p.ID + "), Next dated " + lineDate(p.Next.Date, clockNow())
 		next := p.Next
 		next.Text = firstSentence(strings.TrimSpace(next.Text))
-		rows = append(rows, row{name, p.Next.Date, line + ": " + linked(next, p.Path, vault, plain) + "\n"})
+		say := linked(next, p.Path, vault, plain)
+		if done[i] != "" {
+			say = done[i] + ", so the page needs its next step."
+		}
+		rows = append(rows, row{name, p.Next.Date, line + ": " + say + "\n" + unsure[i]})
+	}
+	var missed string
+	if len(unread) > 0 {
+		missed = "Subject pages that could not be read: " + strings.Join(unread, ", ") + ".\n"
 	}
 	if len(rows) == 0 {
-		return ""
+		return missed
 	}
 	slices.SortFunc(rows, func(a, b row) int { return cmp.Or(cmp.Compare(b.date, a.date), cmp.Compare(a.folder, b.folder)) })
 	shown := rows[:min(len(rows), maxNext)]
@@ -453,7 +514,7 @@ func nextLines(ctx context.Context, vault string) string {
 	for _, r := range shown {
 		b.WriteString(r.line)
 	}
-	return b.String()
+	return b.String() + missed
 }
 
 // subjectFolders is each folder under the vault's projects/ and areas/

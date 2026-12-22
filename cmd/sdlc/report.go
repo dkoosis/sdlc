@@ -130,13 +130,14 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 		recap <- lastRecap(transcripts(os.Getenv("HOME"), dir), session(in)) // the session's own recaps are not shown
 	}()
 	go func() { width <- termWidth(ctx) }()
-	notes, owes, day := make(chan string, 1), make(chan link, 1), make(chan string, 1)
+	notes, owes, day, unread := make(chan string, 1), make(chan link, 1), make(chan string, 1), make(chan error, 1)
 	go func() {
-		p, _ := readPage(ctx, root)
+		p, err := readPage(ctx, root)
+		unread <- err
 		notes <- pageNotes(p, cli.Vault)
-		line, _ := todo(p, time.Now())
+		line, _ := todo(p, clockNow())
 		owes <- line
-		day <- meeting(p, cli.Vault, time.Now())
+		day <- meeting(p, cli.Vault, clockNow())
 	}()
 	v, err := report(ctx, star)
 	if err != nil {
@@ -145,6 +146,9 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	v.repo = root
 	v.recap = <-recap
 	v.todo, v.meeting = <-owes, <-day
+	if err := <-unread; err != nil {
+		v.notes = append(v.notes, err.Error())
+	}
 	if page != "" {
 		v.next = step{} // the morning is dk's, not bd's
 	}
