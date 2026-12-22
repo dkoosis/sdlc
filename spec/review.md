@@ -51,7 +51,7 @@ So that: "dk's attention": dk sees what each reviewer's review is worth and rout
 - The builder MUST NOT change the reviewer's tests or evidence to make the change pass.
 - Tests written first by a separate author are an escalation for high-risk work, not the default.
 
-So that: "rework": the builder cannot certify its own work, and the check does not double each bead's sessions.
+So that: "lands as meant": the builder cannot certify its own work, and the check does not double each bead's sessions.
 
 Check: `TestScenarioShipKnowsAFinding`, `TestFindings`: the pre-push review judges each acceptance clause, and a clause not met or not judged stops the push unless declined. A verdict that drops the clause's trailing test name is that clause's verdict; one on any other text leaves it not judged (`TestScenarioShipJudgesClauseWithoutTestName`, `TestShipMatchesVerdictWithoutTestName`). A clause not judged says why after its words: no verdict was printed, or how many were, counting the verdict lines that could not be read, and that none readable is on its words; the push stops exactly as before. A pre-push review that cannot run refuses nothing, as R22's cold read, and the section lists each clause not judged (`TestScenarioShipRefusesUnreviewed`). sdlc ship alone writes the PR body's `Pre-push review` section. `TestScenarioShipReadsOnlyTheChange` shows a later read told the commit and each earlier finding, and a rebase told neither, and a finding left out in an untouched file refusing the push. `TestFindings` accepts a verdict whose `tests` starts `low:`, and `TestSkillsCarryTheBoundaryRule` finds that field in `skills/review`. `TestScenarioShipProvesInAScratchCopy` shows a run leave the branch and worktree unchanged, `TestScenarioShipReadsWithoutAScratchCopy` the read-only read over each failure and over 500 test lines, and `TestAddressed` these reads' own line. `TestScenarioShipStopsAtTwoRounds` shows a third ship push without a read, listing the open P2 under the commit it was read at and the one commit not read since, and `TestScenarioShipReadsOnlyTheChange` a rebase that does not reset the count.
 
@@ -61,7 +61,7 @@ So that: "cost": fewer tests, at the boundary, hold coverage with fewer lines an
 
 **R39.** Each fake of an external system MUST have a contract test against the real thing, or a stated reason it cannot.
 
-So that: "rework": a test passes on a fake only while the real system behaves the same.
+So that: "lands as meant": a test passes on a fake only while the real system behaves the same.
 
 Check: `TestBuildPrompt` and `TestSkillsCarryTheBoundaryRule` find the rule where builders and reviewers read it; the pre-push review reports a fake that breaks it as `under:` in its clause's verdict.
 
@@ -74,7 +74,7 @@ Check: `TestBuildPrompt` and `TestSkillsCarryTheBoundaryRule` find the rule wher
 - A later push MUST re-prove only what it changes: its pre-push review gets a scratch copy only by R26's last-read rule, and red before green runs only the clause tests it changes or no earlier ship judged (R29).
 - An agent that checks merged work MUST take its proof from what CI and the PRs recorded, and run no suite.
 
-So that: "cost" and "deployment frequency": a PR pays each full run and each proof once, and a PR that changes code pays the scenarios once, with every failure still caught by CI, the daily audit or the next push.
+So that: "cost": a PR pays each full run and each proof once, and a PR that changes code pays the scenarios once, with every failure still caught by CI, the daily audit or the next push.
 
 Check: `TestBuildPrompt` and `TestFixPromptFitsTheWait` find only targeted tests in what builders are told; `TestScenariosRunOnPRsAndDaily`: `.github/workflows/check.yml` runs `make check` and every shard of `make scenarios` on each PR that changes code, with bd installed, and `make audit` on `schedule` and `workflow_dispatch` only and cancels a run a newer one of the same event and ref replaces, and a failed daily run makes "fix main" the banner's next step until the next push run finishes; `TestShardsHoldEachTestOnce` and `TestCheckWaitsForEachShard`: no scenario is dropped by the split, and `check` fails when one fails; `TestScenarioShipProvesInAScratchCopy` and `TestScenarioShipRedBeforeGreen` for a later push; `TestScenarioShipLintsBeforeCommit` for the lint before the commit; `TestCheckPrompt` for the epic check.
 
@@ -84,4 +84,4 @@ So that: "dk's attention": the asks that only confirmed a recommendation are cou
 
 **R46.** Gate: sdlc SHOULD write the commit status `sdlc/gate` on each open PR's head whenever it reads the PR (`sdlc merge`, the sweep, `sdlc review --pr`, and after a review is posted): failure while the PR's review (R35) is due, a finding on it has no reply or resolution, or a review left it for dk and he has not said go (R14), with the reason in its words, success otherwise, never pending, since nothing turns it but sdlc's next read and a pending gate holds `gh pr checks --watch` forever, with the words in `cmd/sdlc/testdata/gate.golden`. Each repo's main SHOULD require `sdlc/gate`, with `enforce_admins` on, so GitHub refuses the merge by any path, dk's own included; the rating's `sdlc/review` status (R16) is not the gate and stays as it is. A head sdlc has not read has no gate and cannot merge. A read of the threads or the rating that failed, or a write that failed, MUST NOT write success, and stops nothing else. The gate is not CI: a failing gate does not make a PR's CI failing, and sdlc's own watch on CI does not wait on it. (source: mine, from a merge on GitHub that landed a PR before its Claude review was posted).
 
-So that: "rework": a review's findings are answered before the merge, not after it in a second PR.
+So that: "lands as meant": a review's findings are answered before the merge, not after it in a second PR.

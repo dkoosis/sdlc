@@ -20,7 +20,7 @@
 - It MUST print one line for each PR and bead: what it did, or why it did not.
 - Given an epic's or a bead's id, it works only on that epic or bead (R50), and R48 changes what it does with a bead stopped twice or a PR after two rounds of fixes.
 
-So that: "deployment frequency": PRs and beads move while dk is away, within limits on beads, minutes and dollars.
+So that: "lands without rescue": PRs and beads move while dk is away, within limits on beads, minutes and dollars.
 
 **R76.** `sdlc sweep` MUST run up to `--builders` builders at once in one repo, 3 by default, each on a bead of a different epic; a bead with no epic counts as its own. It MUST keep one bead of an epic in flight at a time (`busyEpics`, `cmd/sdlc/pick.go`): a bead in progress or in an open PR holds its epic, since a second bead beside it conflicts on main (sdlc-i5kk.2), except a PR that waits on dk, one this sweep left for him or whose bead waits on an open needs-dk bead, which holds nothing, so the epic's other ready beads build while he answers (sdlc-3lyd); and it MUST start no builder while five run across every repo on the machine (`machineBuilders`, `cmd/sdlc/slots.go`). It MUST print a builder's line, its stop when it left changes, and `sdlc status` MUST stop naming its bead as building, when that builder ends, even while the sweep is on another builder's PR (sdlc-ixe3). A sweep of one id runs one builder (source: Claude recommended: "About five builders in all, because review is the limit"; dk approved filing it ("yes file them", 2026-11-28); epic sdlc-6z12).
 
@@ -37,7 +37,7 @@ So that: "dk's attention": dk never rebases a builder's PR.
 **R83.** (adds) The sweep's builder and CI-fix prompts MUST name, for running one test file, the command each glob of the repo's stated tests lists, and name `go test -run` only in a repo that lists none.
 (source: dk: 316372acdf8b, for the builder's instructions; the wording: mine)
 
-So that: "rework": a builder in a non-Go repo runs that repo's tests while it works, not a `go test` that cannot run there. Check: `TestBuildPrompt` and a fix-prompt test, with and without a Tests section.
+So that: "lands as meant": a builder in a non-Go repo runs that repo's tests while it works, not a `go test` that cannot run there. Check: `TestBuildPrompt` and a fix-prompt test, with and without a Tests section.
 
 **R50.** `sdlc sweep <id>`, given an epic's id, MUST give its steps only to that epic's beads and their PRs, the epic's own check included, and stop when none is left; given a bead's id, only to that bead and its PR. Without an id it MUST work as R18 says. A sweep of one epic stopped and started again MUST NOT build a second time a bead it already shipped (source: dk: 406cd527bb93; dk: 171d5ed9fac0).
 
@@ -53,4 +53,4 @@ So that: "dk's attention": dk works on the epic, not on its beads.
 
 **R31.** The banner and `sdlc sweep` MUST read the last run on main of check.yml and of each workflow that runs on a schedule, as another repo's daily `audit.yml`. When one is red, the banner's Next MUST be to fix main, with the failing job's name, and the sweep MUST build nothing and say so. While a newer run of that workflow on main has not finished, as the fix's push run after a red scheduled run, the sweep MUST say so and wait for it, then read main again, rather than stop. A read that fails changes neither.
 
-So that: "rework": no bead is built on a red main, and fixing main is the next step.
+So that: "lands as meant": no bead is built on a red main, and fixing main is the next step.

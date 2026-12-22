@@ -14,7 +14,12 @@ So that: "dk's attention": a job that ran and did nothing reaches dk where he al
 
 **R30.** `sdlc --outcomes` MUST count as a fix every merged PR whose title's type is fix, as well as one that closes a bug bead, and blame it on the merged PRs that touched its lines within 30 days before it.
 
-So that: "rework": the rework rate counts every fix, so the measure is true.
+So that: "lands as meant": the rework rate counts every fix, so the measure is true.
+
+**R94.** (changes R30's measure, keeps its count) `sdlc --outcomes --readings` MUST print "lands as meant (%)", direction up: of the last 50 merged PRs, the share that R30 counts no fix for within 30 days and that no correction from dk names after its merge. `--outcomes` MUST keep printing "reworked within 30 days: N of the last 50", which AGENTS.md's gate reads.
+(source: dk said: "yes, as you recommend", 2026-12-20; the source of a correction waits on the needs-dk child; the rest: mine)
+
+So that: "lands as meant": a PR that works but is not what dk meant counts against the measure. Check: an outcomes test with one fixed PR and one PR a correction names reads 96 on 50 PRs.
 
 **R71.** `sdlc --outcomes` MUST print beside each North Star measure it reads from Claude Code transcripts (dk's minutes per closed bead, cost, and dk's replies that only confirmed) the value `sdlc health` kept for it in its ledger (R62) about 30 days before: the newest reading of that measure and repo 27 to 34 days old, or "no earlier reading". It MUST NOT read transcripts for the 30 days before the last 30, since Claude Code deletes them after 30 days (epic sdlc-h97f) (source: mine, from --outcomes printing 338 beads closed in 0.7 session hours for that window on 2026-11-18).
 
@@ -31,3 +36,8 @@ So that: "cost": a month-on-month comparison reads the month that was, not the f
 DORA's failed deployment recovery time is not read: a bad merge here is fixed by the next bead, and rework counts it.
 
 So that: "dk's attention": each measure means what its name means outside sdlc, and dk's own minutes are read, not guessed.
+
+**R92.** (changes R74) `sdlc --outcomes` MUST read sdlc's North Star as five measures and two limits: lands as meant (R94), lands without rescue (R95), dk's attention (as R74 reads it today), bloat (R97) and documents hold (R96); and lead time for changes and cost, each a limit (R93), read as R74 reads them today. It MUST NOT read deployment frequency or its guardrail, nor size.
+(source: dk said: "yes, as you recommend", 2026-12-20, approving the seven measures and their directions; dk said the old statement "no longer says anything about the quality of what's being produced. It's entire focus now seems to about making everyting small", 2026-12-20; each definition's wording: mine, as nug 35adaf9beb4b holds it)
+
+So that: "lands as meant": the measures health ranks are the ones dk's North Star names. Check: `bin/sdlc --outcomes --readings` prints one line for each, and none named deployment frequency.
