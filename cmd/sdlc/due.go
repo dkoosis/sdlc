@@ -103,7 +103,7 @@ const maxDue = 8
 
 // dueContext is, for a session started in dir, what sdlc status --due
 // finds in dk's own repos and in the session's client's, never another
-// client's, oldest first (R83). Each repo is read on its own: one that
+// client's, oldest first (R98). Each repo is read on its own: one that
 // fails, or has not answered by dueHookWait, adds nothing, and the rest
 // still count, so a session starts on time with what could be read.
 func dueContext(ctx context.Context, dir, vault string) <-chan []owed {
