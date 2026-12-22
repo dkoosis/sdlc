@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -814,6 +815,20 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 			t.Errorf("reads [A], [P3 near A]: want A fixed, got:\n%s", got)
 		}
 	})
+	t.Run("a P3 read again as a P2 is one finding", func(t *testing.T) {
+		w, bead := gateWorld(t, strings.Replace(a, "P2", "P3", 1))
+		if got, err := ship(w, bead); err != nil {
+			t.Fatalf("a P3 stopped the push: %v\n%s", err, got)
+		}
+		w.fixed("a.go")
+		readAnswers(w, 0.12, a)
+		if got, err := ship(w, bead, "X: it stands"); err != nil {
+			t.Fatalf("a declined P2 stopped the push: %v\n%s", err, got)
+		}
+		if got := section(w); !strings.HasPrefix(got, "opus, $0.24: 1 findings, 0 fixed, 1 declined, via cli\n") {
+			t.Errorf("reads [P3 X], [P2 X]: want one finding, declined, got:\n%s", got)
+		}
+	})
 	t.Run("a later read printing a near finding first does not decline it", func(t *testing.T) {
 		const n = `{"path":"a.go","line":18,"severity":"P2","title":"N","body":"n"}`
 		w, bead := gateWorld(t, a+"\n"+n)
@@ -1505,6 +1520,79 @@ func TestScenarioShipRunsSpecialists(t *testing.T) {
 	out, err := w.sdlc("", "--outcomes")
 	if err != nil || !strings.Contains(out, "\nlintbrush:python via cli, on 10 PRs (#7 to #16): 10 findings, 0 addressed (0%), 10 declined") {
 		t.Errorf("--outcomes does not count lintbrush:python as its own reviewer: %v\n%s", err, out)
+	}
+}
+
+// A P3 counts as fixed on its reader's line once a commit after the read
+// changes its file within 3 lines, whether the next ship reads again or the
+// cap of two reads has passed; one no commit came near does not, and neither
+// refuses the push (sdlc-ldgq.6).
+func TestScenarioShipCountsAFixedP3(t *testing.T) {
+	w, bead := specialistWorld(t)
+	p3 := func(path string, line int, title string) string {
+		return fmt.Sprintf(`{"path":%q,"line":%d,"severity":"P3","title":%q,"body":"b"}`, path, line, title)
+	}
+	both := func(path string) string { return p3(path, 10, "fixed") + "\n" + p3(path, 40, "left") }
+	files := []string{"claude.go", "second.go", "load.py"} // one a reader
+	edit := func(line int) {
+		for _, f := range files {
+			src, err := os.ReadFile(w.work + "/" + f)
+			must(t, err)
+			lines := strings.Split(string(src), "\n")
+			lines[line-1] += " // changed"
+			w.write("work/"+f, strings.Join(lines, "\n"))
+		}
+		w.git("commit", "-q", "-a", "-m", "fix", "--date", time.Now().Add(time.Minute).Format(time.RFC3339)) // git keeps whole seconds, and the read ended in this one
+	}
+	for _, f := range files {
+		w.write("work/"+f, strings.Repeat("//\n", 60))
+	}
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "files")
+	readAnswers(w, 0.12, both("claude.go"))
+	w.write("specialist-answer", string(marshalOrPanic(map[string]any{"type": "result", "duration_ms": 1000, "total_cost_usd": 0.31, "result": both("load.py")}))+"\n")
+	const consult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh.gemini"
+	w.write(consult, "#!/bin/sh\nprintf '%s\\n' '"+both("second.go")+"'\n")
+	must(t, os.Chmod(w.dir+"/"+consult, 0o755))
+	for _, tt := range []struct {
+		name   string
+		edit   int  // the line changed before this ship, if any
+		rename bool // whether a commit before this ship only renames Claude's file
+		drop   bool // whether the last two commits left the branch before this ship
+		spent  string
+		claude int // the P3s Claude's reads found; the others' found 2
+		fixed  int
+	}{
+		{name: "first read", spent: "0.12", claude: 2},
+		{name: "second read, after a change 3 lines off one", edit: 13, spent: "0.24", claude: 5, fixed: 1},
+		{name: "past the cap, after a change 4 lines off the other", edit: 44, spent: "0.24", claude: 5, fixed: 1},
+		{name: "past the cap, after a change 3 lines off the other", edit: 43, spent: "0.24", claude: 5, fixed: 2},
+		{name: "past the cap, after a rename of the file with one left", rename: true, spent: "0.24", claude: 5, fixed: 2},
+		{name: "past the cap, after the rename and the last fix left the branch", drop: true, spent: "0.24", claude: 5, fixed: 1},
+	} {
+		if tt.edit > 0 {
+			edit(tt.edit)
+			readAnswers(w, 0.12, p3("claude.go", 18, "new")+"\n"+p3("claude.go", 48, "new too")+"\n"+p3("claude.go", 58, "fixed")) // one near each of the first read's, and one with a title of theirs: none is theirs
+		}
+		if tt.drop {
+			w.git("reset", "-q", "--hard", "HEAD~2")
+		}
+		if tt.rename {
+			w.git("mv", "claude.go", "renamed.go")
+			w.git("commit", "-q", "-m", "rename", "--date", time.Now().Add(time.Minute).Format(time.RFC3339))
+		}
+		if got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil {
+			t.Fatalf("%s: a P3 stopped the push: %v\n%s", tt.name, err, got)
+		}
+		body, err := os.ReadFile(w.dir + "/gh/body")
+		must(t, err)
+		line := func(found int) string {
+			return fmt.Sprintf("%d findings, %d fixed, 0 declined, via cli\n", found, tt.fixed)
+		}
+		want := "## Pre-push review\n\nopus, $" + tt.spent + ": " + line(tt.claude) + "second-reader, $0.50: " + line(2) + "lintbrush:python, $0.31: " + line(2) + "rated medium"
+		if !strings.Contains(string(body), want) || strings.Count(string(body), " left\n") != 3 {
+			t.Errorf("%s: want each P3 left listed once a reader, and:\n%s\ngot:\n%s", tt.name, want, body)
+		}
 	}
 }
 
