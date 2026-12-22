@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -332,6 +333,9 @@ func pageHook(ctx context.Context, vault string, out io.Writer) error {
 		return startHook(ctx, vault, dir, due, out)
 	}
 	p, err := readPage(ctx, dir)
+	if _, none := exec.LookPath("mnemd"); none != nil && !pageAbove(dir, vault) {
+		p, err = subject{}, nil // a machine without mnemd has no pages to miss
+	}
 	if err == nil && p.Path == "" && pageAbove(dir, vault) {
 		err = errors.New("the subject's page could not be read: mnemd page-lines gave no line of it")
 	}

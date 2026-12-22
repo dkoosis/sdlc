@@ -790,6 +790,7 @@ func digestDueIn(t *testing.T, state string) bool {
 // --vault names the vault: a session at its root opens on dk's daily brief.
 func TestScenarioVaultOpensOnDailyBrief(t *testing.T) {
 	w := newWorld(t)
+	w.env = append(w.env, "SDLC_NOW="+time.Date(2026, 11, 12, 12, 0, 0, 0, time.Local).Format(time.RFC3339)) // the Next line is 2 days old
 	const brief = "If dk says good morning or this is the day's first session, read projects/dk/daily-brief.md"
 	// a vault bd tracks lists each subject's Next too (sdlc-fvs1)
 	w.write("work/projects/acme/_index.md", "---\nid: abc123abc123\n---\n")
