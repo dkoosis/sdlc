@@ -429,7 +429,9 @@ func TestScenarioSweepStatus(t *testing.T) {
 cp "$WORLD"/state/sdlc/sweep/*.json "$WORLD/doing-$n"
 c=0.25; [ $n = 2 ] && c=0.5
 echo '{"type":"result","duration_ms":1000,"total_cost_usd":'$c'}'`)
-	got, err := w.sdlc("", "sweep")
+	// one builder, as doing is the last started: with more, the second bead
+	// may start before the first's stub has read the file
+	got, err := w.sdlc("", "sweep", "--builders", "1")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, got)
 	}

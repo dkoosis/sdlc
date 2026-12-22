@@ -1271,6 +1271,15 @@ func TestScenarioSweepLeavesBranchCheckedOutElsewhere(t *testing.T) {
 	if b, _ := os.ReadFile(w.dir + "/ran"); !strings.Contains(string(b), "/.claude/worktrees/session") {
 		t.Errorf("the builder ran in %q, want the session's worktree\n%s", b, got)
 	}
+	// the session back at work there once the sweep's builder has exited
+	// holds it again (sdlc-g9xe)
+	now := time.Now()
+	if err := os.Chtimes(tree, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = w.sdlc("", "sweep", "-t", "0"); !strings.Contains(got, "its branch is checked out in "+tree+", where a session worked ") {
+		t.Errorf("a sweep took over a worktree a session worked in after its builder left:\n%s", got)
+	}
 }
 
 // A sweep stopped by SIGTERM, or by SIGHUP as its session quits, while its
@@ -1370,27 +1379,101 @@ func TestScenarioSweepStopsOnChangesAfterFix(t *testing.T) {
 // A finding a bot leaves on a PR the sweep shipped is answered before the
 // sweep ends: the builder ships #8, cubic leaves a finding on it, and the
 // sweep has the builder answer it on #8's branch, then merges #8
-// (sdlc-sow.22).
+// (sdlc-sow.22). It does so at once in a quiet worktree the sweep did not
+// make, as its own builder, which has exited, was the last to work there; one
+// a session worked in just before the build is still held (sdlc-g9xe).
 func TestScenarioSweepAnswersFindingsOnWhatItShips(t *testing.T) {
-	w := newWorld(t)
-	_, bead := w.epic()
-	w.write("gh/pr-list-open", `[]`)
-	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
-	w.write("gh/pr-view-built", strings.Replace(pull(8, ""), `"feat"`, `"`+bead+`-it"`, 1))
-	w.write("gh/threads-built", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
-	w.script("claude", noPlugins+`if grep -q /sdlc:findings; then git branch --show-current > "$WORLD/fixed-on"; echo '{}' > "$WORLD/gh/threads"; exit; fi
-git switch -q -c `+bead+`-it
+	for name, tt := range map[string]struct {
+		tree         string // where a session left a worktree, "" for none
+		busy, failed bool   // the session worked there just now; the builder fails once its PR is open
+		person       bool   // a person runs sdlc start there during the fix, which leaves the finding open
+	}{
+		"the sweep's worktree":                 {},
+		"a session's, at the bead's path":      {tree: "work/.claude/worktrees/"},
+		"a session's, with the bead's branch":  {tree: "session/"},
+		"a session's, and the builder fails":   {tree: "session/", failed: true},
+		"a session's, then a person's":         {tree: "session/", person: true},
+		"a session's, in use at its path":      {tree: "work/.claude/worktrees/", busy: true},
+		"a session's, in use, with the branch": {tree: "session/", busy: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			branch := bead + "-build-it"
+			tree := w.dir + "/" + tt.tree + branch
+			switch tt.tree {
+			case "session/":
+				w.git("worktree", "add", "-q", "-b", branch, tree)
+			case "":
+			default:
+				w.git("worktree", "add", "-q", "--detach", tree)
+			}
+			if tt.tree != "" && !tt.busy {
+				gitDir, old := w.must(tree, "git", "rev-parse", "--absolute-git-dir"), time.Now().Add(-2*time.Hour)
+				for _, f := range []string{tree, gitDir + "/HEAD", gitDir + "/index", gitDir + "/logs/HEAD"} {
+					if err := os.Chtimes(f, old, old); err != nil && !os.IsNotExist(err) {
+						t.Fatal(err)
+					}
+				}
+			}
+			fix, end := `echo '{}' > "$WORLD/gh/threads"`, ""
+			if tt.person {
+				fix = "SDLC_HEADLESS= " + sdlcBin + " start " + bead
+			}
+			if tt.failed {
+				end = "exit 1\n"
+			}
+			w.write("gh/pr-list-open", `[]`)
+			w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+branch+`"}]`)
+			w.write("gh/pr-view-built", strings.Replace(pull(8, ""), `"feat"`, `"`+branch+`"`, 1))
+			w.write("gh/threads-built", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+			w.script("claude", noPlugins+`if grep -q /sdlc:findings; then git branch --show-current > "$WORLD/fixed-on"; `+fix+`; exit; fi
+touch scratch; rm scratch
+cd "$(SDLC_HEADLESS=1 `+sdlcBin+` start `+bead+` | sed -n 's/^Move in: EnterWorktree path=//p')" || exit 1
 git commit -q --allow-empty -m built
-git push -q -u origin `+bead+`-it
+SDLC_HEADLESS=1 `+sdlcBin+` start `+bead+` > /dev/null || exit 1
+git push -q -u origin `+branch+`
 cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 && cp threads-built threads
-`)
-	got, err := w.sdlc("", "sweep")
-	want := bead + " Build it: building, limit 1h30m0s\n" + bead + " Build it: opus: shipped as #8\n#8 feat: x: answering its review\n#8 feat: x: merged\nno bead left to build"
-	if err != nil || got != want {
-		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
-	}
-	if on, _ := os.ReadFile(w.dir + "/fixed-on"); string(on) != bead+"-it\n" {
-		t.Errorf("the finding was not answered on #8's branch: %q", on)
+`+end)
+			got, err := w.sdlc("", "sweep")
+			if tt.failed { // the sweep after it takes the PR up
+				// a file rewritten as it was has git status write the index,
+				// which sdlc's own status must not
+				main, rerr := os.ReadFile(tree + "/main.go")
+				if rerr != nil || os.WriteFile(tree+"/main.go", main, 0o600) != nil {
+					t.Fatalf("main.go not rewritten: %v", rerr)
+				}
+				if out, serr := w.sdlc(""); serr != nil {
+					t.Fatalf("%v\n%s", serr, out)
+				}
+				var again string
+				again, err = w.sdlc("", "sweep")
+				got += "\n" + again
+			}
+			on, _ := os.ReadFile(w.dir + "/fixed-on")
+			switch want := bead + " Build it: building, limit 1h30m0s\n" + bead + " Build it: opus: shipped as #8\n#8 feat: x: answering its review\n#8 feat: x: merged\nno bead left to build"; {
+			case err != nil:
+				t.Fatalf("%v\n%s", err, got)
+			case tt.busy:
+				if !strings.Contains(got, ", where a session worked ") || len(on) > 0 {
+					t.Errorf("a fix ran on %q in a worktree a session worked in just before the build:\n%s", on, got)
+				}
+				return
+			case tt.person:
+				if strings.Count(got, "where a session worked") == 0 || strings.Contains(got, "rounds of fixes") {
+					t.Errorf("a fix ran in a worktree a person had started in:\n%s", got)
+				}
+			case tt.failed:
+				if strings.Contains(got, "where a session worked") || !strings.Contains(got, "#8 feat: x: merged\n") {
+					t.Errorf("#8 was held, or not merged, once its builder failed:\n%s", got)
+				}
+			case got != want:
+				t.Errorf("got\n%s\nwant\n%s", got, want)
+			}
+			if string(on) != branch+"\n" {
+				t.Errorf("the finding was not answered on #8's branch: %q", on)
+			}
+		})
 	}
 }
 
