@@ -223,11 +223,11 @@ func statedClauseTests(ctx context.Context, root string, files []string, tests [
 // before green (R29, R82). A run that cannot start refuses nothing; what it
 // says so. The worktree is removed after.
 func (s Ship) statedRedFirst(ctx context.Context, root, branch string, files []string, tests []statedTest) (string, error) {
-	changed, err := command(ctx, "git", "diff", "--name-only", "--no-renames", "origin/main...HEAD")
+	changed, err := command(ctx, "git", "diff", "--name-only", "--no-renames", "-z", "origin/main...HEAD")
 	if err != nil {
 		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil //nolint:nilerr // advice-only: the report says what was skipped
 	}
-	all := strings.Fields(changed)
+	all := strings.Split(strings.TrimRight(changed, "\x00"), "\x00") // a path may hold a space
 	touched := slices.DeleteFunc(slices.Clone(files), func(f string) bool {
 		_, gone := os.Stat(filepath.Join(root, f))
 		return !slices.Contains(all, f) || gone != nil
@@ -235,10 +235,10 @@ func (s Ship) statedRedFirst(ctx context.Context, root, branch string, files []s
 	at := reviewPath(branch, ".red") // the head an earlier ship judged at, then the files it judged
 	b, _ := os.ReadFile(at)
 	var kept []string // judged before, and not changed since
-	if was := strings.Fields(string(b)); len(was) > 1 {
-		if since, err := command(ctx, "git", "diff", "--name-only", was[0], "HEAD"); err == nil {
+	if was := strings.Split(strings.TrimSpace(string(b)), "\n"); len(was) > 1 {
+		if since, err := command(ctx, "git", "diff", "--name-only", "-z", was[0], "HEAD"); err == nil {
 			touched = slices.DeleteFunc(touched, func(f string) bool {
-				if slices.Contains(was[1:], f) && !slices.Contains(strings.Fields(since), f) {
+				if slices.Contains(was[1:], f) && !slices.Contains(strings.Split(since, "\x00"), f) {
 					kept = append(kept, f)
 					return true
 				}

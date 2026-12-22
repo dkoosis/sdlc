@@ -1394,9 +1394,10 @@ func TestScenarioShipRunsStatedTests(t *testing.T) {
 	})
 	t.Run("by bare name", func(t *testing.T) {
 		w := setup(t, "runtest")
-		w.write("work/AGENTS.md", "# Agents\n\n## Tests\n\n- `tests/test_*.py`: `runtest`\n- `other/test_*.py`: `runtest`\n- `any/*`: `runtest`\n")
+		w.write("work/AGENTS.md", "# Agents\n\n## Tests\n\n- `tests/test_*.py`: `runtest`\n- `other/test_*.py`: `runtest`\n- `any/*`: `runtest`\n- `more tests/test_*.py`: `runtest`\n")
 		w.write("work/tests/test_twin.py", "grep -q loaded src/load.py\n")
 		w.write("work/other/test_twin.py", "grep -q loaded src/load.py\n")
+		w.write("work/more tests/test_space.py", "exit 0\n")
 		w.write("work/test_stray.py", "exit 1\n") // in the repo, but no glob lists it
 		w.git("add", "-A")
 		w.git("commit", "-q", "-m", "twins")
@@ -1405,6 +1406,7 @@ func TestScenarioShipRunsStatedTests(t *testing.T) {
 			"`test_fail.py::test_name`":                 "a ticked clause's test file fails: tests/test_fail.py\n",
 			"`tests/test_fail.py::test_name`":           "a ticked clause's test file fails: tests/test_fail.py\n",
 			"`test_green.py::test_name[a b]`":           "red before green: tests/test_green.py, a ticked clause's test file, also passes on origin/main",
+			"`test_space.py`":                           "red before green: more tests/test_space.py, a ticked clause's test file, also passes on origin/main",
 			"`test_gone.py::test_name` `test_stray.py`": "a ticked clause names a test file this repo does not have: test_gone.py\n",
 		} {
 			got, err := ship(w, files)
