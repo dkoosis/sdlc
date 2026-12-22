@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,11 +37,12 @@ type facts struct {
 	blocked        map[string][]string
 	open, merged   []pr
 	gates          map[int]string      // each open PR's gateReason, by number
-	branch         map[string]string   // each bead's local branch, <id>-…
+	refs           string              // the local branches, one a line; a bead's is <id>-…
 	mergedUnread   string              // why merged was not read, "" when it was
 	alone          map[string]beadRead // each closed bead's own read (readPRs)
-	refsLate       string              // why branch was not read, "" when it was
-	notesLeft      *time.Duration      // what is left of the time all the beads' stop notes share
+	refsLate       string              // why refs was not read, "" when it was
+	notes          map[string]string   // each open bead's last stop note, "" for none
+	notesLate      string              // why a bead has no entry in notes, "" when all were read
 }
 
 // beadRead is a closed bead's PR, nil for none, and why it could not be read.
@@ -49,28 +51,26 @@ type beadRead struct {
 	unread string
 }
 
-// statusWait is how long status waits for one read.
-func statusWait() time.Duration { return 4 * sourceWait }
-
-// inTime runs read, whose program is name, for at most statusWait: bd list takes up to 6s while a sweep runs, and waits without
-// end while another bd holds the store's lock (sdlc-hs9g). late says a read
-// was given up on, "not read: <why>"; any other failure is err.
+// inTime runs read, whose program is name, until ctx's deadline, the one all
+// of status's reads share: bd list waits without end while another bd holds
+// the store's lock (sdlc-hs9g). late says a read was given up on, "not read:
+// <why>"; any other failure is err.
 func inTime(ctx context.Context, name string, read func(context.Context) error) (late string, err error) {
-	wait := statusWait()
-	ctx, cancel := context.WithTimeoutCause(ctx, wait, errors.New(name+": no answer in "+wait.String()))
-	defer cancel()
 	if err = read(ctx); err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return "not read: " + why(ctx, err), nil
+		return "not read: " + name + ": " + why(ctx, err), nil
 	}
 	return "", err
 }
 
 // statusReads is what both forms of Status read of bd and GitHub, side by
-// side, each with why it was given up on, "" when it answered.
+// side, each with why it was given up on, "" when it answered. Only the
+// repo's form has gates and proposals.
 type statusReads struct {
 	bs                           beads
 	open                         []pr
 	allLate, readyLate, openLate string
+	gates                        map[int]string
+	proposals                    []string
 }
 
 // lateLines is a line for each of lates that is not "", after what.
@@ -84,7 +84,9 @@ func lateLines(what string, lates ...string) string {
 	return lines.String()
 }
 
-func readStatus(ctx context.Context) (r statusReads, err error) {
+// readStatus reads them for epic, or for the repo when it is "". What needs
+// one read's answer follows it at once, so another that hangs costs it no time.
+func readStatus(ctx context.Context, epic string) (r statusReads, err error) {
 	var wg sync.WaitGroup
 	var allErr, readyErr, openErr error
 	wg.Go(func() {
@@ -92,6 +94,9 @@ func readStatus(ctx context.Context) (r statusReads, err error) {
 			r.bs.all, err = allBeads(ctx)
 			return err
 		})
+		if epic == "" && allErr == nil && r.allLate == "" { // else a proposal a bead cites would read as new
+			r.proposals = proposals(ctx, r.bs.all)
+		}
 	})
 	wg.Go(func() {
 		r.readyLate, readyErr = inTime(ctx, "bd ready", func(ctx context.Context) error {
@@ -102,6 +107,9 @@ func readStatus(ctx context.Context) (r statusReads, err error) {
 		r.openLate, openErr = inTime(ctx, "gh pr list", func(ctx context.Context) error {
 			return ghJSON(ctx, &r.open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body,headRefOid,statusCheckRollup")
 		})
+		if epic == "" {
+			r.gates = gateReasons(ctx, r.open)
+		}
 	})
 	wg.Wait()
 	return r, errors.Join(allErr, readyErr, openErr)
@@ -122,6 +130,12 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 			return err
 		}
 	}
+	wait := 4 * sourceWait
+	if s.ID != "" {
+		wait = 10 * sourceWait // its merged PRs take up to mergedWait, then each closed bead's PR about 2s, 16 at once
+	}
+	ctx, cancel := context.WithTimeoutCause(ctx, wait, errors.New("no answer in "+wait.String()))
+	defer cancel()
 	if s.ID == "" {
 		return repoStatus(ctx, common, out, s.Verbose)
 	}
@@ -130,7 +144,7 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 
 // epic says where the epic s.ID stands.
 func (s Status) epic(ctx context.Context, out io.Writer) error {
-	f := facts{ready: map[string]bool{}, blocked: map[string][]string{}, branch: map[string]string{}, alone: map[string]beadRead{}, notesLeft: new(statusWait())}
+	f := facts{ready: map[string]bool{}, blocked: map[string][]string{}, alone: map[string]beadRead{}, notes: map[string]string{}}
 	var blocked []struct {
 		ID string   `json:"id"`
 		By []string `json:"blocked_by"`
@@ -142,7 +156,7 @@ func (s Status) epic(ctx context.Context, out io.Writer) error {
 		blockedLate, blockedErr = inTime(ctx, "bd blocked", func(ctx context.Context) error { return bdJSON(ctx, &blocked, "blocked") })
 	})
 	wg.Go(func() { f.merged, f.mergedUnread = mergedPRs(ctx) }) // a bead it misses is read alone (readPRs)
-	r, err := readStatus(ctx)
+	r, err := readStatus(ctx, s.ID)
 	wg.Wait()
 	// each of these settles a bead's state, so without one no bead's is said
 	late := lateLines(s.ID, r.allLate, r.readyLate, blockedLate, r.openLate)
@@ -153,10 +167,7 @@ func (s Status) epic(ctx context.Context, out io.Writer) error {
 	in := inScope(bs.all, s.ID)
 	if len(in) == 0 {
 		late, err := inTime(ctx, "bd show", func(ctx context.Context) error { return bdJSON(ctx, &[]bead{}, "show", s.ID) })
-		if late != "" {
-			return write(out, s.ID+": "+late+"\n")
-		}
-		return err
+		return errors.Join(write(out, lateLines(s.ID, late)), err)
 	}
 	if e := indexBeads(bs.all)[s.ID]; e.Type != typeEpic {
 		return fmt.Errorf("%s is a %s, not an epic: bd show %s says where it stands", s.ID, e.Type, s.ID)
@@ -176,18 +187,29 @@ func (s Status) epic(ctx context.Context, out io.Writer) error {
 		}
 	}
 	slices.SortStableFunc(mine, func(a, b bead) int { return strings.Compare(a.CreatedAt, b.CreatedAt) })
-	var refs string
-	f.refsLate, _ = inTime(ctx, "git for-each-ref", func(ctx context.Context) error {
-		refs, _ = command(ctx, "git", "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads")
-		return ctx.Err()
+	// side by side, so one that hangs costs the others no time
+	var stranded []string
+	wg.Go(func() {
+		f.refsLate, _ = inTime(ctx, "git for-each-ref", func(ctx context.Context) error {
+			f.refs, _ = command(ctx, "git", "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads")
+			return ctx.Err()
+		})
 	})
-	for r := range strings.FieldsSeq(refs) {
-		for i := range mine {
-			if strings.HasPrefix(r, mine[i].ID+"-") {
-				f.branch[mine[i].ID] = r
-			}
+	wg.Go(func() {
+		late, _ := inTime(ctx, "git", func(ctx context.Context) error {
+			stranded = notPushed(ctx, mine, f.merged)
+			return ctx.Err()
+		})
+		if late != "" {
+			stranded = append(stranded, "work not on GitHub: "+late)
 		}
-	}
+	})
+	f.readPRs(ctx, &wg, mine)
+	wg.Go(func() {
+		f.notesLate, _ = inTime(ctx, "bd comments", func(ctx context.Context) error { return f.readNotes(ctx, mine) })
+	})
+	wg.Go(func() { f.gates = gateReasons(ctx, f.open) })
+	wg.Wait()
 	lines, landed := []string{}, 0
 	if f.refsLate != "" {
 		lines = append(lines, "branches: "+f.refsLate)
@@ -195,29 +217,15 @@ func (s Status) epic(ctx context.Context, out io.Writer) error {
 	if f.mergedUnread != "" {
 		lines = append(lines, "not read: "+f.mergedUnread)
 	}
-	f.readPRs(ctx, mine)
-	var inReview []pr
-	for i := range mine {
-		if p := prFor(f.open, mine[i].ID); p != nil && mine[i].Status != statusClosed {
-			inReview = append(inReview, *p)
-		}
-	}
-	f.gates = gateReasons(ctx, inReview) // side by side, as repoStatus reads them
 	for i := range mine {
 		b := &mine[i]
-		st := f.state(ctx, *b)
+		st := f.state(*b)
 		if strings.HasPrefix(st, "landed") {
 			landed++
 		}
 		lines = append(lines, b.ID+" "+b.Title+": "+st)
 	}
-	strandedLate, _ := inTime(ctx, "git", func(ctx context.Context) error {
-		lines = append(lines, f.stranded(ctx, mine)...)
-		return ctx.Err()
-	})
-	if strandedLate != "" {
-		lines = append(lines, "work not on GitHub: "+strandedLate)
-	}
+	lines = append(lines, stranded...)
 	n, cost := runsOf(in, s.ID)
 	e := indexBeads(bs.all)[s.ID]
 	head := fmt.Sprintf("%s %s: %d of %d landed, %d runs, $%.2f so far", e.ID, e.Title, landed, len(mine), n, cost)
@@ -237,7 +245,7 @@ var dropped = regexp.MustCompile(`(?i)^(won'?t\b|wontfix\b|duplicate\b|supersede
 // else, with none, by the result its close reason posts; bd's bare "Closed"
 // posts none, and a dropped reason reads as closed, not built), in review, waiting on dk, building, held, stopped, ready,
 // blocked, deferred to a date; else unknown, with what is missing. A claim held by a sweep that has ended is free.
-func (f facts) state(ctx context.Context, b bead) string {
+func (f *facts) state(b bead) string {
 	if b.Status == statusClosed {
 		p, unread := prFor(f.merged, b.ID), ""
 		if p == nil {
@@ -270,9 +278,9 @@ func (f facts) state(ctx context.Context, b bead) string {
 	if by := holdOf(f.byID, b); by != "" {
 		return holdWhy(b, by)
 	}
-	last, late := f.stopNote(ctx, b.ID)
-	if late != "" {
-		return late
+	last, read := f.notes[b.ID]
+	if !read {
+		return cmp.Or(f.notesLate, "building") // skipped by readNotes: its claim ended since
 	}
 	if last != "" && stopOf(last) != usageLimit { // that limit is the account's, not the bead's
 		why, _, _ := strings.Cut(last, ":")
@@ -283,7 +291,7 @@ func (f facts) state(ctx context.Context, b bead) string {
 		return "ready"
 	case len(f.blocked[b.ID]) > 0:
 		return "blocked by " + strings.Join(f.blocked[b.ID], ", ")
-	case b.Status == statusInProgress && (b.Assignee != "" || f.branch[b.ID] != ""):
+	case b.Status == statusInProgress && (b.Assignee != "" || strings.Contains("\n"+f.refs, "\n"+b.ID+"-")):
 		return "ready"
 	case b.Status == statusInProgress && f.refsLate != "":
 		return "in progress, its branch " + f.refsLate
@@ -296,15 +304,10 @@ func (f facts) state(ctx context.Context, b bead) string {
 }
 
 // readPRs reads the PR of each closed bead of bs that no merged PR read so
-// far names, eight at once. They share one mergedWait for each 40 of them,
-// as each takes about 2s, and many slow ones would add up to minutes.
-func (f facts) readPRs(ctx context.Context, bs []bead) {
-	wait := mergedWait * time.Duration(1+len(bs)/40)
-	ctx, cancel := context.WithTimeoutCause(ctx, wait, errors.New("no answer in "+wait.String()))
-	defer cancel()
-	var wg sync.WaitGroup
+// far names into f.alone, 16 at once, on wg, which the caller waits for.
+func (f *facts) readPRs(ctx context.Context, wg *sync.WaitGroup, bs []bead) {
 	var mu sync.Mutex
-	slots := make(chan struct{}, 8)
+	slots := make(chan struct{}, 16)
 	for i := range bs {
 		b := bs[i]
 		if b.Status != statusClosed || prFor(f.merged, b.ID) != nil {
@@ -322,22 +325,21 @@ func (f facts) readPRs(ctx context.Context, bs []bead) {
 			f.alone[b.ID] = beadRead{p, unread}
 		})
 	}
-	wg.Wait()
 }
 
-// stopNote is the last stop note on bead id, or late, why bd did not say in
-// time. All the beads' reads share one statusWait, as an epic's many beads,
-// each slow, would add up to minutes.
-func (f facts) stopNote(ctx context.Context, id string) (last, late string) {
-	began := time.Now()
-	ctx, cancel := context.WithTimeoutCause(ctx, *f.notesLeft, errors.New("bd comments: no answer in "+statusWait().String()))
-	defer cancel()
-	last, _ = stopNotes(ctx, id)
-	*f.notesLeft -= time.Since(began)
-	if ctx.Err() != nil {
-		return "", "not read: " + why(ctx, ctx.Err())
+// readNotes reads the last stop note of each open bead of bs whose state may
+// turn on it, one at a time, as bd's calls wait on each other.
+func (f *facts) readNotes(ctx context.Context, bs []bead) error {
+	for i := range bs {
+		if b := bs[i]; b.Status != statusClosed && prFor(f.open, b.ID) == nil && !needsDK(b) && !f.dkChild[b.ID] && !(state{}).heldElsewhere(b) && holdOf(f.byID, b) == "" {
+			last, _ := stopNotes(ctx, b.ID)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			f.notes[b.ID] = last
+		}
 	}
-	return last, ""
+	return nil
 }
 
 // deferDate is a bead's defer_until as the local day bd shows, else its
@@ -349,16 +351,16 @@ func deferDate(until string) string {
 	return until[:min(len(until), 10)]
 }
 
-// stranded is a line for each worktree, the main checkout too, on a branch
+// notPushed is a line for each worktree, the main checkout too, on a branch
 // of one of bs that holds work not on GitHub (notOnGitHub).
-func (f facts) stranded(ctx context.Context, bs []bead) []string {
+func notPushed(ctx context.Context, bs []bead, merged []pr) []string {
 	list, _ := command(ctx, "git", "worktree", "list", "--porcelain")
 	var out []string
 	for _, wt := range worktrees(list) {
 		if !slices.ContainsFunc(bs, func(b bead) bool { return strings.HasPrefix(wt.branch, b.ID+"-") }) {
 			continue
 		}
-		if commits, changed, err := notOnGitHub(ctx, wt.path, wt.branch, f.merged); err == nil && commits+changed > 0 {
+		if commits, changed, err := notOnGitHub(ctx, wt.path, wt.branch, merged); err == nil && commits+changed > 0 {
 			var held []string
 			if commits > 0 {
 				held = append(held, plural(commits, "commit"))
@@ -399,7 +401,7 @@ func dkChildren(all []bead) map[string]bool {
 // proposal for Bruce. A read of bd or GitHub given up on is a line that
 // says so in place of what it would have told.
 func repoStatus(ctx context.Context, common string, out io.Writer, verbose bool) error {
-	r, err := readStatus(ctx)
+	r, err := readStatus(ctx, "")
 	if err != nil {
 		return errors.Join(write(out, lateLines("status", r.allLate, r.readyLate, r.openLate)), err)
 	}
@@ -431,16 +433,13 @@ func repoStatus(ctx context.Context, common string, out io.Writer, verbose bool)
 		}
 	}
 	lines = append(lines, uncheckedCuts(bs.all)...)
-	gates := gateReasons(ctx, open)
 	for i := range open {
-		lines = append(lines, "open PR: "+open[i].ref()+" "+open[i].Title+gates[open[i].Number])
+		lines = append(lines, "open PR: "+open[i].ref()+" "+open[i].Title+r.gates[open[i].Number])
 	}
 	if r.openLate != "" {
 		lines = append(lines, "open PRs: "+r.openLate+", so a bead to build may have one")
 	}
-	if r.allLate == "" { // else a proposal a bead cites would read as new
-		lines = append(lines, proposals(ctx, bs.all)...)
-	}
+	lines = append(lines, r.proposals...)
 	if common != "" {
 		repo := filepath.Dir(common)
 		plain := plainHealth(repo, time.Now())
