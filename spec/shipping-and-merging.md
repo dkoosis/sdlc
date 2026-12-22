@@ -30,11 +30,11 @@ So that: "dk's attention": a green, answered PR merges without dk, even when oth
 - Run again on a branch whose PR is open, it MUST push to that PR.
 - Run again on such a branch with a body, it MUST check the body the same way and replace the PR's body.
 
-So that: "deployment frequency": one call ships without walking git by hand, and every PR body reads the same way for dk.
+So that: "dk's attention": one call ships without walking git by hand, and every PR body reads the same way for dk.
 
 **R27.** `sdlc start <bead>`, when called, MUST print the bead, claim it, and make its branch from origin/main named `<bead id>-<a few words of its title>`, in one call. It MUST check the branch out in the worktree `.claude/worktrees/<branch>`, never in the main checkout, and print the worktree's path. When that branch already exists, it MUST take it up there and keep its commits. It MUST refuse, and change nothing, when the checkout or the branch's worktree has uncommitted changes, the bead is closed, or another has claimed it.
 
-So that: "deployment frequency": one call replaces the five steps sessions did by hand, and a session never puts its branch in the shared checkout.
+So that: "dk's attention": one call replaces the five steps sessions did by hand, and a session never puts its branch in the shared checkout.
 
 **R29.** Before it pushes, `sdlc ship` MUST test the clauses the PR body ticks:
 
@@ -43,17 +43,17 @@ So that: "deployment frequency": one call replaces the five steps sessions did b
 - A run that cannot start refuses nothing and says so.
 - In a repo that lists its stated tests (R81), R82 tests the ticked clauses in place of the bullets above.
 
-So that: "rework": a PR's clause tests ran on its branch and fail without the change.
+So that: "lands as meant": a PR's clause tests ran on its branch and fail without the change.
 
 **R81.** (adds) A repo MAY list its stated tests in a `## Tests` section of its AGENTS.md, one bullet for each kind of test: a glob of its test files, from the repo root, and the command that runs them, which takes the files' paths as its last arguments. sdlc MUST read that list wherever it would otherwise assume Go, MUST name no language, runner or test framework in `cmd/sdlc/`, and MUST behave as before in a repo that lists none.
 (source: dk: 316372acdf8b, for each repo stating its test command and test files; the Tests section and its bullet form: mine)
 
-So that: "rework": a builder and a ship in a Python or dbt repo prove the change with that repo's own tests. Check: a scenario of `sdlc ship` in a repo with a Tests section and in one without.
+So that: "lands as meant": a builder and a ship in a Python or dbt repo prove the change with that repo's own tests. Check: a scenario of `sdlc ship` in a repo with a Tests section and in one without.
 
 **R82.** (changes R29) In a repo that lists its stated tests (R81), a ticked clause names a test file in backticks, and `sdlc ship` MUST run each named file with the command its glob lists, without -short or its like, and refuse when a run fails or a named file does not exist. It MUST then run each such file that the branch adds or changes on a worktree of origin/main holding the branch's copy of it, and refuse a file whose run passes there, naming it as under-specified, unless `--despite 'tests: <why>'` declines it; a later ship skips a file an earlier ship of the branch judged whose lines have not changed since (R40). A run's exit status is its verdict. A run that cannot start refuses nothing and says so. A repo that lists none is tested as R29 says today.
 (source: dk: 316372acdf8b, for the test-proof check working outside Go; file-level judging: mine)
 
-So that: "rework": a PR in any repo ships only when its clause tests fail without the change. Check: `TestScenarioShipRunsClauseTests` and a sibling scenario with a Tests section.
+So that: "lands as meant": a PR in any repo ships only when its clause tests fail without the change. Check: `TestScenarioShipRunsClauseTests` and a sibling scenario with a Tests section.
 
 **R89.** (adds) Before make check, `sdlc ship` MUST run the simplify skill in its cut mode on opus, capped at $1, when the branch's diff against origin/main adds 25 code lines or more since the commit last simplified, and commit what it cuts as "refactor: simplify cuts <n> added lines". A run that fails, times out or changes nothing MUST leave the branch as it was; when make check fails after a cut, ship MUST reset the simplify commit and run make check again, and when make check does not run on a cut (`--no-check`, a check left to CI behind the test lock, no Makefile), ship MUST NOT push the cut. The Pre-push review section MUST carry a simplify line: what the branch's runs cost and how many of its added code lines they cut, or why no run cut.
 (source: dk, 2026-12-20: "agents can write bloated code, which is why i'm seeking to reinforce the /simplify reviews", and "I doubt haiku is up to doing a good simplify pass"; the seam, the 25-line floor, the commit and the line's form: mine, sdlc-4uqt.1)

@@ -16,8 +16,8 @@ So that: "dk's attention": the report proposes and the agent and dk decide, and 
 
 **R24.** The engine MUST NOT steer by words in a bead's body or comments, except the handoff, which sdlc wrap writes.
 
-So that: "rework": a word in a comment cannot steer the next step.
+So that: "lands as meant": a word in a comment cannot steer the next step.
 
 **R34.** A unit test MUST fail when a Test… name in a SPEC.md Check: line has no matching function in `cmd/sdlc/` or the repo root's tests.
 
-So that: "rework": no Check line names a test that does not exist, so no requirement looks proven when it is not.
+So that: "lands as meant": no Check line names a test that does not exist, so no requirement looks proven when it is not.

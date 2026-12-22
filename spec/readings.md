@@ -15,10 +15,25 @@ So that: "dk's attention": one command tells any reader where a repo's North Sta
 
 So that: "dk's attention": the measure that most needs work is named each week without dk reading a report.
 
+**R93.** (changes R61 and R62) A readings line whose short name starts `limit: ` is a limit. `sdlc health` MUST keep it in the ledger and show it on the day line (R68) and in `sdlc status`, and MUST NOT name it the worst measure, rank it, or ask dk about it under R69. When a limit moved against its direction by 30% or more since its reading 7 days before, health's North Star line MUST say so: "North Star limit: cost worsened from 3.23 to 4.50 in a week (39%)."
+(source: dk said: "yes, as you recommend", 2026-12-20, approving lead time and cost as limits, which the nug defines as "a limit: it can stop work and cannot justify it"; the prefix and the 30%, reused from R69: mine)
+
+So that: "lands as meant": speed and spend can stop work and cannot steer it. Check: a health scenario whose cost reading rose 40% names another measure as worst and prints the limit line.
+
 **R91.** (adds) Each week `sdlc health` MUST keep in the ledger (R62), for each repo under `--root` with a PR merged to main in the 7 days before the run, one bloat reading: the added lines the simplify lines of those PRs say were cut, as a share of the added lines before the cut, or `not read: <why>` when no such PR carries a simplify line (R89). Its row is `bloat (% of added lines cut)`, a measure ranked with the repo's other readings; a repo with no target still gets it.
 (source: mine, from dk's wish to reinforce the simplify reviews, 2026-12-20: "agents can write bloated code, which is why i'm seeking to reinforce the /simplify reviews"; epic sdlc-4uqt)
 
 So that: "bloat": dk sees week by week whether agents write less bloat. Check: `TestScenarioHealthBloatReading`, a health run with a fake gh whose merged PRs carry simplify lines.
+
+**R97.** (changes R91) The bloat reading R91 keeps MUST be named "bloat (% of added lines cut)", with no `lead: ` prefix, so health ranks it as a measure.
+(source: dk said: "yes, as you recommend", 2026-12-20, approving bloat as a measure)
+
+So that: "bloat": the share of added lines the simplify step cut can be named the worst measure. Check: a health scenario where bloat rose most names it worst.
+
+**R95.** (adds) `sdlc --outcomes --readings` MUST print "lands without rescue (%)", direction up: of the beads whose first builder run a sweep started in the 30 days before, the share whose PR merged with no rescue. A rescue is the sweep naming the bead for a session (stopped twice), leaving its PR for dk, or `sdlc start` on a bead a sweep had started; the sweep and `sdlc start` MUST record each rescue in the runs file.
+(source: dk said: "yes, as you recommend", 2026-12-20; what counts as a rescue and the records: mine)
+
+So that: "lands without rescue": dk sees how often sweep work needs a person to finish it. Check: an outcomes test over a runs file with three started beads, one rescued and one still open, reads 33.
 
 **R96.** (adds) Each week `sdlc health` MUST keep in the ledger (R62), for each repo under `--root`, "documents hold: dead references", direction down, goal 0: the references in README.md, SPEC.md, AGENTS.md, CLAUDE.md, REVIEWERS.md, spec/**/*.md and skills/**/*.md to a repo path that does not exist, an sdlc command or flag the running sdlc does not have, or an R-number the repo's SPEC.md and spec/ do not define, each written as "<file>:<line>: <reference>: <why>" to `$XDG_STATE_HOME/sdlc/health/documents/<repo>.txt`, the row's evidence. A path is a backtick span or a link target that is relative and holds a slash or a file extension, with no placeholder, glob, variable, `~`, URL or Go package pattern (`./...`), and a span naming a Go symbol (`internal/llm.Client`: a last element that is a package and an exported name, and ends in no known extension) is none; it is dead when it exists neither from the repo's root nor from the document's folder, and a bare file name when no file of that name is in the repo; a slash path whose first folder is in neither is another place's, not counted. A line naming another repo's SPEC counts no R-number, and a repo whose SPEC defines no rule counts none. The row is ranked with the repo's other readings; a repo with no target still gets it. It MUST NOT block a merge or a push, and spends no model tokens.
 (source: dk said: "yes, as you recommend", 2026-12-20; the files read, the three kinds checked and the evidence file: mine; epic sdlc-4o2t)
