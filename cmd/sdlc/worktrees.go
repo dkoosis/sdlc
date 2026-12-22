@@ -127,11 +127,9 @@ func marked(ctx context.Context, dir, id string) bool {
 // not written leaves dir held for sessionQuiet, as a session's is.
 func markBuilder(ctx context.Context, dir, id string, free bool) {
 	path := markPath(ctx, dir)
-	switch {
-	case path == "":
-	case free:
+	if free {
 		_ = os.WriteFile(path, []byte(markOf(id)), 0o600) //nolint:gosec // path is git's own folder for the worktree, never input from outside
-	default:
+	} else {
 		_ = os.Remove(path)
 	}
 }
