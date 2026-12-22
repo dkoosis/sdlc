@@ -122,7 +122,17 @@ func TestScenarioHealthReadings(t *testing.T) {
 	if rows["alpha"] != 4 || rows["beta"] != 3 || rows["gamma"] != 3 || rows["delta"] != 3 || rows["epsilon"] != 2 || rows["zeta"] != 3 || rows["eta"] != 2 || rows["nomake"] != 1 { // each with its documents row
 		t.Errorf("today's ledger rows by repo: %v", rows)
 	}
-	if got, _ := os.ReadFile(ledgerPath); !strings.HasPrefix(string(got), ledger.String()) {
+	// a ledger with no header gains it once, above the rows it held, and the
+	// next run reads past it
+	if out, err := w.run(w.work, "", sdlcBin, "health", "--root", root, "--go-releases", releases.URL, "--dry-run"); err != nil || strings.Contains(out, "cannot be read") {
+		t.Errorf("a ledger under its header is not read: %v\n%s", err, out)
+	}
+	got, _ := os.ReadFile(ledgerPath)
+	head, rest, _ := strings.Cut(string(got), "\n")
+	if !strings.HasPrefix(head, "# A weekly snapshot") || !strings.Contains(head, "bin/sdlc --outcomes") || strings.Count(string(got), "# A weekly") != 1 {
+		t.Errorf("the ledger does not say once that it is a snapshot:\n%s", got)
+	}
+	if !strings.HasPrefix(rest, ledger.String()) {
 		t.Errorf("the earlier rows were not kept:\n%s", got)
 	}
 }
@@ -178,7 +188,7 @@ func TestScenarioHealthReadingsFailSafe(t *testing.T) {
 		{"exits", "echo no go toolchain >&2; exit 2", "North Star not read: make northstar-readings failed: exit status 2: no go toolchain."},
 		{"five", "printf 'a\\t1\\tup\\t" + days(0) + "\\tgit\\n'", "North Star not read: make northstar-readings printed a line of 5 fields, not 7."},
 		{"slow", "sleep 10", "North Star not read: make northstar-readings ran past 1s."},
-		{"badledger", "cat readings", "North Star not read: line 2 of "},
+		{"badledger", "cat readings", "North Star not read: line 3 of "},
 	}
 	recipes := map[string]string{}
 	for _, tt := range tests {
@@ -204,7 +214,7 @@ func TestScenarioHealthReadingsFailSafe(t *testing.T) {
 	}
 	got, _ := os.ReadFile(w.dir + "/state/sdlc/health/readings.tsv")
 	kept := slices.DeleteFunc(strings.SplitAfter(string(got), "\n"), func(l string) bool { return strings.Contains(l, "\tdocuments hold: dead references\t") }) // read from the documents, not the target
-	if strings.Join(kept, "") != earlier {
+	if strings.Join(kept, "") != ledgerHeader+earlier {
 		t.Errorf("the ledger is not as it was:\n%s", got)
 	}
 }
