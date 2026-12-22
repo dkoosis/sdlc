@@ -233,7 +233,8 @@ func TestScenarioStatusAnswersWhileACallHangs(t *testing.T) {
 {"id":"ex-e.4","title":"note tags","status":"in_progress","issue_type":"task","parent":"ex-e"},
 {"id":"ex-e.5","title":"note sorts","status":"closed","issue_type":"task","parent":"ex-e","close_reason":"Closed"},
 {"id":"ex-e.6","title":"note links","status":"closed","issue_type":"task","parent":"ex-e","close_reason":"Closed"}]`)
-	w.write("gh/pr-list-open", `[{"number":12,"title":"feat: notes sync","headRefName":"other"}]`)
+	w.write("gh/pr-list-open", `[{"number":12,"title":"feat: notes sync","headRefName":"other"},{"number":13,"title":"feat: notes sort","headRefName":"other-2","headRefOid":"h13","statusCheckRollup":[{"context":"sdlc/gate","state":"FAILURE"}]}]`)
+	w.write("gh/gate", "waits for dk")
 	w.write("to-bruce.jsonl", `{"id":"aaa111aaa111","path":"/v/inbox/a-proposal.md","kind":"log","tags":["to/bruce"]}`+"\n")
 	hang := `case "$*" in $HANG*) exec sleep 60;; esac` + "\n"
 	for _, name := range []string{"git", "lsof"} {
@@ -241,7 +242,7 @@ func TestScenarioStatusAnswersWhileACallHangs(t *testing.T) {
 		must(t, err)
 		w.script(name, hang+"exec "+path+` "$@"`)
 	}
-	w.script("bd", hang+`case "$1" in list) cat "$WORLD/bd/all";; ready) echo '[{"id":"ex-e.1"}]';; comments) [ "$HANG" = slow ] && sleep 5; echo '[]';; *) echo '[]';; esac`)
+	w.script("bd", hang+`case "$1" in list) cat "$WORLD/bd/all";; ready) echo '[{"id":"ex-e.1"}]';; comments) [ "$HANG" = slow ] && sleep 12; echo '[]';; *) echo '[]';; esac`)
 	w.script("gh", `[ -z "$GH_FAILS" ] || { echo 'not signed in' >&2; exit 1; }
 case "$*" in *"$HANG"*) exec sleep 60;; *"--state all"*) [ "$HANG" = slow-prs ] && sleep 3;; esac`+"\n"+fakes["gh"])
 	common := strings.TrimSpace(w.git("rev-parse", "--path-format=absolute", "--git-common-dir"))
@@ -255,23 +256,24 @@ case "$*" in *"$HANG"*) exec sleep 60;; *"--state all"*) [ "$HANG" = slow-prs ] 
 		fails     string // what gh fails with at once, "" when it answers
 	}{
 		"bd list":                       {"list --all", []string{"status"}, "\nbeads: not read: bd list: no answer in 8s\nopen PR: #12 feat: notes sync", "proposal for Bruce", "", ""},
-		"bd ready":                      {"ready --limit", []string{"status"}, "\nto build: not read: bd ready: no answer in 8s\nopen PR: #12", "to build: ex-e.1", "", ""},
+		"bd ready":                      {"ready --limit", []string{"status"}, "\nto build: not read: bd ready: no answer in 8s\nopen PR: #12 feat: notes sync\nopen PR: #13 feat: notes sort; sdlc/gate fails: waits for dk\nproposal for Bruce: nug aaa111aaa111", "to build: ex-e.1", "", ""},
+		"a PR's gate":                   {"/statuses", []string{"status"}, "\nto build: ex-e.1 note saves\nopen PR: #12 feat: notes sync\nopen PR: #13 feat: notes sort; sdlc/gate fails, its reason not read: gh api: no answer in 8s\nproposal for Bruce: nug aaa111aaa111", "sdlc/gate fails: ", "", ""},
 		"gh pr list":                    {"--state open", []string{"status"}, "\nto build: ex-e.1 note saves\nopen PRs: not read: gh pr list: no answer in 8s, so a bead to build may have one", "open PR: ", "", ""},
-		"an epic's beads":               {"list --all", []string{"status", "ex-e"}, "\nex-e: not read: bd list: no answer in 8s", "landed", "", ""},
-		"an epic's blockers":            {"blocked --json", []string{"status", "ex-e"}, "\nex-e: not read: bd blocked: no answer in 8s", "landed", "", ""},
-		"an epic's notes":               {"comments ex-e", []string{"status", "ex-e"}, "ex-e.2 note loads: not read: bd comments: no answer in 8s", "ex-e.1 note saves: ready", "", ""},
+		"an epic's beads":               {"list --all", []string{"status", "ex-e"}, "\nex-e: not read: bd list: no answer in 20s", "landed", "", ""},
+		"an epic's blockers":            {"blocked --json", []string{"status", "ex-e"}, "\nex-e: not read: bd blocked: no answer in 20s", "landed", "", ""},
+		"an epic's notes":               {"comments ex-e", []string{"status", "ex-e"}, "ex-e.2 note loads: not read: bd comments: no answer in 20s", "ex-e.1 note saves: ready", "", ""},
 		"a closed bead's PR":            {"--state all", []string{"status", "ex-e"}, "ex-e.3 note prints: closed, its PR on GitHub not read: no answer in 12s", "no merged PR names it", "", ""},
 		"bd list and bd ready":          {"*--limit 0", []string{"status"}, "\nbeads: not read: bd list: no answer in 8s\nto build: not read: bd ready: no answer in 8s", "to build: ex-e.1", "", ""},
 		"an epic's slow PRs":            {"slow-prs", []string{"status", "ex-e"}, "ex-e.6 note links: unknown: closed, but no merged PR names it", "not read", "", ""},
-		"an unknown id":                 {"show ex-x", []string{"status", "ex-x"}, "\nex-x: not read: bd show: no answer in 8s", "landed", "", ""},
-		"an epic's slow notes":          {"slow", []string{"status", "ex-e"}, "ex-e.1 note saves: ready\nex-e.2 note loads: not read: bd comments: no answer in 8s", "ex-e.2 note loads: unknown", "", ""},
+		"an unknown id":                 {"show ex-x", []string{"status", "ex-x"}, "\nex-x: not read: bd show: no answer in 20s", "landed", "", ""},
+		"an epic's slow notes":          {"slow", []string{"status", "ex-e"}, "ex-e.1 note saves: ready\nex-e.2 note loads: not read: bd comments: no answer in 20s", "ex-e.2 note loads: unknown", "", ""},
 		"an epic's merged PRs":          {"--state merged", []string{"status", "ex-e"}, "\nnot read: merged PRs unavailable", "no merged PR names it", "", ""},
-		"an epic's branches":            {"for-each-ref", []string{"status", "ex-e"}, "ex-e.4 note tags: in progress, its branch not read: git for-each-ref: no answer in 8s", "no claim, branch or worktree", "", ""},
-		"an epic's worktrees":           {"worktree list", []string{"status", "ex-e"}, "\nwork not on GitHub: not read: git: no answer in 8s", "none running", "", ""},
+		"an epic's branches":            {"for-each-ref", []string{"status", "ex-e"}, "\nex-e.1 note saves: ready\nex-e.2 note loads: unknown: open, but neither ready nor blocked\nex-e.3 note prints: unknown: closed, but no merged PR names it\nex-e.4 note tags: in progress, its branch not read: git for-each-ref: no answer in 20s", "no claim, branch or worktree", "", ""},
+		"an epic's worktrees":           {"worktree list", []string{"status", "ex-e"}, "\nwork not on GitHub: not read: git: no answer in 20s", "none running", "", ""},
 		"the sweep's folder":            {"rev-parse --path-format", []string{"status"}, "\nto build: ex-e.1 note saves", "none running", "sweep: not read: git: no answer in 2s\n", ""},
 		"the sweep's output":            {"-p ", []string{"status"}, ", output file not read: lsof: no answer in 2s)\nto build: ex-e.1", "none running", "", ""},
 		"bd list, and gh fails":         {"list --all", []string{"status"}, "\nstatus: not read: bd list: no answer in 8s", "open PR", "", "not signed in"},
-		"an epic's beads, and gh fails": {"list --all", []string{"status", "ex-e"}, "\nex-e: not read: bd list: no answer in 8s", "landed", "", "not signed in"},
+		"an epic's beads, and gh fails": {"list --all", []string{"status", "ex-e"}, "\nex-e: not read: bd list: no answer in 20s", "landed", "", "not signed in"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
