@@ -393,7 +393,8 @@ func TestScenarioHealthBloatReading(t *testing.T) {
 // that no longer exists, keeps the count as "documents hold: dead
 // references" and each one in the repo's evidence file, and ranks the row
 // with the repo's other readings (sdlc-4o2t.5). A placeholder, a glob, a
-// URL and a line naming another repo's SPEC count none; a repo with no SPEC
+// URL, a bare file name and a line naming another repo's SPEC count none,
+// and a skill's exemplar and assets are not read (sdlc-ism0.6); a repo with no SPEC
 // counts no R-number; a repo with no target still gets the row.
 func TestScenarioHealthDeadReferences(t *testing.T) {
 	w, root := readingsWorld(t, map[string]string{"docs": "cat readings", "specs": "", "broken": "exit 2", "sdlc": ""}) // sdlc, so "sdlc SPEC" names a repo
@@ -408,7 +409,10 @@ func TestScenarioHealthDeadReferences(t *testing.T) {
 		"Not paths: `<file>.md`, `skills/*.md`, `$HOME/x.md`, [site](https://example.com/gone.md).\n"+
 		"R12 is no rule here: this repo has no SPEC.\n"+
 		"Not sdlc's: `mnemd-refine answers --filer sdlc --clear`; a top-level flag first: `sdlc --vault v health --dry-run`; a second command: `sdlc status; sdlc health --dry-run`.\n"+
-		"Go, not paths: `./...`, `docs/...`, `docs/llm.Client`, `docs/review.Reviewer.Run`.\n")
+		"Go, not paths: `./...`, `docs/...`, `docs/llm.Client`, `docs/review.Reviewer.Run`.\n"+
+		"Written at runtime, so no paths: `garden.jsonl`, [meta](meta.json).\n")
+	w.write("projects/dk/docs/skills/x/references/exemplar.md", "Another repo's `docs/index.go`.\n")
+	w.write("projects/dk/docs/skills/x/assets/template.md", "Fill in `docs/yours.md`.\n")
 	w.write("projects/dk/specs/SPEC.md", "**R1.** A rule.\n")
 	w.write("projects/dk/specs/spec/sub/more.md", "**R2.** A nested rule.\n")
 	w.write("projects/dk/specs/AGENTS.md", "R1 holds; R12 does not.\nsdlc SPEC R61 is another repo's.\nRun `sdlc nosuch`.\nSee SPEC.md R13 and R2, and `./missing.md`, `./gone.tsx`.\nPer SPEC R14; `sdlc status | sdlc ship --gone`.\n")

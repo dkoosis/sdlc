@@ -28,7 +28,8 @@ func documentsEvidence(dir string) string {
 
 // documentsOf is the repo at dir's documents, relative to it: README.md,
 // SPEC.md, AGENTS.md, CLAUDE.md and REVIEWERS.md at its root, and every .md
-// under spec/ and skills/, those that exist. Dated reports elsewhere, such
+// under spec/ and skills/, those that exist. A skill's references/exemplar.md
+// and assets/ quote other repos' files on purpose, so they are not read. Dated reports elsewhere, such
 // as docs/feedback, may name what has since gone, so they are not read.
 func documentsOf(dir string) []string {
 	var files []string
@@ -39,8 +40,18 @@ func documentsOf(dir string) []string {
 	}
 	for _, sub := range []string{"spec", "skills"} {
 		_ = filepath.WalkDir(filepath.Join(dir, sub), func(path string, d fs.DirEntry, err error) error {
-			if err == nil && !d.IsDir() && strings.HasSuffix(path, ".md") {
-				rel, _ := filepath.Rel(dir, path)
+			if err != nil {
+				return nil //nolint:nilerr // what cannot be walked holds no document to read
+			}
+			if d.IsDir() {
+				if sub == "skills" && d.Name() == "assets" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			rel, _ := filepath.Rel(dir, path)
+			exemplar := sub == "skills" && d.Name() == "exemplar.md" && filepath.Base(filepath.Dir(path)) == "references"
+			if strings.HasSuffix(path, ".md") && !exemplar {
 				files = append(files, rel)
 			}
 			return nil
@@ -85,7 +96,8 @@ var (
 	sdlcCall = regexp.MustCompile(`(?:^|[(;&|]\s*)(?:\./)?(?:bin/)?sdlc(\s[^;&|]*|$)`)
 	cmdWord  = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	longFlag = regexp.MustCompile(`(?:^|\s)--([a-z][a-z0-9-]*)`)
-	// scheme starts a URL; pathExt is a file extension a document names.
+	// scheme starts a URL; pathExt is a file extension a document names, so
+	// a path ending in one is no Go symbol.
 	scheme  = regexp.MustCompile(`^[a-z][a-z0-9+.-]*:`)
 	pathExt = regexp.MustCompile(`\.(md|go|sh|py|js|ts|json|jsonl|toml|ya?ml|txt|tsv|csv|mod|sum|plist|html|css|sql|lock)$`)
 	lineAt  = regexp.MustCompile(`:\d+(-\d+)?$`)
@@ -99,7 +111,6 @@ var (
 func deadReferences(dir string) dead {
 	rules := rulesOf(dir)
 	model := sdlcModel()
-	names := fileNames(dir)
 	var d dead
 	for _, file := range documentsOf(dir) {
 		data, err := os.ReadFile(filepath.Join(dir, file))
@@ -116,7 +127,7 @@ func deadReferences(dir string) dead {
 			if fenced {
 				continue
 			}
-			for _, why := range lineDead(dir, file, line, rules, model, names) {
+			for _, why := range lineDead(dir, file, line, rules, model) {
 				d.found = append(d.found, fmt.Sprintf("%s:%d: %s", file, n+1, why))
 			}
 		}
@@ -125,7 +136,7 @@ func deadReferences(dir string) dead {
 }
 
 // lineDead is each dead reference on one line of file, as "<reference>: <why>".
-func lineDead(dir, file, line string, rules map[string]bool, model *kong.Node, names map[string]bool) []string {
+func lineDead(dir, file, line string, rules map[string]bool, model *kong.Node) []string {
 	var found []string
 	for _, m := range docSpan.FindAllStringSubmatch(line, -1) {
 		text := m[1]
@@ -133,13 +144,13 @@ func lineDead(dir, file, line string, rules map[string]bool, model *kong.Node, n
 			found = append(found, callDead(text, model)...)
 			continue
 		}
-		if p, ok := pathRef(text); ok && !goSymbol(p) && !docExists(dir, filepath.Dir(file), p, names) {
+		if p, ok := pathRef(text); ok && !goSymbol(p) && !docExists(dir, filepath.Dir(file), p) {
 			found = append(found, "`"+text+"`: no such file")
 		}
 	}
 	for _, m := range docLink.FindAllStringSubmatch(line, -1) {
 		target, _, _ := strings.Cut(m[1], "#")
-		if p, ok := pathRef(target); ok && !docExists(dir, filepath.Dir(file), p, names) {
+		if p, ok := pathRef(target); ok && !docExists(dir, filepath.Dir(file), p) {
 			found = append(found, "`"+target+"`: no such file")
 		}
 	}
@@ -154,14 +165,14 @@ func lineDead(dir, file, line string, rules map[string]bool, model *kong.Node, n
 }
 
 // pathRef is text as a path a document names, with any :line suffix cut:
-// relative, holding a slash or a file extension, and no placeholder, glob,
-// variable, home, URL scheme or Go package pattern (./...). A name starting _ or . with no slash is a
-// suffix (_test.go), not a file.
+// relative, holding a slash, and no placeholder, glob, variable, home, URL
+// scheme or Go package pattern (./...). A bare file name is none: it mostly
+// names a file a program writes at runtime.
 func pathRef(text string) (string, bool) {
 	text = lineAt.ReplaceAllString(strings.TrimSpace(text), "")
 	switch {
 	case text == "", strings.HasSuffix(text, "/..."), strings.ContainsAny(text, "<>*$~ \t{}[]|\"'`"), scheme.MatchString(text),
-		filepath.IsAbs(text), !strings.Contains(text, "/") && (!pathExt.MatchString(text) || strings.ContainsAny(text[:1], "_.")):
+		filepath.IsAbs(text), !strings.Contains(text, "/"):
 		return "", false
 	}
 	return text, true
@@ -179,13 +190,9 @@ func goSymbol(p string) bool {
 
 // docExists is whether p names a file or folder from the repo at dir's root
 // or from the folder of it the document is in, from; a skill names its own
-// files from its folder. A bare file name exists when a file of that name is
-// anywhere in names. A slash path whose first folder is in neither is taken
+// files from its folder. A path whose first folder is in neither is taken
 // for another place's path, not this repo's: origin/main, plugins/sdlc/x.md.
-func docExists(dir, from, p string, names map[string]bool) bool {
-	if !strings.Contains(p, "/") {
-		return names[p]
-	}
+func docExists(dir, from, p string) bool {
 	first, _, nested := strings.Cut(strings.TrimPrefix(p, "./"), "/")
 	ours := !nested // ./missing.md is this repo's; a folder such as projects/ may be any place's
 	for _, base := range []string{dir, filepath.Join(dir, from)} {
@@ -197,21 +204,6 @@ func docExists(dir, from, p string, names map[string]bool) bool {
 		}
 	}
 	return !ours
-}
-
-// fileNames is the name of every file in the repo at dir, .git aside.
-func fileNames(dir string) map[string]bool {
-	names := map[string]bool{}
-	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err == nil && d.IsDir() && d.Name() == ".git" {
-			return filepath.SkipDir
-		}
-		if err == nil {
-			names[d.Name()] = true
-		}
-		return nil
-	})
-	return names
 }
 
 // namesOtherSpec is whether line names the SPEC of a repo other than the
