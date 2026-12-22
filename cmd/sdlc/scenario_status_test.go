@@ -230,7 +230,7 @@ func TestScenarioStatusAnswersWhileACallHangs(t *testing.T) {
 	for i := range 80 {
 		fmt.Fprintf(&many, `{"id":"ex-m.%d","title":"old note","status":"closed","issue_type":"task","parent":"ex-m","close_reason":"Closed"},`, i)
 	}
-	claim := exec.Command("sleep", "60") // the sweep whose claim ends while status reads
+	claim := exec.Command("sleep", "1200") // the sweep whose claim ends while status reads
 	must(t, claim.Start())
 	go func() { _ = claim.Wait() }()
 	t.Cleanup(func() { _ = claim.Process.Kill() })
