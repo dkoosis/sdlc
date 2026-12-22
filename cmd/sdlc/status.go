@@ -35,6 +35,7 @@ type facts struct {
 	byID           map[string]bead
 	blocked        map[string][]string
 	open, merged   []pr
+	gates          map[int]string      // each open PR's gateReason, by number
 	branch         map[string]string   // each bead's local branch, <id>-…
 	mergedUnread   string              // why merged was not read, "" when it was
 	alone          map[string]beadRead // each closed bead's own read (readPRs)
@@ -99,7 +100,7 @@ func readStatus(ctx context.Context) (r statusReads, err error) {
 	})
 	wg.Go(func() {
 		r.openLate, openErr = inTime(ctx, "gh pr list", func(ctx context.Context) error {
-			return ghJSON(ctx, &r.open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body")
+			return ghJSON(ctx, &r.open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body,headRefOid,statusCheckRollup")
 		})
 	})
 	wg.Wait()
@@ -195,6 +196,13 @@ func (s Status) epic(ctx context.Context, out io.Writer) error {
 		lines = append(lines, "not read: "+f.mergedUnread)
 	}
 	f.readPRs(ctx, mine)
+	var inReview []pr
+	for i := range mine {
+		if p := prFor(f.open, mine[i].ID); p != nil && mine[i].Status != statusClosed {
+			inReview = append(inReview, *p)
+		}
+	}
+	f.gates = gateReasons(ctx, inReview) // side by side, as repoStatus reads them
 	for i := range mine {
 		b := &mine[i]
 		st := f.state(ctx, *b)
@@ -251,7 +259,7 @@ func (f facts) state(ctx context.Context, b bead) string {
 		return "unknown: closed, but no merged PR names it"
 	}
 	if p := prFor(f.open, b.ID); p != nil {
-		return "in review as " + p.ref()
+		return "in review as " + p.ref() + f.gates[p.Number]
 	}
 	if needsDK(b) || f.dkChild[b.ID] {
 		return "waiting on dk"
@@ -423,8 +431,9 @@ func repoStatus(ctx context.Context, common string, out io.Writer, verbose bool)
 		}
 	}
 	lines = append(lines, uncheckedCuts(bs.all)...)
+	gates := gateReasons(ctx, open)
 	for i := range open {
-		lines = append(lines, "open PR: "+open[i].ref()+" "+open[i].Title)
+		lines = append(lines, "open PR: "+open[i].ref()+" "+open[i].Title+gates[open[i].Number])
 	}
 	if r.openLate != "" {
 		lines = append(lines, "open PRs: "+r.openLate+", so a bead to build may have one")
@@ -446,6 +455,45 @@ func repoStatus(ctx context.Context, common string, out io.Writer, verbose bool)
 		return nil
 	}
 	return write(out, strings.Join(lines, "\n")+"\n")
+}
+
+// gateReason is what follows p where status names it: the words of its
+// sdlc/gate status when that fails, read from GitHub, where writeGate wrote
+// them, and else "". It only reads.
+func gateReason(ctx context.Context, p pr) string {
+	if !slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context == gateStatus && strings.EqualFold(c.State, gateWaits) }) {
+		return ""
+	}
+	var text string
+	late, err := inTime(ctx, "gh api", func(ctx context.Context) (err error) {
+		text, err = command(ctx, "gh", "api", "repos/{owner}/{repo}/commits/"+p.Head+"/statuses", "--jq", gateWordsJQ)
+		return err
+	})
+	if err != nil {
+		late = "not read: " + why(ctx, err)
+	}
+	if late != "" {
+		return "; sdlc/gate fails, its reason " + late
+	}
+	return "; sdlc/gate fails: " + strings.TrimSpace(text)
+}
+
+// gateReasons is gateReason for each of prs, by number, read side by side.
+func gateReasons(ctx context.Context, prs []pr) map[int]string {
+	out := map[int]string{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for i := range prs {
+		p := prs[i]
+		wg.Go(func() {
+			r := gateReason(ctx, p)
+			mu.Lock()
+			defer mu.Unlock()
+			out[p.Number] = r
+		})
+	}
+	wg.Wait()
+	return out
 }
 
 // heldLines is a line for each open bead or epic labelled hold, naming the

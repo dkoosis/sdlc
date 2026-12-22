@@ -125,6 +125,19 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	if got, err := w.sdlc("", "status"); err != nil || got != "sweep: none running\nto build: ex-e.4 note body keeps line breaks\nto build: ox-1 another epic's bead\nex-e waits on dk: review the words it shows the client's user (7 lines)\nopen PR: #12 feat: notes list shows newest first" {
 		t.Errorf("sdlc status with no sweep: %v\n%s", err, got)
 	}
+	// a PR whose merge gate fails shows the gate's own words beside it, in
+	// the repo's status and the epic's (sdlc-wzig)
+	open, err := os.ReadFile(w.dir + "/gh/pr-list-open")
+	must(t, err)
+	w.write("gh/pr-list-open", `[{"number":12,"title":"feat: notes list shows newest first","headRefName":"ex-e.2-notes-list-shows-newest","headRefOid":"h12","statusCheckRollup":[{"context":"sdlc/gate","state":"FAILURE"}]}]`)
+	const reason = "waits for dk, then sdlc merge 12 --dk '<his words>': Makefile it costs more"
+	w.write("gh/gate", reason)
+	for _, args := range [][]string{{"status"}, {"status", "ex-e"}} {
+		if got, err := w.sdlc("", args...); err != nil || !strings.Contains(got, "#12") || !strings.Contains(got, "; sdlc/gate fails: "+reason) {
+			t.Errorf("sdlc %v with a failing gate: %v\n%s", args, err, got)
+		}
+	}
+	w.write("gh/pr-list-open", string(open))
 	// a nug tagged to/bruce that no bead cites is a proposal for Bruce; one a
 	// bead cites is handled, and so is one Bruce re-tagged seen/bruce, which
 	// mnemd no longer finds under to/bruce
