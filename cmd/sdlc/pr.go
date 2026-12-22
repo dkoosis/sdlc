@@ -275,6 +275,16 @@ func elsewherePRs(ctx context.Context, wait time.Duration) ([]pr, error) {
 // of the 3s sourceWait, so the read of other repos' PRs never got to ask
 // GitHub. When the file has none, bd says.
 func issuePrefix(ctx context.Context, dir string) string {
+	if v := configPrefix(dir); v != "" {
+		return v
+	}
+	prefix, _ := commandIn(ctx, dir, "bd", "config", "get", "issue_prefix")
+	return prefix
+}
+
+// configPrefix is the bead prefix the .beads/config.yaml of the repo at dir
+// gives, or "".
+func configPrefix(dir string) string {
 	if b, err := os.ReadFile(filepath.Join(dir, ".beads", "config.yaml")); err == nil { //nolint:gosec // the repo's own bd config; dir is this checkout or a repo dk names
 		for line := range strings.SplitSeq(string(b), "\n") {
 			if v, ok := strings.CutPrefix(line, "issue-prefix:"); ok {
@@ -284,8 +294,7 @@ func issuePrefix(ctx context.Context, dir string) string {
 			}
 		}
 	}
-	prefix, _ := commandIn(ctx, dir, "bd", "config", "get", "issue_prefix")
-	return prefix
+	return ""
 }
 
 // searchElsewhereIn is the PRs in the owner's repos other than the one at

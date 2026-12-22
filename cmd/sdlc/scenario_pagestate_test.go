@@ -115,6 +115,19 @@ func TestScenarioBannerPageState(t *testing.T) {
 	if shown, _ := hook(); !strings.Contains(shown, "longest wait on dk: 14 d, if still open: last read 10-31  →  draft to jane") {
 		t.Errorf("a 2-day-old draft last read 12 days ago: want 14 d, over the mail's 13:\n%s", shown)
 	}
+	// a task's age is from its due day, however old RTM's stamp is
+	w.write("vault/logs/feeds/signal.md", "## acme\n\n- task · Send the invoice · due 2026-11-01 (11 d overdue) · rtm\n\n## As of\n\n- rtm: 2026-11-07T10:00Z\n")
+	if shown, _ := hook(); !strings.Contains(shown, "longest wait on dk: 11 d overdue, if still open: last read 11-07  →  task: Send the invoice\n") {
+		t.Errorf("a task due 11 days ago, RTM last read 5 days ago: want 11 d overdue:\n%s", shown)
+	}
+	// a repo whose prefix is renamed is found by the new one
+	w.write("Projects/acme/other/.beads/config.yaml", "issue-prefix: \"yy\"\n")
+	w.must(other, "bd", "rename-prefix", "yy-")
+	w.write("pages"+folder+".json", `{"path":"`+page+`"`+line("next", "2026-11-10", "decide yy-nryk")+`}`)
+	if shown, _ := hook(); !strings.Contains(shown, "bead yy-nryk was closed ") {
+		t.Errorf("a closed bead of a renamed prefix: want it said closed:\n%s", shown)
+	}
+	w.write("pages"+folder+".json", `{"path":"`+page+`"}`)
 	must(t, os.Remove(w.dir+"/vault/logs/feeds/signal.md"))
 	if shown, agent := hook(); strings.Contains(shown, "▶") || !strings.Contains(agent, "could not be read from the signal feed") {
 		t.Errorf("no signal feed: want no ▶ line and why in context:\n%s\ncontext:\n%s", shown, agent)

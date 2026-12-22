@@ -142,24 +142,34 @@ var rtmCompleted = regexp.MustCompile(`" · completed \d{4}-(\d\d-\d\d) · `)
 var rtmAsOf = regexp.MustCompile(`(?m)^- rtm: (\S+)$`)
 
 // beadHomes is each of dk's repos with beads, ~/Projects/*/*, by its prefix.
-// A repo keeps its prefix, so what is found is kept in bead-prefixes.json in
-// the state directory: a bd asked at each session start waits seconds behind
-// dueContext's reads.
+// A prefix no config gives is bd's to say, and is kept for a week in
+// bead-prefixes.json in the state directory: a bd asked at each session
+// start waits seconds behind dueContext's reads.
 func beadHomes(ctx context.Context) map[string]string {
 	kept := filepath.Join(stateDir(), "bead-prefixes.json")
 	homes := map[string]string{}
-	_ = readJSON(kept, &homes) // none yet: each is asked
+	if fi, err := os.Stat(kept); err == nil && time.Since(fi.ModTime()) < 7*24*time.Hour {
+		_ = readJSON(kept, &homes) // one it cannot read is asked again
+	}
 	repos := beadRepos(filepath.Join(os.Getenv("HOME"), "Projects"))
-	maps.DeleteFunc(homes, func(_, dir string) bool { return !slices.Contains(repos, dir) })
+	maps.DeleteFunc(homes, func(_, dir string) bool { return !slices.Contains(repos, dir) || configPrefix(dir) != "" })
 	known := slices.Collect(maps.Values(homes))
-	ask := slices.DeleteFunc(repos, func(dir string) bool { return slices.Contains(known, dir) })
-	if len(ask) == 0 {
-		return homes
+	inConfig, ask := []string{}, []string{}
+	for _, dir := range repos {
+		switch {
+		case configPrefix(dir) != "":
+			inConfig = append(inConfig, dir)
+		case !slices.Contains(known, dir):
+			ask = append(ask, dir)
+		}
 	}
-	maps.Copy(homes, prefixes(ctx, ask))
-	if b, err := json.Marshal(homes); err == nil && os.MkdirAll(stateDir(), 0o755) == nil {
-		_ = os.WriteFile(kept, b, 0o600) // unwritten, they are asked again
+	if len(ask) > 0 {
+		maps.Copy(homes, prefixes(ctx, ask))
+		if b, err := json.Marshal(homes); err == nil && os.MkdirAll(stateDir(), 0o755) == nil {
+			_ = os.WriteFile(kept, b, 0o600) // unwritten, they are asked again
+		}
 	}
+	maps.Copy(homes, prefixes(ctx, inConfig))
 	return homes
 }
 
@@ -170,9 +180,9 @@ type waited struct{ what, age string }
 // from or to, its subject, its age and dk's account that holds it.
 var signalItem = regexp.MustCompile(`^- (mail|draft) · (.+?) · (".*") · (\d+) (min|h|d) · .*\((\S+)\)$`)
 
-// signalTask is an overdue RTM task in the signal feed: its name, how many
-// days it is overdue, and whether it waits on someone else.
-var signalTask = regexp.MustCompile(`^- task · (.+) · due [^(]*\((\d+) d overdue\)( · waiting)? · rtm$`)
+// signalTask is an overdue RTM task in the signal feed: its name, the
+// day it was due, and whether it waits on someone else.
+var signalTask = regexp.MustCompile(`^- task · (.+) · due (\d{4}-\d\d-\d\d)[^(]*\(\d+ d overdue\)( · waiting)? · rtm$`)
 
 // signalRead is a source's line under the signal feed's As of: when its
 // lines were read, which for a source that failed is when the lines it kept
@@ -183,8 +193,9 @@ var signalRead = regexp.MustCompile(`^- (?:(mail|drafts) (\S+)|rtm): (?:.*lines 
 // the signal feed, logs/feeds/signal.md in the vault: a mail, a draft not
 // sent or an overdue task, not an event or a task that waits on someone
 // else. None when the client has no heading there or nothing waits; err
-// when the feed cannot be read. The feed gives each age as of when its
-// source was read, so the time since is added; a source last read over
+// when the feed cannot be read. A task's age is counted from the day it was due.
+// The feed gives a mail's or a draft's as of when its
+// account was read, so the time since is added; a source last read over
 // owedFresh ago, or at no known time, has the age say so.
 func longestWait(vault, client string, now time.Time) (waited, error) {
 	src, err := os.ReadFile(filepath.Join(vault, "logs", "feeds", "signal.md"))
@@ -214,20 +225,25 @@ func longestWait(vault, client string, now time.Time) (waited, error) {
 			continue
 		}
 		var what, source, n, unit, late string
+		var due time.Time // a task's
 		if m := signalItem.FindStringSubmatch(line); m != nil {
 			what, source, n, unit = m[1]+" from "+m[2]+", "+m[3], m[1]+" "+m[6], m[4], m[5]
 			if m[1] == "draft" {
 				what = "draft " + m[2] + ", " + m[3] // the feed writes "to jane"
 			}
 		} else if m := signalTask.FindStringSubmatch(line); len(m) == 4 && m[3] == "" {
-			what, source, n, unit, late = "task: "+m[1], "task", m[2], "d", " overdue"
+			what, source, n, unit, late = "task: "+m[1], "task", "0", "d", " overdue"
+			due, _ = time.Parse(time.DateOnly, m[2])
 		} else {
 			continue
 		}
 		count, _ := strconv.Atoi(n)
 		d := time.Duration(count) * map[string]time.Duration{"min": time.Minute, "h": time.Hour, "d": 24 * time.Hour}[unit]
 		at, known := read[source]
-		if known {
+		if !due.IsZero() {
+			today, _ := time.Parse(time.DateOnly, now.Format(time.DateOnly))
+			d = today.Sub(due)
+		} else if known {
 			d += max(0, now.Sub(at))
 		}
 		if d <= most {
