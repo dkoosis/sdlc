@@ -182,6 +182,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 			all = append(all, byReader{f, seat})
 		}
 	}
+	markFixed(ctx, st.Minors) // before this read's are added, so a new one near a fixed one is its own
 	read := time.Now()
 	hits := map[int][][3]string{} // this read's reports of each seen finding (where, what, its failing test): one a reader, so both readers' reports of one finding count once for each
 	for _, b := range all {
@@ -221,7 +222,6 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		}
 		hits[i] = append(hits[i], [3]string{at, f.Body, f.Failing})
 	}
-	markFixed(ctx, st.Minors)
 	for _, m := range st.Minors { // an earlier read's too, which a later read of only the change does not report again
 		fixed := 0
 		if m.Fixed {
@@ -395,25 +395,25 @@ type minor struct {
 }
 
 // earlier is the index in ms of the P3 an earlier read by m's reader found
-// that m reports again: the one with its title in its file, else the one
-// within 10 lines (seen.is); -1 when there is none.
+// that m reports again: the one with its title in its file, else one not
+// fixed within 10 lines (seen.is); -1 when there is none.
 func (m minor) earlier(ms []minor) int {
 	free := func(o minor) bool { return o.By == m.By && o.Path == m.Path && o.At.Before(m.At) }
 	if i := slices.IndexFunc(ms, func(o minor) bool { return free(o) && o.Title == m.Title }); i >= 0 {
 		return i
 	}
 	return slices.IndexFunc(ms, func(o minor) bool {
-		return free(o) && seen{Path: o.Path, Line: o.Line}.is(finding{Path: m.Path, Line: m.Line})
+		return free(o) && !o.Fixed && seen{Path: o.Path, Line: o.Line}.is(finding{Path: m.Path, Line: m.Line})
 	})
 }
 
 // markFixed marks each of ms that a commit of the branch authored after its
-// read addressed (addressedBy), and returns the reader of each newly marked.
+// read addressed (addressedBy; a rename alone changes no line), and returns the reader of each newly marked.
 func markFixed(ctx context.Context, ms []minor) (by []string) {
 	if len(ms) == 0 {
 		return nil
 	}
-	log, _ := command(ctx, "git", "log", "--no-merges", "-p", "-U0", "--no-color", "--no-ext-diff", "--no-renames", "--format=%x00%aI", "origin/main..HEAD") // unread, none counts as fixed
+	log, _ := command(ctx, "git", "log", "--no-merges", "-p", "-U0", "--no-color", "--no-ext-diff", "-M", "--format=%x00%aI", "origin/main..HEAD") // unread, none counts as fixed
 	var commits []change
 	for c := range strings.SplitSeq(log, "\x00") {
 		date, diff, _ := strings.Cut(c, "\n")

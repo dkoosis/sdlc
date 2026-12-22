@@ -1513,27 +1513,36 @@ func TestScenarioShipCountsAFixedP3(t *testing.T) {
 	w.write(consult, "#!/bin/sh\nprintf '%s\\n' '"+both("second.go")+"'\n")
 	must(t, os.Chmod(w.dir+"/"+consult, 0o755))
 	for _, tt := range []struct {
-		name         string
-		edit         int // the line changed before this ship, if any
-		spent        string
-		found, fixed int
+		name   string
+		edit   int  // the line changed before this ship, if any
+		rename bool // whether a commit before this ship only renames Claude's file
+		spent  string
+		claude int // the P3s Claude's reads found; the others' found 2
+		fixed  int
 	}{
-		{name: "first read", spent: "0.12", found: 2},
-		{name: "second read, after a change 3 lines off one", edit: 13, spent: "0.24", found: 2, fixed: 1},
-		{name: "past the cap, after a change 4 lines off the other", edit: 44, spent: "0.24", found: 2, fixed: 1},
-		{name: "past the cap, after a change 3 lines off the other", edit: 43, spent: "0.24", found: 2, fixed: 2},
+		{name: "first read", spent: "0.12", claude: 2},
+		{name: "second read, after a change 3 lines off one", edit: 13, spent: "0.24", claude: 3, fixed: 1},
+		{name: "past the cap, after a change 4 lines off the other", edit: 44, spent: "0.24", claude: 3, fixed: 1},
+		{name: "past the cap, after a change 3 lines off the other", edit: 43, spent: "0.24", claude: 3, fixed: 2},
+		{name: "past the cap, after a rename of the file with one left", rename: true, spent: "0.24", claude: 3, fixed: 2},
 	} {
 		if tt.edit > 0 {
 			edit(tt.edit)
-			readAnswers(w, 0.12, `{"findings":0}`)
+			readAnswers(w, 0.12, p3("claude.go", 18, "new")) // 8 lines off the fixed one, and not it
+		}
+		if tt.rename {
+			w.git("mv", "claude.go", "renamed.go")
+			w.git("commit", "-q", "-m", "rename", "--date", time.Now().Add(time.Minute).Format(time.RFC3339))
 		}
 		if got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil {
 			t.Fatalf("%s: a P3 stopped the push: %v\n%s", tt.name, err, got)
 		}
 		body, err := os.ReadFile(w.dir + "/gh/body")
 		must(t, err)
-		n := fmt.Sprintf("%d findings, %d fixed, 0 declined, via cli\n", tt.found, tt.fixed)
-		want := "## Pre-push review\n\nopus, $" + tt.spent + ": " + n + "second-reader, $0.50: " + n + "lintbrush:python, $0.31: " + n + "rated medium"
+		line := func(found int) string {
+			return fmt.Sprintf("%d findings, %d fixed, 0 declined, via cli\n", found, tt.fixed)
+		}
+		want := "## Pre-push review\n\nopus, $" + tt.spent + ": " + line(tt.claude) + "second-reader, $0.50: " + line(2) + "lintbrush:python, $0.31: " + line(2) + "rated medium"
 		if !strings.Contains(string(body), want) || strings.Count(string(body), " left\n") != 3 {
 			t.Errorf("%s: want each P3 left listed once a reader, and:\n%s\ngot:\n%s", tt.name, want, body)
 		}
