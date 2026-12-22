@@ -105,7 +105,10 @@ func lastWorked(ctx context.Context, dir string) (last time.Time, built bool) {
 		}
 	}
 	fi, err := os.Stat(mark)
-	return last, err == nil && !last.After(fi.ModTime())
+	if err != nil {
+		return last, false
+	}
+	return last, !last.After(fi.ModTime())
 }
 
 // markBuilder marks dir as id's builder's as of now, so inUse takes no change
