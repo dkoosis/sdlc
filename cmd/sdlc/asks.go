@@ -301,7 +301,7 @@ func (h Health) askRepo(ctx context.Context, dir string, turns []dkTurn, start t
 		titles[sameTitle(title)] = true
 		carried--
 		body := fmt.Sprintf("## Goal\n\ndk asked, %s: %q\n\nNo bead or merge carried it: %s\n\nFound by: sdlc health's ask check, %s", a.Date, strings.TrimSpace(a.Words), a.Why, start.Format(time.DateOnly))
-		id, err := commandIn(ctx, dir, "bd", "create", title, "-t", "task", "-p", "2", "--labels", askLabel, "--silent", "--description", body)
+		id, err := commandIn(ctx, dir, "bd", "create", "--title="+title, "-t", "task", "-p", "2", "--labels", askLabel, "--silent", "--description", body)
 		if err != nil {
 			why := err.Error()
 			if x, ok := errors.AsType[*exec.ExitError](err); ok {
