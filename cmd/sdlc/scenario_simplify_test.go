@@ -165,7 +165,7 @@ esac`)
 			w := cutWorld(t, 40, "true", helperless+`; echo '# mine' >> "$WORLD/work/Makefile"`+end)
 			head := w.git("rev-parse", "HEAD")
 			got, err := w.sdlc("Ships slim.\n", "ship", "--closes", "none", "--title", "feat: ship slims")
-			if err == nil || !strings.Contains(got, "not shipped: tracked files changed while the simplify step ran") {
+			if err == nil || !strings.Contains(got, "not shipped: tracked files changed since this ship began") {
 				t.Errorf("shipped a tree that is not HEAD: %v\n%s", err, got)
 			}
 			if b, _ := os.ReadFile(w.work + "/Makefile"); !strings.HasSuffix(string(b), "# mine\n") || w.git("rev-parse", "HEAD") != head {
