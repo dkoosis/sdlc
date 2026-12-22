@@ -15,12 +15,13 @@ import (
 	"github.com/dkoosis/sdlc"
 )
 
-// What a PR's specialist reads may spend in all, how many run on one read,
-// and the prefix of each one's seat in the Pre-push review section (R84,
+// What a PR's specialist reads may spend in all, what the cheapest one costs
+// (data-warehouse #302 to #341, 2026-12), how many run on one read, and the prefix of each one's seat in the Pre-push review section (R84,
 // R85): a specialist's line is "lintbrush:<name>, $…", which --outcomes
 // counts as its own reviewer (prePushBy).
 const (
 	specialistDollars = 1.0
+	specialistLeast   = 0.13
 	specialistsMost   = 4
 	specialistMark    = "lintbrush:"
 )
@@ -197,11 +198,14 @@ func skillSection(skill, heading string) string {
 // specialistReads runs each specialist in ss, the first specialistsMost by
 // file name, but those in done, which read since the last whole read, each
 // on an even share of what is left of specialistDollars after spent and the
-// reads before it, and returns by seat what each read that ran cost, the
+// reads before it, shared by as many as can finish at dearest, the most one
+// has cost on this PR. claude checks its cap only after a turn, and the first
+// turn, which sends the whole diff, is most of a read's cost: so a read
+// starts only when what is left covers dearest. It returns by seat what each read that ran cost, the
 // findings of each that finished, the section's lines for each that did
 // not run or finish, and whether one failed. A read that failed refuses
 // nothing.
-func (r Review) specialistReads(ctx context.Context, ss []specialist, done []string, spent float64) (costs map[string]float64, found map[string][]finding, notes string, failed bool) {
+func (r Review) specialistReads(ctx context.Context, ss []specialist, done []string, spent, dearest float64) (costs map[string]float64, found map[string][]finding, notes string, failed bool) {
 	costs, found = map[string]float64{}, map[string][]finding{}
 	if len(ss) == 0 {
 		return costs, found, "", false
@@ -213,12 +217,13 @@ func (r Review) specialistReads(ctx context.Context, ss []specialist, done []str
 	}
 	run = slices.DeleteFunc(slices.Clone(run), func(s specialist) bool { return slices.Contains(done, s.seat()) })
 	for i, s := range run {
-		share := (specialistDollars - spent) / float64(len(run)-i) // what is left, shared by those still to run
-		if share < 0.01 {
-			fmt.Fprintf(&said, "%s not run: the $%.0f a PR allows its specialist reviews is spent\n", s.seat(), specialistDollars)
+		left, need := max(0, specialistDollars-spent), max(dearest, specialistLeast)
+		fit := int((left + 0.005) / need) // to the cent, as the cap is passed
+		if fit == 0 {
+			fmt.Fprintf(&said, "%s not run: $%.2f is left of the $%.0f a PR allows its specialist reviews, and one may cost $%.2f\n", s.seat(), left, specialistDollars, need)
 			continue
 		}
-		g, err := r.specialistRead(ctx, s, share)
+		g, err := r.specialistRead(ctx, s, left/float64(min(fit, len(run)-i)))
 		if failed = failed || err != nil; err != nil {
 			fmt.Fprintf(&said, "%s did not run, so it refused nothing: %s\n", s.seat(), oneLine(err.Error()))
 		} else {
@@ -227,7 +232,7 @@ func (r Review) specialistReads(ctx context.Context, ss []specialist, done []str
 		if err == nil || g.cost > 0 { // a failed read that cost nothing never ran
 			costs[s.seat()] = g.cost
 		}
-		spent += g.cost
+		spent, dearest = spent+g.cost, max(dearest, g.cost)
 	}
 	return costs, found, said.String(), failed
 }

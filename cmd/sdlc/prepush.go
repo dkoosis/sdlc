@@ -50,6 +50,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		Lint     bool                  `json:"Lint"`     // the specialists' last reads all finished
 		LintSaid string                `json:"LintSaid"` // the lines for the specialists the last look did not run, kept for each later read's section
 		LintDone []string              `json:"LintDone"` // the specialists read since the last whole read
+		LintMost float64               `json:"LintMost"` // the most one specialist read has cost
 	}
 	_ = readJSON(answered, &st)
 	if st.Rounds >= reviewRounds {
@@ -157,10 +158,11 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 				spent += c.Spent
 			}
 		}
-		costs, found, more, failed := r.specialistReads(ctx, ss, st.LintDone, spent)
+		costs, found, more, failed := r.specialistReads(ctx, ss, st.LintDone, spent, st.LintMost)
 		st.LintSaid = notes + more
 		st.Lint = notes == "" && !failed // a missing lintbrush or a failed read is tried again
 		for seat, c := range costs {
+			st.LintMost = max(st.LintMost, c)
 			st.Modes[seat] = &modeReads{Spent: c + cmp.Or(st.Modes[seat], &modeReads{}).Spent}
 		}
 		for seat, fs := range found {

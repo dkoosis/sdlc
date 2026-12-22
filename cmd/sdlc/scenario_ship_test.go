@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1470,14 +1471,20 @@ func specialistWorld(t *testing.T) (*world, string) {
 	w.write("lintbrush/linters/python.md", "---\nname: python\nmodel: sonnet\npaths: [\"**/*.py\"]\n---\n\nYou review Python code.\n")
 	w.write("lintbrush/linters/dbt.md", "---\nname: dbt\npaths:\n  - \"**/models/**/*.sql\"\n---\n\nYou review a dbt project.\n")
 	w.write("lintbrush/linters/craft.md", "---\nname: craft\n---\n\nYou review Go code.\n")
-	e := marshalOrPanic(map[string]any{"type": "result", "duration_ms": 1000, "total_cost_usd": 0.31, "result": `{"path":"load.py","line":2,"severity":"P2","title":"load returns the read error","body":"the except swallows it"}`})
-	w.write("specialist-answer", string(e)+"\n")
+	specialistCosts(w, 0.31)
 	w.write("work/load.py", "def load():\n    pass\n")
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "load")
 	view := strings.Replace(pull(9, ""), `"additions":10`, `"additions":102`, 1)
 	w.write("gh/pr-view-"+bead+"-gate", strings.Replace(view, "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 	return w, bead
+}
+
+// specialistCosts has each specialist read of w find one P2 and cost
+// dollars, whatever its cap.
+func specialistCosts(w *world, dollars float64) {
+	e := marshalOrPanic(map[string]any{"type": "result", "duration_ms": 1000, "total_cost_usd": dollars, "result": `{"path":"load.py","line":2,"severity":"P2","title":"load returns the read error","body":"the except swallows it"}`})
+	w.write("specialist-answer", string(e)+"\n")
 }
 
 // Before the push of a medium branch, ship runs each lintbrush specialist
@@ -1600,6 +1607,7 @@ func TestScenarioShipCountsAFixedP3(t *testing.T) {
 // the line for the one not run stays in the section on each later ship.
 func TestScenarioShipKeepsSpecialistNotRun(t *testing.T) {
 	w, bead := specialistWorld(t)
+	specialistCosts(w, 0.2)
 	for _, n := range []string{"a1", "a2", "a3", "a4"} {
 		w.write("lintbrush/linters/"+n+".md", "---\nname: "+n+"\npaths: [\"**/*.py\"]\n---\n\nYou review it.\n")
 	}
@@ -1613,9 +1621,76 @@ func TestScenarioShipKeepsSpecialistNotRun(t *testing.T) {
 			t.Errorf("ship %d: the body lacks %q:\n%s", read, line, body)
 		}
 	}
-	// each takes an even share of what is left: $0.25, then $0.69 / 3
-	if ran, _ := os.ReadFile(w.dir + "/specialists"); strings.Count(string(ran), "\n") != 4 || !strings.Contains(string(ran), "--max-budget-usd 0.25\n") || !strings.Contains(string(ran), "--max-budget-usd 0.23\n") {
-		t.Errorf("want four runs, the first on $0.25 and the next on $0.23:\n%s", ran)
+	// each takes an even share of what is left: $0.25, then $0.80 / 3
+	if ran, _ := os.ReadFile(w.dir + "/specialists"); strings.Count(string(ran), "\n") != 4 || !strings.Contains(string(ran), "--max-budget-usd 0.25\n") || !strings.Contains(string(ran), "--max-budget-usd 0.27\n") {
+		t.Errorf("want four runs, the first on $0.25 and the next on $0.27:\n%s", ran)
+	}
+}
+
+// The specialist reads on one PR cost at most $1 over all its ships, though
+// claude lets a read pass its cap: one that would cost more than is left does
+// not start, and the section names it (sdlc-ldgq.7).
+func TestScenarioShipKeepsSpecialistsUnderADollar(t *testing.T) {
+	for _, tt := range []struct {
+		cost   float64
+		ran    [2]string // the specialists run by the end of each ship
+		notRun [2]string // the section's lines for the others
+	}{
+		{cost: 0.45, ran: [2]string{"a1 python", "a1 python"}, notRun: [2]string{
+			"lintbrush:z1 not run: $0.10 is left of the $1 a PR allows its specialist reviews, and one may cost $0.45\n",
+			"lintbrush:a1 not run: $0.10 is left of the $1 a PR allows its specialist reviews, and one may cost $0.45\n" +
+				"lintbrush:python not run: $0.10 is left of the $1 a PR allows its specialist reviews, and one may cost $0.45\n" +
+				"lintbrush:z1 not run: $0.10 is left of the $1 a PR allows its specialist reviews, and one may cost $0.45\n",
+		}},
+		{cost: 0.2, ran: [2]string{"a1 python z1", "a1 python z1 a1 python"}, notRun: [2]string{
+			"", "lintbrush:z1 not run: $0.00 is left of the $1 a PR allows its specialist reviews, and one may cost $0.20\n",
+		}},
+	} {
+		t.Run(fmt.Sprintf("$%.2f a read", tt.cost), func(t *testing.T) {
+			w, bead := specialistWorld(t)
+			specialistCosts(w, tt.cost)
+			for _, n := range []string{"a1", "z1"} {
+				w.write("lintbrush/linters/"+n+".md", "---\nname: "+n+"\npaths: [\"**/*.py\"]\n---\n\nYou review it.\n")
+			}
+			for ship := range 2 {
+				if ship == 1 { // a rewritten commit gets a whole read, every specialist's too
+					w.git("commit", "-q", "--amend", "-m", "load, rewritten")
+				}
+				if got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "load returns the read error: it stands"); err != nil {
+					t.Fatalf("ship %d: %v\n%s", ship+1, err, got)
+				}
+				log, _ := os.ReadFile(w.dir + "/specialists")
+				var ran []string
+				for line := range strings.Lines(string(log)) {
+					name, _, _ := strings.Cut(line, " ")
+					ran = append(ran, name)
+				}
+				if got := strings.Join(ran, " "); got != tt.ran[ship] {
+					t.Errorf("ship %d: ran %q, want %q", ship+1, got, tt.ran[ship])
+				}
+				body, err := os.ReadFile(w.dir + "/gh/body")
+				must(t, err)
+				var notRun strings.Builder
+				var total float64
+				for line := range strings.Lines(string(body)) {
+					if strings.HasPrefix(line, "lintbrush:") && strings.Contains(line, " not run: ") {
+						notRun.WriteString(line)
+					}
+					if _, after, ok := strings.Cut(line, ", $"); ok && strings.HasPrefix(line, "lintbrush:") {
+						dollars, _, _ := strings.Cut(after, ":")
+						d, err := strconv.ParseFloat(dollars, 64)
+						must(t, err)
+						total += d
+					}
+				}
+				if notRun.String() != tt.notRun[ship] {
+					t.Errorf("ship %d: the section names as not run:\n%s\nwant:\n%s", ship+1, notRun.String(), tt.notRun[ship])
+				}
+				if want := tt.cost * float64(len(ran)); total > 1.001 || total < want-0.001 {
+					t.Errorf("ship %d: the section's specialist reads cost $%.2f, want the $%.2f they spent, at most $1", ship+1, total, want)
+				}
+			}
+		})
 	}
 }
 
@@ -1624,6 +1699,7 @@ func TestScenarioShipKeepsSpecialistNotRun(t *testing.T) {
 // out, whose line stays (sdlc-ldgq.1).
 func TestScenarioShipRetriesAFailedSpecialist(t *testing.T) {
 	w, bead := specialistWorld(t)
+	specialistCosts(w, 0.2)
 	for _, n := range []string{"py2", "z1", "z2", "z3"} { // z3 is the fifth by name, which the cap of four leaves out
 		w.write("lintbrush/linters/"+n+".md", "---\nname: "+n+"\npaths: [\"**/*.py\"]\n---\n\nYou review it.\n")
 	}
@@ -1640,10 +1716,10 @@ func TestScenarioShipRetriesAFailedSpecialist(t *testing.T) {
 	}
 	ran, _ := os.ReadFile(w.dir + "/specialists")
 	lines := strings.Split(strings.TrimSpace(string(ran)), "\n")
-	if len(lines) != 5 || !strings.HasPrefix(lines[4], "py2 ") || !strings.Contains(lines[4], "--max-budget-usd 0.07") || strings.Contains(string(ran), "z3 ") {
-		t.Errorf("want py2 alone again, on the $0.07 left, and z3 never:\n%s", ran)
+	if len(lines) != 5 || !strings.HasPrefix(lines[4], "py2 ") || !strings.Contains(lines[4], "--max-budget-usd 0.40") || strings.Contains(string(ran), "z3 ") {
+		t.Errorf("want py2 alone again, on the $0.40 left, and z3 never:\n%s", ran)
 	}
-	if body, _ := os.ReadFile(w.dir + "/gh/body"); strings.Contains(string(body), "did not run") || !strings.Contains(string(body), "\nlintbrush:py2, $0.31: ") ||
+	if body, _ := os.ReadFile(w.dir + "/gh/body"); strings.Contains(string(body), "did not run") || !strings.Contains(string(body), "\nlintbrush:py2, $0.20: ") ||
 		!strings.Contains(string(body), "\nlintbrush:z3 not run: 4 specialist reviews already share the $1 a PR allows\n") {
 		t.Errorf("the body does not show py2's read:\n%s", body)
 	}
