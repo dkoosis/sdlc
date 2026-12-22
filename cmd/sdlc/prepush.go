@@ -65,7 +65,9 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		section = st.Section
 		if rest, ok := strings.CutPrefix(section, modeLines(st.Modes, st.Seen)); ok { // a P3 fixed since the last read counts; state from before the counts were kept stands as written
 			for by, n := range markFixed(ctx, st.Minors) {
-				st.Modes[by].Fixed += n
+				if c := st.Modes[by]; c != nil {
+					c.Fixed += n
+				}
 			}
 			section = modeLines(st.Modes, st.Seen) + rest
 		}
@@ -193,13 +195,12 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 			}
 			continue
 		}
+		m := minor{Path: f.Path, Line: f.Line, Title: f.Title, By: mark, At: read}
+		if i := slices.IndexFunc(st.Minors, m.again); i >= 0 { // reported again, it is not fixed yet, and as a P1 or P2 it is no longer a P3
+			st.Minors = slices.Delete(st.Minors, i, i+1)
+		}
 		if !f.blocks() {
-			m := minor{Path: f.Path, Line: f.Line, Title: f.Title, By: mark, At: read}
-			if i := m.earlier(st.Minors); i >= 0 {
-				st.Minors[i] = m // reported again, it is not fixed yet
-			} else {
-				st.Minors = append(st.Minors, m)
-			}
+			st.Minors = append(st.Minors, m)
 			continue
 		}
 		free := func(e seen) bool { return e.is(f) && !slices.Contains(e.now, mark) }
@@ -394,22 +395,14 @@ type minor struct {
 	Fixed bool      `json:"Fixed"`
 }
 
-// earlier is the index in ms of the P3 an earlier read by m's reader found
-// that m reports again, -1 when there is none: the one in its file with its
-// title, else one within 10 lines (seen.is). One already fixed is m only by
-// both.
-func (m minor) earlier(ms []minor) int {
-	same := func(title bool) int {
-		return slices.IndexFunc(ms, func(o minor) bool {
-			near := seen{Path: o.Path, Line: o.Line}.is(finding{Path: m.Path, Line: m.Line})
-			titled := o.Title == m.Title
-			return o.By == m.By && o.Path == m.Path && o.At.Before(m.At) && titled == title && (near && titled || !o.Fixed && (near || titled))
-		})
-	}
-	if i := same(true); i >= 0 {
-		return i
-	}
-	return same(false)
+// again reports whether m is o, a P3 an earlier read by its reader found in
+// its file under its title; one already fixed must be within 10 lines too
+// (seen.is). Place alone proves nothing: a later read reads the lines a fix
+// changed, so a new P3 there has another title. Its limit: a P3 reworded
+// after a rebase counts twice.
+func (m minor) again(o minor) bool {
+	return o.By == m.By && o.Path == m.Path && o.Title == m.Title && o.At.Before(m.At) &&
+		(!o.Fixed || seen{Path: o.Path, Line: o.Line}.is(finding{Path: m.Path, Line: m.Line}))
 }
 
 // markFixed marks which of ms a commit now on the branch, authored after its

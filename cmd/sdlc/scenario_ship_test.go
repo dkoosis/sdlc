@@ -815,6 +815,20 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 			t.Errorf("reads [A], [P3 near A]: want A fixed, got:\n%s", got)
 		}
 	})
+	t.Run("a P3 read again as a P2 is one finding", func(t *testing.T) {
+		w, bead := gateWorld(t, strings.Replace(a, "P2", "P3", 1))
+		if got, err := ship(w, bead); err != nil {
+			t.Fatalf("a P3 stopped the push: %v\n%s", err, got)
+		}
+		w.fixed("a.go")
+		readAnswers(w, 0.12, a)
+		if got, err := ship(w, bead, "X: it stands"); err != nil {
+			t.Fatalf("a declined P2 stopped the push: %v\n%s", err, got)
+		}
+		if got := section(w); !strings.HasPrefix(got, "opus, $0.24: 1 findings, 0 fixed, 1 declined, via cli\n") {
+			t.Errorf("reads [P3 X], [P2 X]: want one finding, declined, got:\n%s", got)
+		}
+	})
 	t.Run("a later read printing a near finding first does not decline it", func(t *testing.T) {
 		const n = `{"path":"a.go","line":18,"severity":"P2","title":"N","body":"n"}`
 		w, bead := gateWorld(t, a+"\n"+n)
@@ -1522,15 +1536,15 @@ func TestScenarioShipCountsAFixedP3(t *testing.T) {
 		fixed  int
 	}{
 		{name: "first read", spent: "0.12", claude: 2},
-		{name: "second read, after a change 3 lines off one", edit: 13, spent: "0.24", claude: 4, fixed: 1},
-		{name: "past the cap, after a change 4 lines off the other", edit: 44, spent: "0.24", claude: 4, fixed: 1},
-		{name: "past the cap, after a change 3 lines off the other", edit: 43, spent: "0.24", claude: 4, fixed: 2},
-		{name: "past the cap, after a rename of the file with one left", rename: true, spent: "0.24", claude: 4, fixed: 2},
-		{name: "past the cap, after the rename and the last fix left the branch", drop: true, spent: "0.24", claude: 4, fixed: 1},
+		{name: "second read, after a change 3 lines off one", edit: 13, spent: "0.24", claude: 5, fixed: 1},
+		{name: "past the cap, after a change 4 lines off the other", edit: 44, spent: "0.24", claude: 5, fixed: 1},
+		{name: "past the cap, after a change 3 lines off the other", edit: 43, spent: "0.24", claude: 5, fixed: 2},
+		{name: "past the cap, after a rename of the file with one left", rename: true, spent: "0.24", claude: 5, fixed: 2},
+		{name: "past the cap, after the rename and the last fix left the branch", drop: true, spent: "0.24", claude: 5, fixed: 1},
 	} {
 		if tt.edit > 0 {
 			edit(tt.edit)
-			readAnswers(w, 0.12, p3("claude.go", 18, "new")+"\n"+p3("claude.go", 58, "fixed")) // one near the fixed one and one with its title, and neither is it
+			readAnswers(w, 0.12, p3("claude.go", 18, "new")+"\n"+p3("claude.go", 48, "new too")+"\n"+p3("claude.go", 58, "fixed")) // one near each of the first read's, and one with a title of theirs: none is theirs
 		}
 		if tt.drop {
 			w.git("reset", "-q", "--hard", "HEAD~2")
