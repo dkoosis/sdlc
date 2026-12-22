@@ -43,13 +43,16 @@ type watchState struct {
 	saidLines, seen int
 }
 
+// watchTick is how often a watch reads the file again; a test shortens it.
+var watchTick = time.Second
+
 func (w Watch) do(ctx context.Context, e env) int {
 	return fail(e, w.run(ctx, e))
 }
 
 func (w Watch) run(ctx context.Context, e env) error {
 	st := w.load()
-	tick := time.NewTicker(time.Second)
+	tick := time.NewTicker(watchTick)
 	defer tick.Stop()
 	for {
 		b, err := os.ReadFile(w.Path)

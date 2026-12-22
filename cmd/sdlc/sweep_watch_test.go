@@ -22,6 +22,7 @@ import (
 // which still runs (sdlc-oe6u). Re-armed with the same command after the
 // Monitor expires, it repeats no milestone and keeps its clock (sdlc-w9rh).
 func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
+	shorten(t, &watchTick, 50*time.Millisecond)
 	skill := readRepoFile(t, "skills/sweep/SKILL.md")
 	if block := blockOf(skill); strings.TrimSpace(block) != `sdlc watch "<path>"` {
 		t.Fatalf("skills/sweep/SKILL.md's Monitor command is not sdlc watch \"<path>\":\n%s", block)
@@ -34,7 +35,7 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	stdout, exit := watch(t, p, "--every", "2s")
+	stdout, exit := watch(t, p, "--every", "1s")
 	lines := make(chan string)
 	go func() {
 		defer close(lines)

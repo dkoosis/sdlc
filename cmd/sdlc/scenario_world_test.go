@@ -116,6 +116,9 @@ func runEnv(dir string) []string {
 	return []string{"D=" + dir, "P=" + strconv.Itoa(os.Getpid()), "G=" + strconv.Itoa(syscall.Getpgrp()), "PATH=/usr/bin:/bin"}
 }
 
+// endGrace is how long endRun gives the run's processes to end by themselves.
+var endGrace = 3 * time.Second
+
 // endRun waits up to 3s for the run's processes to end, then kills those
 // left and lists them, one a line, or is "" when none were left.
 func endRun(dir string) string {
@@ -129,7 +132,7 @@ func endRun(dir string) string {
 		return strings.TrimSpace(string(out))
 	}
 	left := list()
-	for deadline := time.Now().Add(3 * time.Second); left != "" && time.Now().Before(deadline); left = list() {
+	for deadline := time.Now().Add(endGrace); left != "" && time.Now().Before(deadline); left = list() {
 		time.Sleep(100 * time.Millisecond)
 	}
 	if left != "" {
