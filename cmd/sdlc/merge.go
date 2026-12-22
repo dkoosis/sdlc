@@ -785,7 +785,7 @@ func beadHome(ctx context.Context, id string) string {
 	}
 	own := filepath.Dir(common)
 	entries, _ := os.ReadDir(filepath.Dir(own))
-	var beside []string
+	beside := []string{} // never nil, so nilaway accepts prefixes, which indexes it
 	for _, e := range entries {
 		if dir := filepath.Join(filepath.Dir(own), e.Name()); dir != own && exists(filepath.Join(dir, ".beads")) {
 			beside = append(beside, dir)
