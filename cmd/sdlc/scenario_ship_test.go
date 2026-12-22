@@ -1295,7 +1295,8 @@ cat "$WORLD/answer"`)
 // that the repo does not have; it refuses a file the branch changes that also
 // passes on origin/main, unless --despite 'tests: …' declines it, and judges
 // such a file there once while it is unchanged; a stated command that is not
-// installed ships and says so (sdlc-pyx5.2, R82).
+// installed ships and says so (sdlc-pyx5.2, R82). A clause may name a file by
+// its bare name, or with ::test_name after it (sdlc-pyx5.4).
 func TestScenarioShipRunsStatedTests(t *testing.T) {
 	setup := func(t *testing.T, runner string) *world {
 		t.Helper()
@@ -1389,6 +1390,33 @@ func TestScenarioShipRunsStatedTests(t *testing.T) {
 		got, err = ship(w, "`tests/test_load.py`")
 		if err != nil || onMain(w) != 1 {
 			t.Fatalf("a second ship ran the unchanged test file on origin/main again (%d runs there): %v\n%s", onMain(w), err, got)
+		}
+	})
+	t.Run("by bare name", func(t *testing.T) {
+		w := setup(t, "runtest")
+		w.write("work/AGENTS.md", "# Agents\n\n## Tests\n\n- `tests/test_*.py`: `runtest`\n- `other/test_*.py`: `runtest`\n- `any/*`: `runtest`\n- `more tests/test_*.py`: `runtest`\n")
+		w.write("work/tests/test_twin.py", "grep -q loaded src/load.py\n")
+		w.write("work/other/test_twin.py", "grep -q loaded src/load.py\n")
+		w.write("work/more tests/test_space.py", "exit 0\n")
+		w.write("work/test_stray.py", "exit 1\n") // in the repo, but no glob lists it
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", "twins")
+		w.write("gh/pr-view-"+w.git("branch", "--show-current"), strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+		for files, want := range map[string]string{
+			"`test_fail.py::test_name`":                 "a ticked clause's test file fails: tests/test_fail.py\n",
+			"`tests/test_fail.py::test_name`":           "a ticked clause's test file fails: tests/test_fail.py\n",
+			"`test_green.py::test_name[a b]`":           "red before green: tests/test_green.py, a ticked clause's test file, also passes on origin/main",
+			"`test_space.py`":                           "red before green: more tests/test_space.py, a ticked clause's test file, also passes on origin/main",
+			"`test_gone.py::test_name` `test_stray.py`": "a ticked clause names a test file this repo does not have: test_gone.py\n",
+		} {
+			got, err := ship(w, files)
+			if err == nil || !strings.Contains(got+"\n", "not shipped: "+want) || strings.Contains(w.calls(), "pr create") {
+				t.Errorf("a clause naming %s: want a refusal saying %q: %v\n%s", files, want, err, got)
+			}
+		}
+		got, err := ship(w, "`test_load.py::test_name` `test_twin.py` `make`")
+		if err != nil || !strings.Contains(got, "clause tests pass: other/test_twin.py, tests/test_load.py, tests/test_twin.py\n") || !strings.Contains(w.calls(), "pr create") {
+			t.Fatalf("a bare name did not run each listed file it matches: %v\n%s", err, got)
 		}
 	})
 	t.Run("not installed", func(t *testing.T) {

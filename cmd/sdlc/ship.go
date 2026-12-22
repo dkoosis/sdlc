@@ -556,7 +556,11 @@ func (s Ship) tickedClauses(ctx context.Context, out io.Writer, root, branch, bo
 	var ran string
 	var err error
 	if st := statedTests(root); len(st) > 0 {
-		files := tickedFiles(body, st)
+		tracked, lerr := command(ctx, "git", "-C", root, "ls-files", "-z")
+		if lerr != nil {
+			return lerr
+		}
+		files := tickedFiles(body, st, strings.Split(tracked, "\x00"))
 		if ran, err = statedClauseTests(ctx, root, files, st); err == nil {
 			if werr := write(out, ran); werr != nil {
 				return werr
