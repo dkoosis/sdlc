@@ -33,7 +33,7 @@ const builderDollars = 5
 // --builders at once, and says what it did, one line each (epic sdlc-4w6).
 type Sweep struct {
 	ID      string        `arg:"" optional:"" help:"An epic's id: work only on its beads and their PRs, check the epic once they close, and stop; or a bead's id: only that bead and its PR."`
-	T       time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads; 0 merges PRs and builds nothing."`
+	T       time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads; 0 merges PRs and builds nothing. It is also the longest the sweep first waits for one already running in the repo to exit, and that wait counts against it."`
 	Minutes float64       `default:"90" help:"The longest one builder may run, in minutes."`
 	// PR is how landElsewhere has a sweep in another repo see to a PR there
 	// that closes a bead here: fixed, answered and merged as one of its own
@@ -80,6 +80,7 @@ type Sweep struct {
 	noFix    bool      // a timed sweep's last pass over PRs it did not ship: one that needs a fix gets no builder
 	final    bool      // a timed sweep's time's-up pass: no later pass sees to a PR it does not read
 	ciEnd    time.Time // when a -t 0 sweep's one wait for its PRs' CI ends; zero, not yet begun
+	lock     *os.File  // the repo's sweep lock (holdSweep)
 	vault    string    // where the project's terms are read (--vault)
 	end      time.Time // when it stops starting beads
 	full     float64   // the longest this sweep can give a builder; build gives less near end
@@ -100,16 +101,27 @@ type Sweep struct {
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
+	unclean := errors.New("the checkout has uncommitted changes or is not a git repo: a sweep starts clean")
 	if leftChanges(ctx, ".") {
-		return errors.New("the checkout has uncommitted changes or is not a git repo: a sweep starts clean")
+		return unclean
 	}
-	held, err := holdSweep(ctx)
+	if len(s.PR) > 0 {
+		// it builds nothing, and waits for no other sweep: two repos' sweeps
+		// that each land a PR in the other would wait for each other
+		s.T = 0
+	}
+	began := time.Now()
+	held, err := holdSweep(ctx, out, s.T)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = held.Close() }()
-	if len(s.PR) > 0 {
-		s.T = 0 // it builds nothing
+	if leftChanges(ctx, ".") { // left while it waited
+		return unclean
+	}
+	s.lock = held
+	if s.T > 0 { // the wait counts, so the sweep ends when its caller expects; never 0, which builds nothing
+		s.T = max(s.T-time.Since(began), time.Second)
 	}
 	defer keepAwake(ctx)()
 	// a builder runs in its own process group, out of reach of the terminal's
@@ -171,7 +183,8 @@ func keepAwake(ctx context.Context) func() {
 
 // holdSweep shares a lock across the repo's worktrees. The kernel frees it
 // when the sweep exits, including a crash; its record names the holder.
-func holdSweep(ctx context.Context) (*os.File, error) {
+// While another sweep holds it, it says so once on out and waits, up to wait.
+func holdSweep(ctx context.Context, out io.Writer, wait time.Duration) (*os.File, error) {
 	common, err := commonDir(ctx)
 	if err != nil {
 		return nil, err
@@ -181,9 +194,17 @@ func holdSweep(ctx context.Context) (*os.File, error) {
 		return nil, err
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err == nil && f.Fd() == 3 {
+		// bin/sdlc reuses descriptor 3, which would drop the lock handOn
+		// keeps; closed before the lock is taken, as any close frees it
+		low := f
+		f, err = os.OpenFile(path, os.O_RDWR, 0o644)
+		_ = low.Close()
+	}
 	if err != nil {
 		return nil, err
 	}
+	said, end := false, time.Now().Add(wait)
 	for {
 		record := syscall.Flock_t{Type: syscall.F_WRLCK, Whence: io.SeekStart}
 		err = syscall.FcntlFlock(f.Fd(), syscall.F_SETLK, &record)
@@ -199,7 +220,23 @@ func holdSweep(ctx context.Context) (*os.File, error) {
 		if record.Type == syscall.F_UNLCK {
 			continue // the holder exited between the two calls; try taking it
 		}
-		err = fmt.Errorf("sweep %d is already running in %s (%s)", record.Pid, filepath.Dir(common), sweepProcess(ctx, int(record.Pid)))
+		left := time.Until(end)
+		if left <= 0 {
+			err = fmt.Errorf("sweep %d is already running in %s (%s); this one waited %s for it to exit", record.Pid, filepath.Dir(common), sweepProcess(ctx, int(record.Pid)), wait)
+			break
+		}
+		if !said {
+			said = true
+			if err = write(out, fmt.Sprintf("sweep %d is running in %s (%s); this one waits up to %s for it to exit, then runs\n", record.Pid, filepath.Dir(common), sweepProcess(ctx, int(record.Pid)), wait)); err != nil {
+				break
+			}
+		}
+		select {
+		case <-ctx.Done():
+			err = ctx.Err()
+		case <-time.After(min(left, time.Second)):
+			continue
+		}
 		break
 	}
 	_ = f.Close()
@@ -358,6 +395,11 @@ func (s Sweep) handOn() error {
 	// an exec now would orphan the running builders, or forget the usage limit
 	if old == "" || s.busy || s.status.limited() != "" {
 		return nil
+	}
+	// the lock is this process's and outlives the exec while its file stays
+	// open, so a sweep that waits for this one does not start in between
+	if s.lock != nil {
+		_ = syscall.FcntlFlock(s.lock.Fd(), syscall.F_SETFD, nil) // no close-on-exec; syscall's one exported fcntl
 	}
 	selfHandOff(sweepArgs(os.Args[1:], time.Until(s.end)))
 	return errors.New(old)
