@@ -113,7 +113,7 @@ func TestScenarioNextIgnoresQuestion(t *testing.T) {
 // In a repo, the step names the oldest bet past its date, then the oldest
 // stalled bead, before any ready bead, whether or not either is in an epic;
 // never a bead blocked on a question for dk, or one under a deferred
-// parent (R84, sdlc-jg91.5, sdlc-yq5p). A stalled
+// parent (sdlc-jg91.5, sdlc-yq5p). A stalled
 // bead whose PR merged is owed a close, not a resumption (sdlc-e2rp).
 func TestScenarioStepNamesDue(t *testing.T) {
 	w := newWorld(t)
