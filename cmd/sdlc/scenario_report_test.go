@@ -311,6 +311,7 @@ func TestScenarioBannerNamesUnansweredFinding(t *testing.T) {
 // PR's head was made on GitHub and never fetched (sdlc-h079). One with a
 // commit past its merged PR's head is still named, even one that undoes the
 // branch's work, and one whose PR merged into its stacked parent, not main.
+// The stacked case is the one #1033 missed (R33).
 func TestScenarioBannerStranded(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
