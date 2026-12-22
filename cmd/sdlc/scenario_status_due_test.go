@@ -12,12 +12,13 @@ import (
 	"time"
 )
 
-// pinClock pins the clock of the sdlc w runs to the last 23:59:59 UTC, the
-// second before a day turns, and is that time: the test dates its beads from
-// it, so a run that crosses midnight reads the same (sdlc-26uv). It is under a
-// day behind the real clock, which bd still stamps updates and leases from.
+// pinClock pins the clock of the sdlc w runs to one second before a midnight
+// UTC, and is that time: the test dates its beads from it, so no run's result
+// hangs on when it runs (sdlc-26uv). The day is long past, so an sdlc that
+// reads the real clock fails the test, and bd's own stamps, which are real,
+// never read as older than the pin.
 func pinClock(w *world) time.Time {
-	at := time.Now().UTC().Truncate(24 * time.Hour).Add(-time.Second).Local()
+	at := time.Date(2026, 1, 15, 23, 59, 59, 0, time.UTC).Local()
 	w.env = append(w.env, "SDLC_NOW="+at.Format(time.RFC3339))
 	return at
 }
@@ -174,6 +175,9 @@ func TestHealthDueReading(t *testing.T) {
 	w.must(app, "git", "commit", "-q", "--allow-empty", "-m", "work")
 	w.env = env
 	w.must(app, "git", "switch", "-q", "main")
+	// a bet 3 days out by the pinned clock is not yet due
+	w.must(app, "bd", "create", "a bet read in 3 days", "--silent", "-l", "bet", "--defer", now.AddDate(0, 0, 3).Format(time.DateOnly),
+		"--metadata", `{"replay":"echo 1","baseline":"1","expected":"2"}`)
 	ledger := w.dir + "/state/sdlc/health/readings.tsv"
 	dueRows := func() []string {
 		t.Helper()

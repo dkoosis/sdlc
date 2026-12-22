@@ -79,6 +79,7 @@ func TestHookListsDue(t *testing.T) {
 		return dir
 	}
 	own, ours, theirs := bet(repo("dk"), -3), bet(repo("lifund"), -2), bet(repo("acme"), -1)
+	bet(w.dir+"/Projects/dk/app", 3) // not yet due by the pinned clock
 	// a client's repo linked into dk's folder is still the client's
 	w.must(w.dir, "ln", "-s", w.dir+"/Projects/acme/app", w.dir+"/Projects/dk/linked")
 	for name, dir := range folders {
