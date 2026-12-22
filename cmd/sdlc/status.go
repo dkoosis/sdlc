@@ -131,7 +131,7 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 	}
 	wait := 4 * sourceWait
 	if s.ID != "" {
-		wait = 10 * sourceWait // its merged PRs take up to mergedWait, then each closed bead's PR about 2s, eight at once
+		wait = 10 * sourceWait // its merged PRs take up to mergedWait, then each closed bead's PR about 2s, 16 at once
 	}
 	ctx, cancel := context.WithTimeoutCause(ctx, wait, errors.New("no answer in "+wait.String()))
 	defer cancel()
@@ -303,10 +303,10 @@ func (f *facts) state(b bead) string {
 }
 
 // readPRs reads the PR of each closed bead of bs that no merged PR read so
-// far names into f.alone, eight at once, on wg, which the caller waits for.
+// far names into f.alone, 16 at once, on wg, which the caller waits for.
 func (f *facts) readPRs(ctx context.Context, wg *sync.WaitGroup, bs []bead) {
 	var mu sync.Mutex
-	slots := make(chan struct{}, 8)
+	slots := make(chan struct{}, 16)
 	for i := range bs {
 		b := bs[i]
 		if b.Status != statusClosed || prFor(f.merged, b.ID) != nil {
@@ -330,7 +330,7 @@ func (f *facts) readPRs(ctx context.Context, wg *sync.WaitGroup, bs []bead) {
 // turn on it, one at a time, as bd's calls wait on each other.
 func (f *facts) readNotes(ctx context.Context, bs []bead) error {
 	for i := range bs {
-		if b := bs[i]; b.Status != statusClosed && prFor(f.open, b.ID) == nil && !needsDK(b) && !f.dkChild[b.ID] {
+		if b := bs[i]; b.Status != statusClosed && prFor(f.open, b.ID) == nil && !needsDK(b) && !f.dkChild[b.ID] && !(state{}).heldElsewhere(b) && holdOf(f.byID, b) == "" {
 			last, _ := stopNotes(ctx, b.ID)
 			if ctx.Err() != nil {
 				return ctx.Err()

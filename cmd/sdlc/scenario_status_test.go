@@ -226,7 +226,12 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 // names the call it gave up on as not read (sdlc-hs9g).
 func TestScenarioStatusAnswersWhileACallHangs(t *testing.T) {
 	w := newWorld(t)
-	w.write("bd/all", `[{"id":"ex-e","title":"notes app","status":"open","issue_type":"epic"},
+	var many strings.Builder // an epic of 80 closed beads, each PR read alone
+	for i := range 80 {
+		fmt.Fprintf(&many, `{"id":"ex-m.%d","title":"old note","status":"closed","issue_type":"task","parent":"ex-m","close_reason":"Closed"},`, i)
+	}
+	w.write("bd/all", `[{"id":"ex-m","title":"old notes","status":"open","issue_type":"epic"},`+many.String()+`{"id":"ex-e","title":"notes app","status":"open","issue_type":"epic"},
+{"id":"ex-e.0","title":"note opens","status":"in_progress","issue_type":"task","parent":"ex-e","assignee":"another"},
 {"id":"ex-e.1","title":"note saves","status":"open","issue_type":"task","parent":"ex-e"},
 {"id":"ex-e.2","title":"note loads","status":"open","issue_type":"task","parent":"ex-e"},
 {"id":"ex-e.3","title":"note prints","status":"closed","issue_type":"task","parent":"ex-e","close_reason":"Closed"},
@@ -242,9 +247,9 @@ func TestScenarioStatusAnswersWhileACallHangs(t *testing.T) {
 		must(t, err)
 		w.script(name, hang+"exec "+path+` "$@"`)
 	}
-	w.script("bd", hang+`case "$1" in list) cat "$WORLD/bd/all";; ready) echo '[{"id":"ex-e.1"}]';; comments) [ "$HANG" = slow ] && sleep 12; echo '[]';; *) echo '[]';; esac`)
+	w.script("bd", hang+`case "$1" in list) [ "$HANG" = many ] && sleep 4; cat "$WORLD/bd/all";; ready) echo '[{"id":"ex-e.1"}]';; comments) [ "$HANG" = slow ] && sleep 12; echo '[]';; *) echo '[]';; esac`)
 	w.script("gh", `[ -z "$GH_FAILS" ] || { echo 'not signed in' >&2; exit 1; }
-case "$*" in *"$HANG"*) exec sleep 60;; *"--state all"*) [ "$HANG" = slow-prs ] && sleep 3;; esac`+"\n"+fakes["gh"])
+case "$*" in *"$HANG"*) exec sleep 60;; *"--state all"*) [ "$HANG" = slow-prs ] && sleep 3; [ "$HANG" = many ] && sleep 0.9;; esac`+"\n"+fakes["gh"])
 	common := strings.TrimSpace(w.git("rev-parse", "--path-format=absolute", "--git-common-dir"))
 	w.write("state/sdlc/sweep/"+strings.ReplaceAll(common, "/", "%")+".json",
 		fmt.Sprintf(`{"pid":%d,"builders":[{"kind":"bead","id":"ex-e.1","title":"note saves"}],"done":[]}`, os.Getpid()))
@@ -265,6 +270,8 @@ case "$*" in *"$HANG"*) exec sleep 60;; *"--state all"*) [ "$HANG" = slow-prs ] 
 		"a closed bead's PR":            {"--state all", []string{"status", "ex-e"}, "ex-e.3 note prints: closed, its PR on GitHub not read: no answer in 12s", "no merged PR names it", "", ""},
 		"bd list and bd ready":          {"*--limit 0", []string{"status"}, "\nbeads: not read: bd list: no answer in 8s\nto build: not read: bd ready: no answer in 8s", "to build: ex-e.1", "", ""},
 		"an epic's slow PRs":            {"slow-prs", []string{"status", "ex-e"}, "ex-e.6 note links: unknown: closed, but no merged PR names it", "not read", "", ""},
+		"an epic's many closed beads":   {"many", []string{"status", "ex-m"}, "\nex-m.79 old note: unknown: closed, but no merged PR names it", "not read", "", ""},
+		"a claimed bead's notes":        {"comments ex-e.0", []string{"status", "ex-e"}, "\nex-e.0 note opens: building\nex-e.1 note saves: ready", "not read", "", ""},
 		"an unknown id":                 {"show ex-x", []string{"status", "ex-x"}, "\nex-x: not read: bd show: no answer in 20s", "landed", "", ""},
 		"an epic's slow notes":          {"slow", []string{"status", "ex-e"}, "ex-e.1 note saves: ready\nex-e.2 note loads: not read: bd comments: no answer in 20s", "ex-e.2 note loads: unknown", "", ""},
 		"an epic's merged PRs":          {"--state merged", []string{"status", "ex-e"}, "\nnot read: merged PRs unavailable", "no merged PR names it", "", ""},
