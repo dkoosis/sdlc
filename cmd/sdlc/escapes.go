@@ -326,6 +326,12 @@ func blamable(path, line string) bool {
 // which the old line's author had no word for (sdlc's fix #843 added
 // "&& !moved(path, old)" to the "})" #817 wrote). A condition changed with
 // no new function, as a missed case is, still blames.
+//
+// A deleted duplicate still blames too. A rule that spared a deleted block
+// whose text stands elsewhere after the fix would change none of the last 50
+// PRs: a real clean-up (#1045) rewords the copy it keeps. And it would clear
+// #627 and #631, whose block fix #651 moved to where the dry run reaches it
+// (sdlc-2bwd).
 func unwidened(diff string) func(path, line string, at int) bool {
 	funcs := map[string]bool{}      // the functions the fix adds
 	runs := map[string][][]string{} // by Go file, each hunk's added lines, trimmed
