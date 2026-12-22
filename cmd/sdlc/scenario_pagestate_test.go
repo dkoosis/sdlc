@@ -20,14 +20,14 @@ const (
 		"- 2026-11-03T01:09Z · task · \"Send Acme the draft\" · open · due 2026-11-14 · task 1240000001 (rtm)\n" +
 		"- 2026-11-03T05:09Z · task · \"Book the call · with Jane\" · completed 2026-11-20 · no due date · waiting · task 1240000002 (rtm)\n"
 	sigintAsOf = "# sigint as of\n\n- mail a@example.com: 2026-11-12T10:00Z\n- rtm: %s\n"
-	signalFeed = "---\nid: 'c0ffee5ee456'\ndateModified: '%s'\n---\n\n# Mail, calendar and RTM tasks that wait on dk\n\n## acme\n\n" +
+	signalFeed = "---\nid: 'c0ffee5ee456'\n---\n\n# Mail, calendar and RTM tasks that wait on dk\n\n## acme\n\n" +
 		"- mail · Jane · \"The logo · which file?\" · 13 d · thread 1a (dk@example.com)\n" +
 		"- mail · Bo · \"Today's call\" · 20 h · thread 1b (dk@example.com)\n" +
 		"- draft · to jane · \"The price\" · 2 d · draft r1 (dk@example.com)\n" +
 		"- event · today 09:30 · \"Prep: Acme\" · event e1 (dk@example.com)\n" +
 		"- task · Send the invoice (by mail) · due 2026-11-10 09:00 (2 d overdue) · rtm\n" +
 		"- task · Waiting: Jane's reply · due 2026-10-01 (42 d overdue) · waiting · rtm\n" +
-		"\n## globex\n\n- mail · Pat · \"Another client's\" · 90 d · thread 1c (dk@example.com)\n\n## As of\n\n- rtm: 2026-11-12T10:00Z\n"
+		"\n## globex\n\n- mail · Pat · \"Another client's\" · 90 d · thread 1c (dk@example.com)\n\n## As of\n\n- mail dk@example.com: %s\n- drafts dk@example.com: %[2]s\n- rtm: %[2]s\n"
 )
 
 // A session's banner never shows a line of its subject page as current when
@@ -47,16 +47,21 @@ func TestScenarioBannerPageState(t *testing.T) {
 	w.write("vault/logs/feeds/sigint/acme/sigint-acme-rtm-2026-11.md", rtmMonth)
 	asOf := func(at string) { w.write("vault/logs/feeds/sigint/sigint-as-of.md", fmt.Sprintf(sigintAsOf, at)) }
 	asOf("2026-11-12T10:00Z")
-	signal := func(at time.Time) {
-		w.write("vault/logs/feeds/signal.md", fmt.Sprintf(signalFeed, at.Format(time.RFC3339)))
-	}
-	signal(now)
+	signal := func(mail, rest string) { w.write("vault/logs/feeds/signal.md", fmt.Sprintf(signalFeed, mail, rest)) }
+	const today = "2026-11-12T10:00Z"
+	signal(today, today)
 	repo := w.dir + "/Projects/acme/app"
 	w.must(w.dir, "mkdir", "-p", filepath.Dir(repo))
 	w.must(w.dir, "cp", "-R", bdTemplate, repo)
 	bead := func() string { return w.must(repo, "bd", "create", "a step", "--silent") }
 	openBead, shutBead := bead(), bead()
 	w.must(repo, "bd", "close", shutBead, "--force")
+	other := w.dir + "/Projects/acme/other" // its prefix is in its config, not its database's name
+	w.must(w.dir, "cp", "-R", bdTemplate, other)
+	w.must(other, "bd", "rename-prefix", "zz-")
+	w.write("Projects/acme/other/.beads/config.yaml", "issue-prefix: \"zz\"\n")
+	w.must(other, "bd", "create", "a step", "--id", "zz-nryk", "--force", "--silent")
+	w.must(other, "bd", "close", "zz-nryk", "--force")
 	hook := func() (shown, agent string) {
 		t.Helper()
 		out, err := w.run(folder, "", sdlcBin, "--hook")
@@ -87,7 +92,9 @@ func TestScenarioBannerPageState(t *testing.T) {
 		{"a task the feed does not hold", line("next", "2026-11-10", "call (RTM task 1240000009)"), "→  call", "", "RTM task 1240000009, " + unsure},
 		{"an open bead", line("next", "2026-11-10", "decide "+openBead), "→  decide " + openBead + "\n", "", ""},
 		{"a closed bead", line("next", "2026-11-10", "decide (bead "+shutBead+")"), "▶ page · Next line of 11-10: bead " + shutBead + " was closed ", "decide", ""},
-		{"a bead in no repo here", line("next", "2026-11-10", "decide (bead zz-abc), a one-off"), "→  decide", "", "bead zz-abc, " + unsure},
+		{"a closed bead by its id alone, of a repo whose database has another name", line("next", "2026-11-10", "decide zz-nryk"), "Next line of 11-10: bead zz-nryk was closed ", "decide", ""},
+		{"a word with a hyphen", line("next", "2026-11-10", "a follow-up"), "→  a follow-up\n", "", ""},
+		{"a bead in no repo here", line("next", "2026-11-10", "decide (bead qq-abc), a one-off"), "→  decide", "", "bead qq-abc, " + unsure},
 		{"no Next line", "", "▶ page · no Next line; longest wait on dk: 13 d  →  mail from Jane, \"The logo · which file?\"\n", "Another client", ""},
 	} {
 		w.write("pages"+folder+".json", `{"id":"abc123abc123","path":"`+page+`","star":{"text":"Acme ships"}`+c.lines+`}`)
@@ -97,10 +104,16 @@ func TestScenarioBannerPageState(t *testing.T) {
 		}
 	}
 
-	// a feed that stopped is not taken for today's
-	signal(now.AddDate(0, 0, -3))
-	if shown, _ := hook(); !strings.Contains(shown, "longest wait on dk: 13 d when the feed was last written, 11-09  →") {
-		t.Errorf("a signal feed 3 days old: want its date beside the age:\n%s", shown)
+	// an account that could not be read keeps its old lines and ages: the
+	// days since are added, and the banner says when it was last read
+	signal("not read at "+today+" (gog: login expired); lines kept from 2026-11-07T10:00Z", today)
+	if shown, _ := hook(); !strings.Contains(shown, "longest wait on dk: 18 d, if still open: last read 11-07  →  mail from Jane") {
+		t.Errorf("mail last read 5 days ago: want 13 d and 5 more, and the date:\n%s", shown)
+	}
+	// so an item read today can have waited longer than its line's rank says
+	signal(today, "2026-10-31T10:00Z")
+	if shown, _ := hook(); !strings.Contains(shown, "longest wait on dk: 14 d, if still open: last read 10-31  →  draft to jane") {
+		t.Errorf("a 2-day-old draft last read 12 days ago: want 14 d, over the mail's 13:\n%s", shown)
 	}
 	must(t, os.Remove(w.dir+"/vault/logs/feeds/signal.md"))
 	if shown, agent := hook(); strings.Contains(shown, "▶") || !strings.Contains(agent, "could not be read from the signal feed") {
@@ -113,8 +126,8 @@ func TestScenarioBannerPageState(t *testing.T) {
 	}
 
 	// the lines mnemd passed over, then a page it could not read at all
-	w.write("vault/projects/acme/_index.md", "# Acme\n\n## Now\n- **Standing** (2026-11-10): one\n- **Standing** (2026-11-11): two\n- **Next** (2026-11-10): send it\n- **Next check-in** (Thu 11-19): ask\n\n## Threads\n- **Elsewhere**: x\n")
-	w.write("pages"+folder+".json", `{"path":"`+page+`"`+line("standing", "2026-11-11", "two")+line("next", "2026-11-10", "send it")+`}`)
+	w.write("vault/projects/acme/_index.md", "# Acme\n\n## Now\n- **Standing** (2026-11-10): one\n- **Standing** (2026-11-11): two\n- **Next** (2026-11-10): send it\n- **owed** (2026-11-10): the logo\n- **Next check-in** (Thu 11-19): ask\n\n## Threads\n- **Elsewhere**: x\n")
+	w.write("pages"+folder+".json", `{"path":"`+page+`"`+line("standing", "2026-11-11", "two")+line("next", "2026-11-10", "send it")+line("owed", "2026-11-10", "the logo")+`}`)
 	if shown, agent := hook(); !strings.Contains(shown, "\n! the page's Now has lines the banner cannot read: a second Standing, Next check-in\n") || !strings.Contains(agent, "a second Standing, Next\n  check-in") {
 		t.Errorf("a second Standing and an unknown label: want both named:\n%s\ncontext:\n%s", shown, agent)
 	}
@@ -160,7 +173,12 @@ func TestFeedShapes(t *testing.T) {
 	}
 	src, err := os.ReadFile(feeds + "/signal.md")
 	must(t, err)
-	body, _, _ := strings.Cut(string(src), "\n## As of")
+	body, reads, _ := strings.Cut(string(src), "\n## As of")
+	for l := range strings.Lines(reads) {
+		if l = strings.TrimSpace(l); strings.HasSuffix(l, "Z") && !strings.HasPrefix(l, "- calendar ") && !signalRead.MatchString(l) {
+			t.Errorf("signal.md: an As of line of another shape, %d characters", len(l))
+		}
+	}
 	for l := range strings.Lines(body) {
 		l = strings.TrimSpace(l)
 		mail := strings.HasPrefix(l, "- mail · ") || strings.HasPrefix(l, "- draft · ")
