@@ -108,7 +108,7 @@ func nextStep(s state, found bool, w work) step {
 }
 
 // dueStep is the step for the repo's oldest bet past its date, else its
-// oldest stalled bead, in an epic or not (sdlc-jg91.5; dueBead).
+// oldest stalled bead, in an epic or not (R102, sdlc-jg91.5; dueBead).
 func (s state) dueStep() (step, bool) {
 	o, ok := s.dueBead(func(bead) bool { return false })
 	switch {

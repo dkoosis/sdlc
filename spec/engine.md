@@ -21,3 +21,9 @@ So that: "lands as meant": a word in a comment cannot steer the next step.
 **R34.** A unit test MUST fail when a Test… name in a SPEC.md Check: line has no matching function in `cmd/sdlc/` or the repo root's tests.
 
 So that: "lands as meant": no Check line names a test that does not exist, so no requirement looks proven when it is not.
+
+**R102.** (changes R8) In a repo, before any ready bead, the report's step MUST name the repo's oldest bet bead past its date (R99), then its oldest stalled bead (R100), whether or not either belongs to an epic: for a bet, "read its bet and do what the verdict says"; for a stalled bead, "resume it, or defer it with a date and a one-line reason". The sweep takes that step as it takes any (R18) (source: mine).
+
+So that: "dk's attention": open work is acted on, not only seen.
+
+Check: `TestScenarioStepNamesDue`, where a stalled bead outside any epic is the `▶` step.

@@ -39,3 +39,9 @@ So that: "lands without rescue": dk sees how often sweep work needs a person to 
 (source: dk said: "yes, as you recommend", 2026-12-20; the files read, the three kinds checked and the evidence file: mine; epic sdlc-4o2t; the exemplars, assets and bare file names left out: sdlc-ism0.6, 2026-12-21)
 
 So that: "documents hold": a doc that points at something gone is counted the week it breaks. Check: `TestScenarioHealthDeadReferences`, a health scenario with a README naming a missing file and an unknown sdlc flag reads 2.
+
+**R101.** (adds) `sdlc health` MUST keep, at each run, "lead: bets and stalled beads past due" from `sdlc status --due --count` (R100) in its readings ledger (R62) (source: mine).
+
+So that: "dk's attention": we see whether open work is carried.
+
+Check: `TestHealthDueReading`, which reads the row under `sdlc` in the readings ledger.

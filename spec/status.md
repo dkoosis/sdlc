@@ -41,3 +41,9 @@ So that: "dk's attention": each measure means what its name means outside sdlc, 
 (source: dk said: "yes, as you recommend", 2026-12-20, approving the seven measures and their directions; dk said the old statement "no longer says anything about the quality of what's being produced. It's entire focus now seems to about making everyting small", 2026-12-20; each definition's wording: mine, as nug 35adaf9beb4b holds it)
 
 So that: "lands as meant": the measures health ranks are the ones dk's North Star names. Check: `bin/sdlc --outcomes --readings` prints one line for each, and none named deployment frequency.
+
+**R100.** (adds) A stalled bead is one in progress with no open PR, no live claim, no defer date and no commit on its branch for 48 hours. `sdlc status --due` MUST print, across every repo `sdlc health` walks, each bet bead (R99) whose defer date has passed or falls within 2 days, with its replay command, baseline and expected value, and each stalled bead with the day it was last touched and its branch, one line each, oldest first; a stalled bead whose PR merged, with no commit on its branch since, is printed as owed a close instead. `--count` MUST print only how many are past due. It MUST change nothing, and a repo that does not answer within 30 s prints as not read (source: mine; the close owed: the bead sdlc-e2rp; 30 s, as bd can take that long on a repo other sessions are using: the bead sdlc-jg91.8).
+
+So that: "dk's attention": one command says what open work is owed.
+
+Check: `TestStatusDue`, with a repo whose `bd` hangs.

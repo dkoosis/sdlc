@@ -56,3 +56,9 @@ So that: "dk's attention": no build waits on dk for wording, a line reaches him 
 **R45.** Each requirement MUST end with its source: `(source: dk: <decision id>)` for a settled decision, `(source: dk said: "<quote>", <date>)` for a remark, or `(source: mine)` for Claude's own observation. A task bead MUST name its source once, in a `Source:` line under its Goal, in the same three forms. Only a `dk:` source makes a MUST; a remark or an observation is proposed until dk rules. A bead that changes a contract (schema, relations, SPEC, rules) MUST cite `Follows: <id>` or `Reopens: <id>` after searching the decisions on its topic, and a Reopens MUST wait for dk's ruling on the substance (decision 0ae5f010711e).
 
 So that: "lands as meant": a passing remark does not harden into a rule that dk then reverses.
+
+**R99.** (adds) A change on trial that no tournament or learn pass settles MUST carry its bet as a bead labelled bet, deferred until the day its reading is due, with bd metadata replay (a command that prints the reading), baseline (the value and the day it was read) and expected (the value the change should reach); its body MUST hold a ## Bet section naming the change and how to undo it, and the step to take on held, on not held and on not read (source: dk said: "you need a way to persist experimentation and improvement across sessions", 2026-12-08).
+
+So that: "dk's attention": a session that knows nothing can settle the bet cold.
+
+Check: `TestStatusDue` (a bet bead with no `replay` prints as incomplete).
