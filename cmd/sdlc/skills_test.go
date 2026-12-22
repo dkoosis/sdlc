@@ -176,6 +176,11 @@ func TestSkillsCarryBruce(t *testing.T) {
 	for _, f := range bruceSkillFaults(skill) {
 		t.Error(f)
 	}
+	for _, want := range []string{"sdlc merge <pr> --dk '<his words>'", "Read the refusal line whole"} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("skills/bruce/SKILL.md does not tell Bruce %q, how a hold for dk is released", want)
+		}
+	}
 	reworded := strings.Replace(skill, "1. Intake. Read the epic", "1. Intake. First read the epic", 1)
 	if reworded == skill {
 		t.Fatal("step 1 no longer opens with the sentence this test rewords")
