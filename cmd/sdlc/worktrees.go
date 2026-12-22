@@ -80,6 +80,10 @@ func swept(dir string) bool {
 // builder took it or, later, exited; it goes when the worktree does.
 const builderMark = "sdlc-builder"
 
+// markOf is what builderMark holds for the builder this sweep, whose name a
+// builder's sdlc start has too, runs on the bead or PR id.
+func markOf(id string) string { return id + " " + os.Getenv("BEADS_ACTOR") }
+
 // markPath is builderMark's path for the worktree at dir, "" when git cannot
 // say. It is read even once ctx is cancelled, as a stopped sweep still marks.
 func markPath(ctx context.Context, dir string) string {
@@ -111,6 +115,12 @@ func lastWorked(ctx context.Context, dir string) (last time.Time, built bool) {
 	return last, !last.After(fi.ModTime())
 }
 
+// marked says whether dir is marked as id's builder's in this sweep.
+func marked(ctx context.Context, dir, id string) bool {
+	had, err := os.ReadFile(markPath(ctx, dir))
+	return err == nil && string(had) == markOf(id)
+}
+
 // markBuilder marks dir as id's builder's as of now, so inUse takes no change
 // made there until now for a session's. When a session was using dir as the
 // builder came (free is false), it takes any older mark away instead. A mark
@@ -120,7 +130,7 @@ func markBuilder(ctx context.Context, dir, id string, free bool) {
 	switch {
 	case path == "":
 	case free:
-		_ = os.WriteFile(path, []byte(id), 0o600) //nolint:gosec // path is git's own folder for the worktree, never input from outside
+		_ = os.WriteFile(path, []byte(markOf(id)), 0o600) //nolint:gosec // path is git's own folder for the worktree, never input from outside
 	default:
 		_ = os.Remove(path)
 	}
@@ -132,12 +142,10 @@ func markBuilder(ctx context.Context, dir, id string, free bool) {
 func markExit(ctx context.Context, dir, id string, began time.Time) {
 	list, _ := command(context.WithoutCancel(ctx), "git", "worktree", "list", "--porcelain")
 	for _, wt := range worktrees(list) {
-		path := markPath(ctx, wt.path)
-		had, err := os.ReadFile(path)
-		if err != nil || string(had) != id {
+		if !marked(ctx, wt.path, id) {
 			continue
 		}
-		if fi, err := os.Stat(path); err == nil && (wt.path == dir || !fi.ModTime().Before(began)) {
+		if fi, err := os.Stat(markPath(ctx, wt.path)); err == nil && (wt.path == dir || !fi.ModTime().Before(began)) {
 			markBuilder(ctx, wt.path, id, true)
 		}
 	}

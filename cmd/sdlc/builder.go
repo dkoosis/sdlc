@@ -610,7 +610,8 @@ func commitStopped(ctx context.Context, dir, branch, msg string, always bool) er
 	// work in stays marked so
 	if _, built := lastWorked(ctx, dir); built {
 		had, _ := os.ReadFile(markPath(ctx, dir))
-		defer markBuilder(ctx, dir, string(had), true)
+		id, _, _ := strings.Cut(string(had), " ")
+		defer markBuilder(ctx, dir, id, true)
 	}
 	for _, op := range []string{"rebase", "merge", "cherry-pick"} {
 		_, _ = git(op, "--abort") // none running is git's error

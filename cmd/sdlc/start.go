@@ -72,7 +72,9 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 			return errors.New("not started: " + dir + " has uncommitted changes")
 		}
 	}
-	free := there != nil || inUse(ctx, dir) == "" // read before the switch below touches it
+	// read before the switch below touches it; what a builder did in a
+	// worktree its sweep already marked for it is no session's work
+	free := there != nil || marked(ctx, dir, b.ID) || inUse(ctx, dir) == ""
 	if err := claim(ctx, b, false); err != nil {
 		return fmt.Errorf("not started: %w", err)
 	}

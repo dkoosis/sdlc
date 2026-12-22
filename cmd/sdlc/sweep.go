@@ -1553,6 +1553,7 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) strin
 	if onTop {
 		prompt = "An earlier builder was stopped before it finished. Its work is on this branch, up to the wip commit on top: read it and go on from it.\n" + prompt
 	}
+	markBuilder(ctx, dir, "pr-"+n, true)
 	fail, _ := s.runBuilder(ctx, out, dir, "pr-"+n, prompt)
 	// a builder stopped mid-rebase leaves the rebase to abort; nothing it did
 	// there was pushed, so the abort loses nothing (none running is git's
@@ -1576,7 +1577,9 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) strin
 	if _, onTop := fixStops(back, dir); why != "" && onTop {
 		fail += "; a wip commit on " + p.Branch + " marks where it stopped"
 	}
-	markBuilder(back, dir, "pr-"+n, true)
+	if marked(back, dir, "pr-"+n) { // a person's sdlc start there took it away
+		markBuilder(back, dir, "pr-"+n, true)
+	}
 	if !s.oneFix {
 		s.watchCI(ctx, n) // the next round reads what CI said
 	}

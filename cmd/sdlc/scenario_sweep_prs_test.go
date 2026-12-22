@@ -1386,11 +1386,13 @@ func TestScenarioSweepAnswersFindingsOnWhatItShips(t *testing.T) {
 	for name, tt := range map[string]struct {
 		tree         string // where a session left a worktree, "" for none
 		busy, failed bool   // the session worked there just now; the builder fails once its PR is open
+		person       bool   // a person runs sdlc start there during the fix, which leaves the finding open
 	}{
 		"the sweep's worktree":                 {},
 		"a session's, at the bead's path":      {tree: "work/.claude/worktrees/"},
 		"a session's, with the bead's branch":  {tree: "session/"},
 		"a session's, and the builder fails":   {tree: "session/", failed: true},
+		"a session's, then a person's":         {tree: "session/", person: true},
 		"a session's, in use at its path":      {tree: "work/.claude/worktrees/", busy: true},
 		"a session's, in use, with the branch": {tree: "session/", busy: true},
 	} {
@@ -1414,7 +1416,10 @@ func TestScenarioSweepAnswersFindingsOnWhatItShips(t *testing.T) {
 					}
 				}
 			}
-			end := ""
+			fix, end := `echo '{}' > "$WORLD/gh/threads"`, ""
+			if tt.person {
+				fix = "SDLC_HEADLESS= " + sdlcBin + " start " + bead
+			}
 			if tt.failed {
 				end = "exit 1\n"
 			}
@@ -1422,9 +1427,11 @@ func TestScenarioSweepAnswersFindingsOnWhatItShips(t *testing.T) {
 			w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+branch+`"}]`)
 			w.write("gh/pr-view-built", strings.Replace(pull(8, ""), `"feat"`, `"`+branch+`"`, 1))
 			w.write("gh/threads-built", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
-			w.script("claude", noPlugins+`if grep -q /sdlc:findings; then git branch --show-current > "$WORLD/fixed-on"; echo '{}' > "$WORLD/gh/threads"; exit; fi
+			w.script("claude", noPlugins+`if grep -q /sdlc:findings; then git branch --show-current > "$WORLD/fixed-on"; `+fix+`; exit; fi
+touch scratch; rm scratch
 cd "$(SDLC_HEADLESS=1 `+sdlcBin+` start `+bead+` | sed -n 's/^Move in: EnterWorktree path=//p')" || exit 1
 git commit -q --allow-empty -m built
+SDLC_HEADLESS=1 `+sdlcBin+` start `+bead+` > /dev/null || exit 1
 git push -q -u origin `+branch+`
 cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 && cp threads-built threads
 `+end)
@@ -1443,6 +1450,10 @@ cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 &&
 					t.Errorf("a fix ran on %q in a worktree a session worked in just before the build:\n%s", on, got)
 				}
 				return
+			case tt.person:
+				if strings.Count(got, "where a session worked") == 0 || strings.Contains(got, "rounds of fixes") {
+					t.Errorf("a fix ran in a worktree a person had started in:\n%s", got)
+				}
 			case tt.failed:
 				if strings.Contains(got, "where a session worked") || !strings.Contains(got, "#8 feat: x: merged\n") {
 					t.Errorf("#8 was held, or not merged, once its builder failed:\n%s", got)
