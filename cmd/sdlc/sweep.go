@@ -33,7 +33,7 @@ const builderDollars = 5
 // --builders at once, and says what it did, one line each (epic sdlc-4w6).
 type Sweep struct {
 	ID      string        `arg:"" optional:"" help:"An epic's id: work only on its beads and their PRs, check the epic once they close, and stop; or a bead's id: only that bead and its PR."`
-	T       time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads; 0 merges PRs and builds nothing. It is also the longest the sweep first waits for one already running in the repo to exit, and that wait does not count against it."`
+	T       time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads; 0 merges PRs and builds nothing. It is also the longest the sweep first waits for one already running in the repo to exit, and that wait counts against it."`
 	Minutes float64       `default:"90" help:"The longest one builder may run, in minutes."`
 	// PR is how landElsewhere has a sweep in another repo see to a PR there
 	// that closes a bead here: fixed, answered and merged as one of its own
@@ -110,6 +110,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 		// that each land a PR in the other would wait for each other
 		s.T = 0
 	}
+	began := time.Now()
 	held, err := holdSweep(ctx, out, s.T)
 	if err != nil {
 		return err
@@ -119,6 +120,9 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 		return unclean
 	}
 	s.lock = held
+	if s.T > 0 { // the wait counts, so the sweep ends when its caller expects; never 0, which builds nothing
+		s.T = max(s.T-time.Since(began), time.Second)
+	}
 	defer keepAwake(ctx)()
 	// a builder runs in its own process group, out of reach of the terminal's
 	// ^C, so the sweep stops it when it is stopped itself, as when the
@@ -190,6 +194,13 @@ func holdSweep(ctx context.Context, out io.Writer, wait time.Duration) (*os.File
 		return nil, err
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err == nil && f.Fd() == 3 {
+		// bin/sdlc reuses descriptor 3, which would drop the lock handOn
+		// keeps; closed before the lock is taken, as any close frees it
+		low := f
+		f, err = os.OpenFile(path, os.O_RDWR, 0o644)
+		_ = low.Close()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +222,7 @@ func holdSweep(ctx context.Context, out io.Writer, wait time.Duration) (*os.File
 		}
 		left := time.Until(end)
 		if left <= 0 {
-			err = fmt.Errorf("sweep %d is already running in %s (%s); this one waited %s for it, all its -t allows", record.Pid, filepath.Dir(common), sweepProcess(ctx, int(record.Pid)), wait)
+			err = fmt.Errorf("sweep %d is already running in %s (%s); this one waited %s for it to exit", record.Pid, filepath.Dir(common), sweepProcess(ctx, int(record.Pid)), wait)
 			break
 		}
 		if !said {

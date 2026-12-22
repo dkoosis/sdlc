@@ -279,7 +279,7 @@ fi
 	}
 	waits := fmt.Sprintf("sweep %d is running in ", first.Process.Pid)
 	got, err := w.run(w.dir+"/second", "", sdlcBin, "sweep", "-t", "2s")
-	if err == nil || strings.Count(got, waits) != 1 || !strings.Contains(got, "waits up to 2s") || !strings.Contains(got, "; this one waited 2s for it, all its -t allows") {
+	if err == nil || strings.Count(got, waits) != 1 || !strings.Contains(got, "waits up to 2s") || !strings.Contains(got, "; this one waited 2s for it to exit") {
 		t.Errorf("second sweep past its -t: %v, %s; want one line that it waits, then one that its time is up", err, got)
 	}
 	// The same state directory must allow a different repository to run.
@@ -388,7 +388,7 @@ func TestScenarioSweepStopsOnceOutdated(t *testing.T) {
 	}
 	w.write(".claude/plugins/installed_plugins.json", installed("old"))
 	w.write("gh/pr-view-5", pull(5, "")) // open again, for the second sweep
-	w.write(".claude/plugins/cache/sdlc/sdlc/new/bin/sdlc", "#!/bin/sh\necho \"new copy: $*\"\n'"+sdlcBin+"' sweep -t 0 2>&1 | grep -o \"sweep $$ is already running\"\n")
+	w.write(".claude/plugins/cache/sdlc/sdlc/new/bin/sdlc", "#!/bin/sh\nexec 3>&2 # as the real bin/sdlc does\necho \"new copy: $*\"\n'"+sdlcBin+"' sweep -t 0 2>&1 | grep -o \"sweep $$ is already running\"\n")
 	w.must(w.dir, "chmod", "+x", root+"new/bin/sdlc")
 	got, err = w.run(w.work, "", exe, "sweep", "-t", "0")
 	if want := "#5 feat: x: merged\nnew copy: sweep -t 0 -t 0s\nsweep "; err != nil || !strings.HasPrefix(got, want) || !strings.HasSuffix(got, " is already running") {
