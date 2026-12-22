@@ -12,8 +12,8 @@ import (
 // TestPlainHealth: from a week of mnemd's real readings and health log, the
 // banner's health note is three plain sentences with no bead id, PR number
 // or measure name, and nothing of last night's run, though the log holds a
-// nightly run's lines; and a ledger gone stale gives the detailed
-// note back. A hit rate read on a changed
+// nightly run's lines; and a ledger gone stale gives no health
+// note. A hit rate read on a changed
 // question set says so in place of a comparison; on the same set, or with
 // no set word, it compares.
 func TestPlainHealth(t *testing.T) {
