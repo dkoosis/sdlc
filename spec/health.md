@@ -16,7 +16,7 @@ So that: "dk's attention": judgment reviews run where code changed without dk as
 **R86.** (changes R56) The weekly `sdlc health` run MUST review a repo with no go.mod with each specialist whose `applies_when` probe exits 0 at the repo's root, over the files its main changed in `--days` that match the specialist's `paths:`, and file each real finding as it files lintbrush's Go reviews', in place of skipping the repo as "not Go".
 (source: dk: 316372acdf8b)
 
-So that: "rework": a non-Go repo gets the weekly review a Go repo gets. Check: a health scenario of a repo with no go.mod and a fixture specialist.
+So that: "lands as meant": a non-Go repo gets the weekly review a Go repo gets. Check: a health scenario of a repo with no go.mod and a fixture specialist.
 
 **R79.** Each weekly run of `sdlc health` MUST, in each repo with beads where dk typed in a main session in the last `--days`, have a reader that built none of the work, a headless claude on opus with no tools capped at $1, read dk's typed turns of that week (headless sessions, sidechain, meta, compaction-summary and command lines left out, as mnemd's `session-reader condense` leaves them out) beside each open epic's goal and its beads, the repo's open beads and those closed in 30 days, and main's merges of 30 days, and name each ask, or open epic's goal clause, that none of them carries; the second reader takes a clause quoted from an epic's goal as it takes dk's words (source: dk's request that Claude learn from their work together, unasked; the design: mine, sdlc-hd25):
 

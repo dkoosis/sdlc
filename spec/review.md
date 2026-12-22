@@ -40,7 +40,7 @@ So that: "dk's attention": dk sees what each reviewer's review is worth and rout
 **R87.** (adds) Each specialist is a trial. Once it has reviewed 10 PRs in a repo, it keeps its `paths:` only while `sdlc --outcomes`, read in that repo, shows at least half its findings addressed; otherwise its `paths:` is removed and it reviews no PR.
 (source: dk: 316372acdf8b for "stays only if its findings get fixed"; the 10 PRs and the half: mine)
 
-So that: "rework" and "cost": a specialist whose findings are not fixed stops costing a read on every PR. Check: the epic's bet bead, read on its due date.
+So that: "lands as meant" and "cost": a specialist whose findings are not fixed stops costing a read on every PR. Check: the epic's bet bead, read on its due date.
 
 **R26.** A change MUST count as done only when the reviewer, an agent that did not build it, has checked it against the bead's acceptance criteria:
 
@@ -63,7 +63,7 @@ Check: `TestScenarioShipKnowsAFinding`, `TestFindings`: the pre-push review judg
 **R88.** (changes R26) The scratch-copy read of a medium diff MUST run in a Go repo or in one that lists its stated tests (R81); in the second it writes its proof test in a file the list's globs match and runs that file alone with the listed command.
 (source: dk: 316372acdf8b, for sdlc naming no language; the wording: mine)
 
-So that: "rework": the pre-push review proves a suspected bug with a failing test in any repo, not only in Go. Check: a review scenario with a Tests section.
+So that: "lands as meant": the pre-push review proves a suspected bug with a failing test in any repo, not only in Go. Check: a review scenario with a Tests section.
 
 **R38.** A builder MUST test at the highest boundary that proves the behaviour: the binary's `run()`, else the exported API. It MUST test an internal function only for a parser, an injected fault or a race, and MUST add a case to a boundary test before adding a test.
 
