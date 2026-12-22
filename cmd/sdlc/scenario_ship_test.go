@@ -1516,19 +1516,24 @@ func TestScenarioShipCountsAFixedP3(t *testing.T) {
 		name   string
 		edit   int  // the line changed before this ship, if any
 		rename bool // whether a commit before this ship only renames Claude's file
+		drop   bool // whether the last two commits left the branch before this ship
 		spent  string
 		claude int // the P3s Claude's reads found; the others' found 2
 		fixed  int
 	}{
 		{name: "first read", spent: "0.12", claude: 2},
-		{name: "second read, after a change 3 lines off one", edit: 13, spent: "0.24", claude: 3, fixed: 1},
-		{name: "past the cap, after a change 4 lines off the other", edit: 44, spent: "0.24", claude: 3, fixed: 1},
-		{name: "past the cap, after a change 3 lines off the other", edit: 43, spent: "0.24", claude: 3, fixed: 2},
-		{name: "past the cap, after a rename of the file with one left", rename: true, spent: "0.24", claude: 3, fixed: 2},
+		{name: "second read, after a change 3 lines off one", edit: 13, spent: "0.24", claude: 4, fixed: 1},
+		{name: "past the cap, after a change 4 lines off the other", edit: 44, spent: "0.24", claude: 4, fixed: 1},
+		{name: "past the cap, after a change 3 lines off the other", edit: 43, spent: "0.24", claude: 4, fixed: 2},
+		{name: "past the cap, after a rename of the file with one left", rename: true, spent: "0.24", claude: 4, fixed: 2},
+		{name: "past the cap, after the rename and the last fix left the branch", drop: true, spent: "0.24", claude: 4, fixed: 1},
 	} {
 		if tt.edit > 0 {
 			edit(tt.edit)
-			readAnswers(w, 0.12, p3("claude.go", 18, "new")) // 8 lines off the fixed one, and not it
+			readAnswers(w, 0.12, p3("claude.go", 18, "new")+"\n"+p3("claude.go", 58, "fixed")) // one near the fixed one and one with its title, and neither is it
+		}
+		if tt.drop {
+			w.git("reset", "-q", "--hard", "HEAD~2")
 		}
 		if tt.rename {
 			w.git("mv", "claude.go", "renamed.go")

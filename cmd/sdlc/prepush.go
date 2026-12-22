@@ -64,8 +64,8 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		}
 		section = st.Section
 		if rest, ok := strings.CutPrefix(section, modeLines(st.Modes, st.Seen)); ok { // a P3 fixed since the last read counts; state from before the counts were kept stands as written
-			for _, by := range markFixed(ctx, st.Minors) {
-				st.Modes[by].Fixed++
+			for by, n := range markFixed(ctx, st.Minors) {
+				st.Modes[by].Fixed += n
 			}
 			section = modeLines(st.Modes, st.Seen) + rest
 		}
@@ -395,25 +395,35 @@ type minor struct {
 }
 
 // earlier is the index in ms of the P3 an earlier read by m's reader found
-// that m reports again: the one with its title in its file, else one not
-// fixed within 10 lines (seen.is); -1 when there is none.
+// that m reports again, -1 when there is none: the one in its file with its
+// title, else one within 10 lines (seen.is). One already fixed is m only by
+// both.
 func (m minor) earlier(ms []minor) int {
-	free := func(o minor) bool { return o.By == m.By && o.Path == m.Path && o.At.Before(m.At) }
-	if i := slices.IndexFunc(ms, func(o minor) bool { return free(o) && o.Title == m.Title }); i >= 0 {
+	same := func(title bool) int {
+		return slices.IndexFunc(ms, func(o minor) bool {
+			near := seen{Path: o.Path, Line: o.Line}.is(finding{Path: m.Path, Line: m.Line})
+			titled := o.Title == m.Title
+			return o.By == m.By && o.Path == m.Path && o.At.Before(m.At) && titled == title && (near && titled || !o.Fixed && (near || titled))
+		})
+	}
+	if i := same(true); i >= 0 {
 		return i
 	}
-	return slices.IndexFunc(ms, func(o minor) bool {
-		return free(o) && !o.Fixed && seen{Path: o.Path, Line: o.Line}.is(finding{Path: m.Path, Line: m.Line})
-	})
+	return same(false)
 }
 
-// markFixed marks each of ms that a commit of the branch authored after its
-// read addressed (addressedBy; a rename alone changes no line), and returns the reader of each newly marked.
-func markFixed(ctx context.Context, ms []minor) (by []string) {
+// markFixed marks which of ms a commit now on the branch, authored after its
+// read, addressed (addressedBy; a rename alone changes no line), and returns
+// how many more each reader has fixed, fewer when a fix left the branch.
+func markFixed(ctx context.Context, ms []minor) map[string]int {
+	more := map[string]int{}
 	if len(ms) == 0 {
-		return nil
+		return more
 	}
-	log, _ := command(ctx, "git", "log", "--no-merges", "-p", "-U0", "--no-color", "--no-ext-diff", "-M", "--format=%x00%aI", "origin/main..HEAD") // unread, none counts as fixed
+	log, err := command(ctx, "git", "log", "--no-merges", "-p", "-U0", "--no-color", "--no-ext-diff", "-M", "--format=%x00%aI", "origin/main..HEAD")
+	if err != nil {
+		return more // unread, each stands as it was
+	}
 	var commits []change
 	for c := range strings.SplitSeq(log, "\x00") {
 		date, diff, _ := strings.Cut(c, "\n")
@@ -422,12 +432,18 @@ func markFixed(ctx context.Context, ms []minor) (by []string) {
 		}
 	}
 	for i := range ms {
-		if m := &ms[i]; !m.Fixed && addressedBy(commits, m.Path, m.Line, m.At) {
-			m.Fixed = true
-			by = append(by, m.By)
+		m := &ms[i]
+		switch was := m.Fixed; {
+		case was == addressedBy(commits, m.Path, m.Line, m.At):
+			continue
+		case was:
+			more[m.By]--
+		default:
+			more[m.By]++
 		}
+		m.Fixed = !m.Fixed
 	}
-	return by
+	return more
 }
 
 // reported is f as the section lists it, led by its reader unless that is
