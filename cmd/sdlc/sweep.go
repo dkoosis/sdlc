@@ -1042,14 +1042,20 @@ func (s Sweep) workIn(ctx context.Context, name string, b bead) (*os.File, strin
 	if err != nil {
 		return nil, "", errors.New("another sweep is working in it")
 	}
-	dir := ""
-	if err = takeUp(ctx, name, b); err == nil {
+	// whether a session is using it is read before the sweep touches it
+	dir, err := worktreeDir(ctx, name)
+	free := err == nil && (!exists(dir) || swept(dir) || inUse(ctx, dir) == "")
+	if err == nil {
+		err = takeUp(ctx, name, b)
+	}
+	if err == nil {
 		dir, err = worktree(ctx, name, "main")
 	}
 	if err != nil {
 		_ = held.Close()
 		return nil, "", err
 	}
+	markBuilder(ctx, dir, b.ID, free)
 	return held, dir, nil
 }
 
@@ -1069,14 +1075,6 @@ func (s Sweep) runOne(ctx context.Context, out io.Writer, b bead, dir string) bu
 	r.said, r.n, r.ok = work(ctx, out, dir, b)
 	stop()
 	r.left = leftChanges(ctx, dir)
-	markLeft(ctx, dir)
-	if r.n != 0 {
-		// sdlc start sends a builder to the worktree that has b's branch
-		// checked out already, wherever it sits
-		if at, _ := checkedOut(ctx, startName(ctx, b)); at != "" && at != dir {
-			markLeft(ctx, at)
-		}
-	}
 	if !r.ok && !r.left && b.Type != typeEpic {
 		// a builder may open its PR and still fail; only GitHub, read in
 		// full, says no PR holds b's work
@@ -1394,7 +1392,7 @@ const sessionQuiet = time.Hour
 // of a PR's branch, or "" when it may: dir is a linked worktree of this
 // repo, wherever it sits, no running process holds its lock, and neither its
 // git files nor its folder changed within sessionQuiet, but for what a
-// builder of a sweep's did before it exited (markLeft), and it holds no
+// builder of a sweep's did before it exited (builderMark), and it holds no
 // change, untracked files included. The main checkout, git's first worktree,
 // is dk's and never taken. An agent's worktree outside .claude/worktrees left
 // #1348 and #1359 for dk until it was removed by hand (sdlc-10su).
@@ -1419,23 +1417,17 @@ func inUse(ctx context.Context, dir string) string {
 	if !linked {
 		return "not a worktree of this repo"
 	}
-	gitDir, err := command(ctx, "git", "-C", dir, "rev-parse", "--absolute-git-dir")
-	if err != nil {
-		return "its git files not read: " + err.Error()
-	}
-	var last time.Time
-	for _, f := range []string{dir, filepath.Join(gitDir, "HEAD"), filepath.Join(gitDir, "index"), filepath.Join(gitDir, "logs", "HEAD")} {
-		if fi, err := os.Stat(f); err == nil && fi.ModTime().After(last) {
-			last = fi.ModTime()
-		}
+	last, built := lastWorked(ctx, dir)
+	if last.IsZero() {
+		return "its git files not read"
 	}
 	// a file it writes and has not added moves none of those times; the
 	// status leaves the index as it is, so it does not read as a session
 	if st, err := command(ctx, "git", "--no-optional-locks", "-C", dir, "status", "--porcelain", "--untracked-files=all"); err != nil || st != "" {
 		return "which holds changes not committed"
 	}
-	if fi, err := os.Stat(filepath.Join(gitDir, builderLeft)); err == nil && !last.After(fi.ModTime()) {
-		return "" // the last to work there was a sweep's builder, which has exited
+	if built {
+		return "" // a sweep's builder was the last to work there
 	}
 	if ago := time.Since(last); ago < sessionQuiet {
 		return "where a session worked " + ago.Round(time.Minute).String() + " ago"
@@ -1584,7 +1576,7 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) strin
 	if _, onTop := fixStops(back, dir); why != "" && onTop {
 		fail += "; a wip commit on " + p.Branch + " marks where it stopped"
 	}
-	markLeft(back, dir)
+	markBuilder(back, dir, "pr-"+n, true)
 	if !s.oneFix {
 		s.watchCI(ctx, n) // the next round reads what CI said
 	}
@@ -1597,6 +1589,7 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	last, counted := stopNotes(ctx, b.ID)
 	began := time.Now()
 	fail, took := s.runBuilder(ctx, out, dir, b.ID, buildPrompt(b, last, termsPrompt(projectTerms(ctx, s.vault)), limitsPrompt(s.Minutes, s.Dollars), statedTests(dir)...))
+	markExit(ctx, dir, b.ID, began)
 	// GitHub, not the builder's end, says what shipped: dk may merge b's PR
 	// while its builder runs, and a wip commit on a merged branch is junk
 	// that a session pushes again (sdlc-a4pe)

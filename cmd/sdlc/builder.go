@@ -606,6 +606,12 @@ func commitStopped(ctx context.Context, dir, branch, msg string, always bool) er
 	git := func(args ...string) (string, error) {
 		return command(ctx, "git", append([]string{"-C", dir}, args...)...)
 	}
+	// the commit is the sweep's, so a worktree its builder was the last to
+	// work in stays marked so
+	if _, built := lastWorked(ctx, dir); built {
+		had, _ := os.ReadFile(markPath(ctx, dir))
+		defer markBuilder(ctx, dir, string(had), true)
+	}
 	for _, op := range []string{"rebase", "merge", "cherry-pick"} {
 		_, _ = git(op, "--abort") // none running is git's error
 	}

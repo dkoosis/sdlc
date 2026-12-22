@@ -13,9 +13,10 @@ import (
 
 // leftChanges says whether the checkout at dir has uncommitted changes. It
 // asks git even once ctx is cancelled, and a status git cannot give counts
-// as changes.
+// as changes. It leaves the index as it is, so inUse does not read it as a
+// session's work.
 func leftChanges(ctx context.Context, dir string) bool {
-	dirty, err := command(context.WithoutCancel(ctx), "git", "-C", dir, "status", "--porcelain", "--untracked-files=no")
+	dirty, err := command(context.WithoutCancel(ctx), "git", "--no-optional-locks", "-C", dir, "status", "--porcelain", "--untracked-files=no")
 	return err != nil || dirty != ""
 }
 
@@ -74,18 +75,68 @@ func swept(dir string) bool {
 	return slices.Contains(strings.Split(string(b), "\n"), dir)
 }
 
-// builderLeft is the file in a worktree's git folder whose time says when a
-// sweep's builder last exited there; it goes when the worktree does.
-const builderLeft = "sdlc-builder-left"
+// builderMark is the file in a worktree's git folder that names the bead or
+// PR a sweep's builder has the worktree for, and whose time says when the
+// builder took it or, later, exited; it goes when the worktree does.
+const builderMark = "sdlc-builder"
 
-// markLeft records that a sweep's builder in dir has exited, once the sweep's
-// own git commands there are done, so inUse takes no change made up to now
-// for a session's. A mark not written leaves the worktree held for
-// sessionQuiet, as one a session worked in is.
-func markLeft(ctx context.Context, dir string) {
+// markPath is builderMark's path for the worktree at dir, "" when git cannot
+// say. It is read even once ctx is cancelled, as a stopped sweep still marks.
+func markPath(ctx context.Context, dir string) string {
 	gitDir, err := command(context.WithoutCancel(ctx), "git", "-C", dir, "rev-parse", "--absolute-git-dir")
-	if err == nil {
-		_ = os.WriteFile(filepath.Join(gitDir, builderLeft), nil, 0o600)
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(gitDir, builderMark)
+}
+
+// lastWorked is when the git files or folder of the worktree at dir last
+// changed, zero when git cannot say, and whether a sweep's builder made that
+// change: its mark is no older.
+func lastWorked(ctx context.Context, dir string) (last time.Time, built bool) {
+	mark := markPath(ctx, dir)
+	if mark == "" {
+		return last, false
+	}
+	gitDir := filepath.Dir(mark)
+	for _, f := range []string{dir, filepath.Join(gitDir, "HEAD"), filepath.Join(gitDir, "index"), filepath.Join(gitDir, "logs", "HEAD")} {
+		if fi, err := os.Stat(f); err == nil && fi.ModTime().After(last) {
+			last = fi.ModTime()
+		}
+	}
+	fi, err := os.Stat(mark)
+	return last, err == nil && !last.After(fi.ModTime())
+}
+
+// markBuilder marks dir as id's builder's as of now, so inUse takes no change
+// made there until now for a session's. When a session was using dir as the
+// builder came (free is false), it takes any older mark away instead. A mark
+// not written leaves dir held for sessionQuiet, as a session's is.
+func markBuilder(ctx context.Context, dir, id string, free bool) {
+	path := markPath(ctx, dir)
+	switch {
+	case path == "":
+	case free:
+		_ = os.WriteFile(path, []byte(id), 0o600) //nolint:gosec // path is git's own folder for the worktree, never input from outside
+	default:
+		_ = os.Remove(path)
+	}
+}
+
+// markExit marks, as id's builder exits, each worktree it had: dir, and one
+// sdlc start sent it to since began. A mark left by an earlier builder of id
+// elsewhere stays as it is.
+func markExit(ctx context.Context, dir, id string, began time.Time) {
+	list, _ := command(context.WithoutCancel(ctx), "git", "worktree", "list", "--porcelain")
+	for _, wt := range worktrees(list) {
+		path := markPath(ctx, wt.path)
+		had, err := os.ReadFile(path)
+		if err != nil || string(had) != id {
+			continue
+		}
+		if fi, err := os.Stat(path); err == nil && (wt.path == dir || !fi.ModTime().Before(began)) {
+			markBuilder(ctx, wt.path, id, true)
+		}
 	}
 }
 

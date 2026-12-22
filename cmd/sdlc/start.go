@@ -72,6 +72,7 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 			return errors.New("not started: " + dir + " has uncommitted changes")
 		}
 	}
+	free := there != nil || inUse(ctx, dir) == "" // read before the switch below touches it
 	if err := claim(ctx, b, false); err != nil {
 		return fmt.Errorf("not started: %w", err)
 	}
@@ -111,6 +112,8 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 			rescued(b.ID)
 		}
 	}
+	// a builder's worktree is marked as its, and a person's as no builder's
+	markBuilder(ctx, dir, b.ID, free && os.Getenv("SDLC_HEADLESS") != "")
 	shown, err := command(ctx, "bd", "show", b.ID)
 	if err != nil {
 		return err
