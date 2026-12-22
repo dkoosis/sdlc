@@ -12,7 +12,7 @@ import (
 // plainMeasures says a North Star measure in words dk can check against
 // what he sees, without its name: each a reading as a share, filled with
 // the last run's percent, which reads last week. A repo none of whose
-// measures is here keeps the detailed health note.
+// measures is here has the detailed health note, in sdlc status.
 var plainMeasures = []struct{ name, said string }{
 	{"vault top-5 hit rate", "Search found the right note on %d%% of the test questions last week"},
 	{"repeat correction rate", "Of your corrections to Claude last week, %d%% repeated an earlier one"},
@@ -25,8 +25,8 @@ var questionSet = regexp.MustCompile(`\bset ([0-9a-f]{8})\b`)
 // plainHealth is the health note of the repo at dir in at most three short
 // sentences, with no id or measure name: each plain measure the last
 // weekly run read, against the run before it. It is "" when the last run read no plain measure or is
-// older than healthStale; the detailed note then stands (sdlc status -v
-// prints it always).
+// older than healthStale; sdlc status then prints the detailed note
+// (with -v, always), and the banner none.
 func plainHealth(dir string, now time.Time) string {
 	ledger, _ := readLedger()
 	rows := ledger[realDir(dir)]
