@@ -624,6 +624,17 @@ func TestScenarioHealthFailsSafe(t *testing.T) {
 	t.Cleanup(releases.Close)
 	root := w.dir + "/projects"
 	gone := func(dir, ref string) bool { return w.must(dir, "git", "ls-remote", "origin", ref) == "" }
+	// padPRs lengthens a repo's PR list to n with merged PRs of other branches
+	padPRs := func(name string, n int) {
+		var prs []json.RawMessage
+		b, err := os.ReadFile(w.dir + "/gh/prs-" + name)
+		must(t, err)
+		must(t, json.Unmarshal(b, &prs))
+		for i := len(prs); i < n; i++ {
+			prs = append(prs, json.RawMessage(fmt.Sprintf(`{"headRefName":"old%d","headRefOid":"abc","baseRefName":"main","state":"MERGED"}`, i)))
+		}
+		w.write("gh/prs-"+name, string(marshalOrPanic(prs)))
+	}
 	tests := []struct {
 		name, want string
 		setup      func(dir string)
@@ -713,16 +724,13 @@ func TestScenarioHealthFailsSafe(t *testing.T) {
 			func(dir string) bool {
 				return !exists(dir+"/.claude/worktrees/m") && w.must(dir, "git", "for-each-ref", "refs/wip") != ""
 			}},
-		// gh lists only the newest 1000 PRs: an older open one may be missing, so nothing is cleared
-		{"capped", "dk/capped: clutter not checked: PRs not read: 1000 or more",
-			func(dir string) {
-				prs := make([]string, 1000)
-				for i := range prs {
-					prs[i] = fmt.Sprintf(`{"headRefName":"old%d","headRefOid":"abc","baseRefName":"main","state":"MERGED"}`, i)
-				}
-				prs[0] = fmt.Sprintf(`{"headRefName":"r","headRefOid":"%s","baseRefName":"main","state":"MERGED"}`, w.must(dir, "git", "rev-parse", "main"))
-				w.write("gh/prs-capped", "["+strings.Join(prs, ",")+"]")
-			},
+		// gh pages past 1000 PRs, so a repo with that many is cleared
+		{"many", "dk/many: cleared 1 worktree and 2 branches",
+			func(string) { padPRs("many", 1099) },
+			func(dir string) bool { return !exists(dir+"/.claude/worktrees/m") && gone(dir, "refs/heads/r") }},
+		// a full list is cut: an older open PR may be missing, so nothing is cleared
+		{"capped", "dk/capped: clutter not checked: PRs not read: 10000 or more, past the 10000 gh lists",
+			func(string) { padPRs("capped", 10000) },
 			func(dir string) bool { return !gone(dir, "refs/heads/r") && exists(dir+"/.claude/worktrees/m") }},
 	}
 	// each repo has a worktree whose PR merged and a remote branch whose PR merged

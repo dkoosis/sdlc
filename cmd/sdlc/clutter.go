@@ -209,7 +209,7 @@ func (h Health) clearRepo(ctx context.Context, dir string) *clutterReport {
 }
 
 // prLimit is the most PRs readied lists; a repo with as many is not cleared.
-const prLimit = 1000
+const prLimit = 10000
 
 // readied is a tidier for the repo at dir, fetched from origin, and its PRs;
 // why is the reason it cannot be, when it cannot.
