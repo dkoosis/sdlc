@@ -124,6 +124,10 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		return err
 	}
 	cutLine, cutFrom := simplify(ctx, out, root, branch, s.NoCheck)
+	// someone edited during the run; a cut is applied only on a clean tree, so none is on the branch
+	if _, err := command(ctx, "git", "diff", "--quiet", "HEAD"); err != nil && cutFrom == "" {
+		return errors.New("not shipped: tracked files changed while the simplify step ran, and are left as they are: commit or undo the changes, then ship again")
+	}
 	if s.NoCheck {
 		fmt.Fprintln(out, "make check skipped (--no-check): CI runs it")
 	} else if err := makeCheck(ctx, out, root); err != nil {

@@ -130,7 +130,7 @@ esac`)
 		}
 	})
 	t.Run("a claude that exits 1 leaves the branch as it was", func(t *testing.T) {
-		w := cutWorld(t, 40, "true", helperless+"; echo x > cmd/y.go; exit 1")
+		w := cutWorld(t, 40, "true", helperless+`; echo x > cmd/y.go; echo mine > "$WORLD/work/mine.txt"; exit 1`)
 		head := w.git("rev-parse", "HEAD")
 		if got, err := w.sdlc("Ships slim.\n", "ship", "--closes", "none", "--title", "feat: ship slims"); err != nil {
 			t.Fatalf("%v\n%s", err, got)
@@ -138,8 +138,39 @@ esac`)
 		if _, err := os.Stat(w.work + "/cmd/y.go"); w.git("rev-parse", "HEAD") != head || w.git("status", "--porcelain", "--untracked-files=no") != "" || err == nil {
 			t.Error("a failed simplify run changed the branch")
 		}
+		if b, _ := os.ReadFile(w.work + "/mine.txt"); string(b) != "mine\n" {
+			t.Error("a failed simplify run removed a file someone wrote in the worktree during it")
+		}
+		if trees := w.git("worktree", "list"); strings.Contains(trees, "sdlc-simplify-") {
+			t.Errorf("the scratch worktree is left:\n%s", trees)
+		}
 		if b := body(w); !strings.Contains(b, "\nsimplify opus: not run: claude exited 1\n") {
 			t.Errorf("the section lacks the not-run line:\n%s", b)
 		}
 	})
+	t.Run("a file someone writes during a run that cuts stays out of the cut", func(t *testing.T) {
+		w := cutWorld(t, 40, "true", helperless+`; echo mine > "$WORLD/work/mine.txt"`)
+		if got, err := w.sdlc("Ships slim.\n", "ship", "--closes", "none", "--title", "feat: ship slims"); err != nil {
+			t.Fatalf("%v\n%s", err, got)
+		}
+		if files := w.git("show", "--name-only", "--format=%s", "HEAD"); files != "refactor: simplify cuts 37 added lines\n\ncmd/x.go" {
+			t.Errorf("the simplify commit is not the cut alone:\n%s", files)
+		}
+		if b, _ := os.ReadFile(w.work + "/mine.txt"); string(b) != "mine\n" {
+			t.Error("the file someone wrote during the run is gone")
+		}
+	})
+	for name, end := range map[string]string{"fails": "; exit 1", "cuts": ""} {
+		t.Run("a tracked file someone edits during a run that "+name+" keeps the edit and stops the ship", func(t *testing.T) {
+			w := cutWorld(t, 40, "true", helperless+`; echo '# mine' >> "$WORLD/work/Makefile"`+end)
+			head := w.git("rev-parse", "HEAD")
+			got, err := w.sdlc("Ships slim.\n", "ship", "--closes", "none", "--title", "feat: ship slims")
+			if err == nil || !strings.Contains(got, "not shipped: tracked files changed while the simplify step ran") {
+				t.Errorf("shipped a tree that is not HEAD: %v\n%s", err, got)
+			}
+			if b, _ := os.ReadFile(w.work + "/Makefile"); !strings.HasSuffix(string(b), "# mine\n") || w.git("rev-parse", "HEAD") != head {
+				t.Error("the edit is gone, or the cut was committed under it")
+			}
+		})
+	}
 }
