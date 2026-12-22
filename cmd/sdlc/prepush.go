@@ -151,13 +151,13 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 			st.LintDone = nil
 		}
 		ss, notes := matchedSpecialists(ctx, r.Base)
-		spent := 0.0
+		spent, dearest := 0.0, 0.0 // a seat has read once at most by now, as a branch gets reviewRounds of 2
 		for m, c := range st.Modes {
 			if strings.HasPrefix(m, specialistMark) {
-				spent += c.Spent
+				spent, dearest = spent+c.Spent, max(dearest, c.Spent)
 			}
 		}
-		costs, found, more, failed := r.specialistReads(ctx, ss, st.LintDone, spent)
+		costs, found, more, failed := r.specialistReads(ctx, ss, st.LintDone, spent, dearest)
 		st.LintSaid = notes + more
 		st.Lint = notes == "" && !failed // a missing lintbrush or a failed read is tried again
 		for seat, c := range costs {
