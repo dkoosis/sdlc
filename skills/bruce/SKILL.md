@@ -95,8 +95,14 @@ happening" runs Status alone.
    PR's number, and give each copy the same title; when dk answers, close the
    copies with the one he answered. File none under the epic's other
    beads: a PR held for dk holds no sibling, so the sweep builds them
-   while he answers. When the hold ends without his
-   answer (the held PR merged or closed on GitHub), close the question
+   while he answers. When dk says go on a held PR, release it with the
+   command its refusal line prints: `sdlc merge <pr> --dk '<his words>'`,
+   his words exactly as he wrote them, plus the `--on <key>` the line gives
+   when it has one. Read the refusal line whole, not cut at a length: it
+   names the command and every reason dk must clear. A finding dk marked
+   stays held after it is fixed and answered, so the release waits for his
+   go; never merge the PR by hand with `gh pr merge`. When the hold ends
+   without his answer (the held PR merged or closed on GitHub), close the question
    and every copy, `bd close <bead> --reason "hold ended: <how>"`; each
    time you start, close those first. `sdlc health` starts Bruce again
    only on work that waits on no open needs-dk bead, so each closing
