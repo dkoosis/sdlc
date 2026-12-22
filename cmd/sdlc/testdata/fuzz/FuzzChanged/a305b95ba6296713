@@ -1,3 +1,2 @@
 go test fuzz v1
 string("--- .go\n@@ -\n-),A\xec")
-string("0")
