@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -22,6 +23,10 @@ import (
 // health run read them: "<run date><TAB><repo><TAB>" and the seven fields
 // make northstar-readings prints (R62).
 func readingsLedger() string { return filepath.Join(stateDir(), "health", "readings.tsv") }
+
+// ledgerHeader is the ledger's first line, so whoever opens the file does
+// not take a week-old figure for the live one (sdlc-bb8q).
+const ledgerHeader = "# A weekly snapshot, each row dated by its run: not live. Read the live rework gate with bin/sdlc --outcomes.\n"
 
 // readingFields is how many fields make northstar-readings prints a line.
 const readingFields = 7
@@ -49,6 +54,9 @@ type ledgerReading struct {
 // readings in the ledger unless dry, and says the repo's worst measure.
 func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 	repos, _ := h.repos()
+	if !h.DryRun {
+		_ = appendLedger(nil) // the header first, so a bad line is named by the number it then has
+	}
 	ledger, bad := readLedger()
 	bloat := bloatsIn(ctx, repos, start)
 	for i, dir := range repos {
@@ -548,12 +556,13 @@ func figure(value string) (float64, bool) {
 
 // readLedger is each repo's ledger readings, by repo, and the first line it
 // cannot read for a repo, by repo; by "" when the line names no repo, which
-// stops every repo. The file is never rewritten, so dk can mend a bad line.
+// stops every repo; a line starting # is a comment. Its lines are never
+// changed or dropped, so dk can mend a bad one.
 func readLedger() (map[string][]ledgerReading, map[string]int) {
 	ledger, bad := map[string][]ledgerReading{}, map[string]int{}
 	data, _ := os.ReadFile(readingsLedger())
 	for i, line := range strings.Split(string(data), "\n") {
-		if line == "" {
+		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		f := strings.Split(line, "\t")
@@ -573,16 +582,28 @@ func readLedger() (map[string][]ledgerReading, map[string]int) {
 	return ledger, bad
 }
 
-// appendLedger appends rows to the ledger in one write.
+// appendLedger appends rows to the ledger in one write. A ledger without
+// ledgerHeader, new or older than it, is written whole once, under it, with
+// every line it held. A lock keeps a second health run's rows out of that
+// rewrite.
 func appendLedger(rows [][]string) error {
-	if err := os.MkdirAll(filepath.Dir(readingsLedger()), 0o755); err != nil {
+	locked, err := lock("readings", syscall.LOCK_EX)
+	if err != nil {
 		return err
 	}
+	defer func() { _ = locked.Close() }()
 	var b strings.Builder
 	for _, r := range rows {
 		b.WriteString(strings.Join(r, "\t") + "\n")
 	}
-	f, err := os.OpenFile(readingsLedger(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	held, err := os.ReadFile(readingsLedger())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err // never write over a ledger that cannot be read
+	}
+	if !strings.HasPrefix(string(held), ledgerHeader) {
+		return writeWhole(readingsLedger(), []byte(ledgerHeader+string(held)+b.String()))
+	}
+	f, err := os.OpenFile(readingsLedger(), os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}

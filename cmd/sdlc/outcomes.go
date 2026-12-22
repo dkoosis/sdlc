@@ -148,8 +148,13 @@ func keptReadings(ctx context.Context) []ledgerReading {
 	return ledger[realDir(filepath.Dir(common))]
 }
 
+// reworkGate is the most of the last 50 merged PRs that may be reworked
+// while a new reviewer or check may still be added (AGENTS.md, Review).
+const reworkGate = 4
+
 // prLines is a line for each PR: its rating level and
-// what reworked it (reworked); a dash where it has none. Then, for each
+// what reworked it (reworked); a dash where it has none. Then the count
+// reworked, the verdict of the gate on new reviewers (reworkGate) and, for each
 // level, how many of its PRs were reworked, so dk can tune the line
 // thresholds (small, large) from evidence.
 func prLines(prs []pr, rework map[int]string) string {
@@ -170,6 +175,11 @@ func prLines(prs []pr, rework map[int]string) string {
 		fmt.Fprintf(&b, " (%d%%)", len(rework)*100/len(prs))
 	}
 	b.WriteString("\n")
+	gate := "open"
+	if len(rework) > reworkGate {
+		gate = "closed"
+	}
+	fmt.Fprintf(&b, "new-reviewer gate: %s (%d of %d reworked, limit %d)\n", gate, len(rework), len(prs), reworkGate)
 	for _, level := range slices.Sorted(maps.Keys(rated)) {
 		if level != "" {
 			fmt.Fprintf(&b, "rated %s: %d of %d reworked\n", level, redone[level], rated[level])

@@ -40,11 +40,23 @@ func TestRework(t *testing.T) {
 		"#4 docs: d: -, fixed by #7\n" +
 		"#5 feat: e: high, clean\n" +
 		"reworked within 30 days: 3 of the last 5 (60%)\n" +
+		"new-reviewer gate: open (3 of 5 reworked, limit 4)\n" +
 		"rated high: 1 of 2 reworked\n" +
 		"rated low: 0 of 1 reworked\n" +
 		"rated medium: 1 of 1 reworked\n"
 	if got := prLines(prs, reworked(prs, undone, es)); got != want {
 		t.Errorf("prLines =\n%s\nwant\n%s", got, want)
+	}
+	// R33's gate is open at 4 reworked PRs and closed at 5
+	five, redone := []pr{}, map[int]string{}
+	for n := 1; n <= 5; n++ {
+		if got := prLines(five, redone); n == 5 && !strings.Contains(got, "new-reviewer gate: open (4 of 4 reworked, limit 4)\n") {
+			t.Errorf("4 reworked does not leave the gate open:\n%s", got)
+		}
+		five, redone[n] = append(five, pr{Number: n}), "fixed by #9"
+	}
+	if got := prLines(five, redone); !strings.Contains(got, "new-reviewer gate: closed (5 of 5 reworked, limit 4)\n") {
+		t.Errorf("5 reworked does not close the gate:\n%s", got)
 	}
 }
 
