@@ -26,6 +26,15 @@ var dueWait = func() time.Duration {
 	return 30 * time.Second
 }()
 
+// clockNow is the time due work is dated against. SDLC_NOW, a test's, pins
+// it (RFC 3339), so a test and the sdlc it runs read one clock.
+func clockNow() time.Time {
+	if t, err := time.Parse(time.RFC3339, os.Getenv("SDLC_NOW")); err == nil {
+		return t.Local()
+	}
+	return time.Now()
+}
+
 // betSoon is how near a bet's date must be for its reading to be due.
 const betSoon = 48 * time.Hour
 
@@ -51,7 +60,7 @@ type owed struct {
 // oldest first, then each repo not read; with count, only the number past
 // due. It reads bd's fields, never a bead's words (R24), and changes nothing.
 func dueStatus(ctx context.Context, out io.Writer, count bool) error {
-	all, notes := dueIn(ctx, filepath.Join(os.Getenv("HOME"), "Projects"), time.Now())
+	all, notes := dueIn(ctx, filepath.Join(os.Getenv("HOME"), "Projects"), clockNow())
 	if count {
 		err := write(out, strconv.Itoa(pastDue(all))+"\n")
 		// a repo not read is said on stderr, so the number is not taken for whole
@@ -104,7 +113,7 @@ func dueContext(ctx context.Context, dir, vault string) <-chan []owed {
 		client := sessionClient(dir, vault, root)
 		repos := slices.DeleteFunc(beadRepos(root), func(repo string) bool { return !shown(repo, client) })
 		ch <- dueRead(ctx, dueHookWait, repos, func(ctx context.Context, repo string) []owed {
-			found, note := owedIn(ctx, repo, time.Now())
+			found, note := owedIn(ctx, repo, clockNow())
 			if note != "" {
 				return nil // a repo read in part is not read
 			}
