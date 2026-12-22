@@ -8,8 +8,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -50,7 +48,8 @@ func (st simplified) line() string {
 // simplified, and commits what it cut (R89). It returns the Pre-push
 // review's simplify line, and the commit before the cut when it made one,
 // so a make check that fails on the cut can drop it (dropCuts). A run that
-// fails, times out or changes nothing leaves the branch as it was.
+// fails, times out or changes nothing leaves the branch and its worktree as
+// they were: the run works in a scratch worktree of HEAD.
 // SDLC_SIMPLIFY=off skips it, and its line: the scenarios of other steps set it.
 // noCheck skips the run: a cut no make check verifies is not pushed.
 func simplify(ctx context.Context, out io.Writer, root, branch string, noCheck bool) (line, before string) {
@@ -81,49 +80,56 @@ func simplify(ctx context.Context, out io.Writer, root, branch string, noCheck b
 	}
 	base, _ := command(ctx, "git", "merge-base", "origin/main", "HEAD")
 	addedBefore := addedCode(ctx, "origin/main...HEAD")
-	kept := untracked(ctx) // files that were not the branch's before the run, and stay out of its commit
-	undo := func() {       // the branch as it was, without what the run wrote
-		_, _ = command(ctx, "git", "reset", "-q", "--hard", head)
-		for _, f := range untracked(ctx) {
-			if !slices.Contains(kept, f) {
-				_ = os.Remove(filepath.Join(root, f))
-			}
-		}
-	}
 	fmt.Fprintf(out, "simplify: %s reads the %d code lines the branch adds, to cut what its task does not need\n", simplifyModel, addedBefore)
-	cost, err := cutRun(ctx, root, branch)
+	// the run works in a copy, so what others write in root meanwhile is theirs
+	dir, remove, err := lockedWorktree(ctx, "sdlc-simplify-", head)
+	if err != nil {
+		return notSimplified(st, "no scratch worktree: "+err.Error()), ""
+	}
+	defer remove()
+	cost, err := cutRun(ctx, root, dir, branch)
 	st.Cost += cost
 	if err != nil {
-		undo()
 		return notSimplified(saveSimplified(path, st), err.Error()), ""
 	}
-	_, _ = command(ctx, "git", "reset", "-q", "--soft", head) // a commit the run made is ship's to make
-	_, _ = command(ctx, "git", "-C", root, "add", "-A")       // a cut may move code to a new file
-	for _, f := range kept {
-		_, _ = command(ctx, "git", "-C", root, "reset", "-q", "--", f) // f is from the root
+	_, _ = command(ctx, "git", "-C", dir, "reset", "-q", "--soft", head) // a commit the run made is ship's to make
+	_, _ = command(ctx, "git", "-C", dir, "add", "-A")                   // a cut may move code to a new file
+	cut := addedBefore - stagedAdded(ctx, dir, base)
+	if cut > 0 {
+		if err := applyCut(ctx, dir, fmt.Sprintf("refactor: simplify cuts %d added lines", cut)); err != nil {
+			return notSimplified(saveSimplified(path, st), err.Error()), ""
+		}
 	}
-	cut := addedBefore - stagedAdded(ctx, base)
 	st.Runs, st.Last = st.Runs+1, 0
 	st.Added = max(st.Added, addedBefore+st.Cut)
 	if cut <= 0 { // a change that cuts no added code line is not a cut
-		undo()
 		st.At = head
 		return saveSimplified(path, st).line(), ""
-	}
-	if _, err := command(ctx, "git", "commit", "-q", "-m", fmt.Sprintf("refactor: simplify cuts %d added lines", cut)); err != nil {
-		undo()
-		st.Runs--
-		return notSimplified(saveSimplified(path, st), "git commit failed: "+err.Error()), ""
 	}
 	st.At, _ = command(ctx, "git", "rev-parse", "HEAD")
 	st.Cut, st.Last = st.Cut+cut, cut
 	return saveSimplified(path, st).line(), head
 }
 
-// untracked is the files git does not track and does not ignore.
-func untracked(ctx context.Context) []string {
-	out, _ := command(ctx, "git", "ls-files", "--others", "--exclude-standard", "--full-name", ":/")
-	return strings.FieldsFunc(out, func(r rune) bool { return r == '\n' })
+// applyCut commits what is staged in the scratch worktree dir and moves the
+// branch to that commit. It leaves the branch alone when a tracked file
+// changed during the run, or when git cannot fast-forward: someone committed,
+// or wrote a file the cut adds.
+func applyCut(ctx context.Context, dir, msg string) error {
+	if _, err := command(ctx, "git", "-C", dir, "commit", "-q", "-m", msg); err != nil {
+		return fmt.Errorf("git commit failed: %w", err)
+	}
+	commit, err := command(ctx, "git", "-C", dir, "rev-parse", "HEAD")
+	if err != nil {
+		return fmt.Errorf("git rev-parse failed: %w", err)
+	}
+	if _, err := command(ctx, "git", "diff", "--quiet", "HEAD"); err != nil {
+		return errors.New("tracked files changed during the run")
+	}
+	if _, err := command(ctx, "git", "merge", "-q", "--ff-only", commit); err != nil {
+		return fmt.Errorf("the cut does not apply: %w", err)
+	}
+	return nil
 }
 
 // dropCuts resets the branch to before, the commit before the simplify
@@ -160,9 +166,10 @@ func saveSimplified(path string, st simplified) simplified {
 	return st
 }
 
-// cutRun runs claude on simplifyModel in root with the simplify skill in cut
-// mode, under reviewWait and simplifyDollars, and returns what it cost.
-func cutRun(ctx context.Context, root, branch string) (float64, error) {
+// cutRun runs claude on simplifyModel in dir, a scratch worktree of the branch
+// checked out at root, with the simplify skill in cut mode, under reviewWait
+// and simplifyDollars, and returns what it cost.
+func cutRun(ctx context.Context, root, dir, branch string) (float64, error) {
 	settings, err := sdlcOnly(ctx)
 	if err != nil {
 		return 0, err
@@ -176,11 +183,12 @@ func cutRun(ctx context.Context, root, branch string) (float64, error) {
 	defer func() { _ = log.Close() }()
 	prompt := "You are sdlc ship's simplify step, before its make check and pre-push review. No one is watching: ask nothing. " +
 		"Follow this skill in its cut mode. The base is origin/main. Run tests with " + testRun(statedTests(root)) + ". " +
+		"Your working directory is a scratch copy of the branch: change files only there. " +
 		"Commit nothing and push nothing: ship commits what you change.\n\n" + sdlc.SimplifySkill
 	argv := claudeArgv(settings, simplifyModel, simplifyDollars, "--permission-mode", "bypassPermissions",
 		"--disallowedTools", "Bash(git commit:*)", "Bash(git push:*)", "Bash(git reset:*)", "Bash(git checkout:*)")
 	var cost float64
-	err = spawn(ctx, root, argv, prompt, log, func(stream io.Reader) { _, _, cost = narrate(stream, io.Discard) })
+	err = spawn(ctx, dir, argv, prompt, log, func(stream io.Reader) { _, _, cost = narrate(stream, io.Discard) })
 	var exit *exec.ExitError
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
@@ -201,9 +209,9 @@ func addedCode(ctx context.Context, what string) int {
 }
 
 // stagedAdded is the code lines the branch adds against base, its merge
-// base with origin/main, with what is staged.
-func stagedAdded(ctx context.Context, base string) int {
-	stat, _ := command(ctx, "git", "diff", "--numstat", "--no-renames", "--cached", base)
+// base with origin/main, with what is staged in the worktree dir.
+func stagedAdded(ctx context.Context, dir, base string) int {
+	stat, _ := command(ctx, "git", "-C", dir, "diff", "--numstat", "--no-renames", "--cached", base)
 	return sumCode(stat)
 }
 
