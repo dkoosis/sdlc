@@ -149,7 +149,7 @@ type healthFinding struct {
 }
 
 func (h Health) run(ctx context.Context, out io.Writer) (err error) {
-	start := time.Now()
+	start := clockNow()
 	if h.clock != nil {
 		start = h.clock()
 	}

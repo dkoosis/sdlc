@@ -19,6 +19,7 @@ import (
 // fails adds nothing (R98, sdlc-jg91.4).
 func TestHookListsDue(t *testing.T) {
 	w := newWorld(t)
+	now := pinClock(w)
 	vault, lifund := w.dir+"/vault", w.dir+"/vault/projects/lifund"
 	must(t, os.MkdirAll(lifund, 0o755))
 	w.write("vault/projects/lifund/_index.md", "---\nid: aaa111aaa111\n---\n")
@@ -61,7 +62,7 @@ func TestHookListsDue(t *testing.T) {
 		before[name] = shown
 	}
 
-	day := func(d int) string { return time.Now().AddDate(0, 0, d).Format(time.DateOnly) }
+	day := func(d int) string { return now.AddDate(0, 0, d).Format(time.DateOnly) }
 	bet := func(repo string, d int) string {
 		return w.must(repo, "bd", "create", "a bet", "--silent", "-l", "bet", "--defer", day(d),
 			"--metadata", `{"replay":"echo 1","baseline":"1","expected":"2"}`)
@@ -78,6 +79,7 @@ func TestHookListsDue(t *testing.T) {
 		return dir
 	}
 	own, ours, theirs := bet(repo("dk"), -3), bet(repo("lifund"), -2), bet(repo("acme"), -1)
+	bet(w.dir+"/Projects/dk/app", 3) // not yet due by the pinned clock
 	// a client's repo linked into dk's folder is still the client's
 	w.must(w.dir, "ln", "-s", w.dir+"/Projects/acme/app", w.dir+"/Projects/dk/linked")
 	for name, dir := range folders {
