@@ -63,9 +63,9 @@ So that: "bloat": the code a PR adds beyond its task is cut before review and me
 **R84.** (adds) A lintbrush review file MAY list, under `paths:` in its frontmatter, git glob pathspecs of the changed files it reviews; such a file is a specialist, and its `model:` names the model that reads it. sdlc MUST learn every specialist from the installed lintbrush's files and MUST name no language or specialty in `cmd/sdlc/`.
 (source: dk: 316372acdf8b)
 
-So that: "size": a new specialty is one lintbrush file, and sdlc's engine does not grow with it. Check: a grep of `cmd/sdlc/*.go` outside tests finds no specialist's name.
+So that: "bloat": a new specialty is one lintbrush file, and sdlc's engine does not grow with it. Check: a grep of `cmd/sdlc/*.go` outside tests finds no specialist's name.
 
 **R85.** (adds) Before the push of a branch rated medium or high, `sdlc ship` MUST run each specialist whose `paths:` match a file the branch changes against origin/main, as its own read beside the pre-push review, on its file's model. The specialist reads on one PR MUST cost at most $1 in all, and one not run for want of that budget MUST be named in the Pre-push review section. Each specialist MUST get its own line in that section, named `lintbrush:<name>`, in the form `--outcomes` reads, and its P1 and P2 findings MUST refuse the push as the pre-push review's do. A specialist read that fails refuses nothing and says so.
 (source: dk: 316372acdf8b for selection by a diff's paths and the $1 cap; dk said: "yes waive it", 2026-12-19, for AGENTS.md's rework gate on this epic; the line's name, the blocking rule and medium or high only: mine)
 
-So that: "rework": a PR that changes Python, dbt or SQL is read by a reviewer told what goes wrong in that code before it merges. Check: a scenario of `sdlc ship` with a fixture lintbrush holding two specialists.
+So that: "lands as meant": a PR that changes Python, dbt or SQL is read by a reviewer told what goes wrong in that code before it merges. Check: a scenario of `sdlc ship` with a fixture lintbrush holding two specialists.
