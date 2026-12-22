@@ -167,7 +167,7 @@ func bloatIn(ctx context.Context, dir string, start time.Time) string {
 }
 
 // dueReading is the leading reading of the bets and stalled beads past due
-// in every repo (sdlc status --due --count), kept under sdlc's own repo.
+// in every repo (sdlc status --due --count), kept under sdlc's own repo (R101).
 const dueReading = leadPrefix + "bets and stalled beads past due"
 
 // keepDue appends the count of bets and stalled beads past due in every repo

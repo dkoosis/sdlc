@@ -20,7 +20,7 @@ design an inquiry nug. A deferred bead has a date (`bd defer <id> --until
 A change on trial (a hook on half of sessions, a setting, a merged PR
 whose gain shows only weeks on) gets a bet bead: a deferred bead that a
 session knowing nothing of the trial can settle on the day it is due.
-`sdlc status --due` lists it from that day.
+`sdlc status --due` lists it from that day (R99, R100).
 
 - Label `bet`.
 - Deferred until the day the reading is due: `bd defer <id> --until <date>`.

@@ -31,7 +31,7 @@ func pinClock(w *world) time.Time {
 // stalled beads as one number. A stalled bead whose PR merged, in this
 // repo or another, and has no work on its branch since, is listed as owed a
 // close, not as stalled (sdlc-e2rp). It reads bd's fields, never a bead's words
-// (R24, sdlc-jg91.1).
+// (R24, R99, R100, sdlc-jg91.1).
 func TestStatusDue(t *testing.T) {
 	w := newWorld(t)
 	now := pinClock(w)
@@ -156,7 +156,7 @@ exec `+realBd+` "$@"`)
 // TestHealthDueReading: each sdlc health run keeps the count of bets and
 // stalled beads past due in every repo in its readings ledger, as a lead:
 // row under sdlc's own repo; a run where a repo's beads cannot be read
-// keeps the row as not read, with why, and the run carries on (sdlc-jg91.2).
+// keeps the row as not read, with why, and the run carries on (R101, sdlc-jg91.2).
 func TestHealthDueReading(t *testing.T) {
 	w := newWorld(t)
 	now := pinClock(w)
