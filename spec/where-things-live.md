@@ -4,7 +4,7 @@
 
 - It MUST show at session start, after `/clear` and on demand.
 - The whole report, on demand and in the session's context, counts the epic's beads as merged, in review and to build; the banner dk sees at session start does not (R51).
-- At session start, the session's context MUST get the report and nothing else, except as R55 and the next four rules say.
+- At session start, the session's context MUST get the report and nothing else, except as R55, R98 and the next four rules say.
 - At the vault root, the ★ is `dk: daily brief`, linked to today's journal page, no ▶ step shows, and the context MUST also get the daily brief instruction.
 - At the vault root and in the home dir, the context MUST also get each subject's Next line, one line apiece: the folder under `projects/` or `areas/`, the page's nug id, the Next's date and its first sentence, newest first, at most 14 under one heading that says how many of how many show. A face page, a page under `archive/` or `inquiries/`, a page with no Next and one `mnemd page-lines` cannot read in time is left out. The home dir's banner shows nothing, and with no Next listed the hook prints nothing there.
 - The page's notes the context gets (R55) are its Read first links, each as a path or URL Claude can open, and its Owed by dk line, from `mnemd page-lines`; a page with neither adds nothing. dk's banner does not get them: the page holds them for him.
