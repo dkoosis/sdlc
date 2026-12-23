@@ -146,15 +146,19 @@ esac`)
 			}
 		}
 	})
-	t.Run("a phrase the terms avoid on a line a cut adds stops the push", func(t *testing.T) {
+	t.Run("a cut that adds a phrase the terms avoid is dropped", func(t *testing.T) {
 		w := cutWorld(t, 40, "true", helperless+`; echo "then a quick look runs" > notes.md`)
 		w.write("vault/projects/dk/work/terms/review.md", term)
+		head := w.git("rev-parse", "HEAD")
 		got, err := w.sdlc("Ships slim.\n", "ship", "--closes", "none", "--title", "feat: ship slims")
-		if err == nil || !strings.Contains(got, `notes.md:1: "quick look": say review`) {
-			t.Errorf("want the phrase refused, got %v\n%s", err, got)
+		if err != nil || !strings.Contains(got, `notes.md:1: "quick look": say review`) {
+			t.Fatalf("want the phrase named and the branch shipped, got %v\n%s", err, got)
 		}
-		if _, err := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", "--verify", "-q", "slim"); err == nil {
-			t.Error("the branch was pushed")
+		if w.git("rev-parse", "HEAD") != head || w.must(w.dir, "git", "--git-dir=origin.git", "rev-parse", "slim") != head {
+			t.Errorf("the cut stands or was pushed:\n%s", got)
+		}
+		if b := body(w); !strings.Contains(b, "; cuts dropped, they add a phrase the project's terms avoid\n") {
+			t.Errorf("the section lacks the cuts-dropped line:\n%s", b)
 		}
 	})
 	t.Run("a claude that exits 1 leaves the branch as it was", func(t *testing.T) {

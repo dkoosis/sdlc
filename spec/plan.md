@@ -34,7 +34,7 @@ So that: "lands as meant": a model that did not write the title catches one that
 **R37.** A project's words MUST be its term nugs, `projects/dk/<repo>/terms/<word>.md` in the vault, one per word: the word, one line of meaning, and an `Avoid:` line of phrases wrong in every context. No file in the repo copies them.
 
 - The pre-push review and the sweep's builder MUST get the project's terms, one line each.
-- `sdlc ship` MUST refuse, before simplify and `make check` run and again after a simplify cut, a push whose added Markdown lines hold an `Avoid:` phrase, naming the file, line, phrase and term, unless a `--despite` on the phrase declines it. Code is not checked: a code file, a code span or a fenced block. Nor is a phrase that is itself a term's word. The review's prompt carries the terms for code.
+- `sdlc ship` MUST drop a simplify cut that adds an `Avoid:` phrase, and MUST refuse, before simplify and `make check` run, a push whose added Markdown lines hold an `Avoid:` phrase, naming the file, line, phrase and term, unless a `--despite` on the phrase declines it. Code is not checked: a code file, a code span or a fenced block. Nor is a phrase that is itself a term's word. The review's prompt carries the terms for code.
 - A diff ship cannot read refuses nothing and says so; a project with no terms folder is not checked.
 - An agent MAY make a term, tagged `proposed`, and use it at once; dk endorses it by removing the tag.
 

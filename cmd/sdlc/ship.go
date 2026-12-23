@@ -131,10 +131,12 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	if _, err := command(ctx, "git", "diff", "--quiet", "HEAD"); err != nil && cutFrom == "" {
 		return errors.New("not shipped: tracked files changed since this ship began, and are left as they are: commit or undo the changes, then ship again")
 	}
-	if cutFrom != "" { // the cut may add lines
-		if err := s.checkWords(ctx, out); err != nil {
+	if cutFrom != "" && s.checkWords(ctx, out) != nil { // the branch's own lines passed, so the cut added the phrase
+		fmt.Fprintln(out, "simplify: the cuts add a phrase the project's terms avoid, so they are dropped")
+		if cutLine, err = dropCuts(ctx, branch, cutFrom, "they add a phrase the project's terms avoid"); err != nil {
 			return err
 		}
+		cutFrom = ""
 	}
 	if s.NoCheck {
 		fmt.Fprintln(out, "make check skipped (--no-check): CI runs it")
