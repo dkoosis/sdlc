@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -181,6 +183,24 @@ func avoided(diff string, ts []term) []hit {
 		}
 	}
 	return hits
+}
+
+// checkWords refuses the ship when a line the branch adds to origin/main
+// holds a phrase the project's terms avoid (vocabulary).
+func (s Ship) checkWords(ctx context.Context, out io.Writer) error {
+	ts := projectTerms(ctx, s.vault)
+	if len(ts) == 0 {
+		return nil
+	}
+	diff, err := command(ctx, "git", "diff", "-U0", "--no-color", "--no-ext-diff", "origin/main...HEAD")
+	said, refused := s.vocabulary(diff, err, ts)
+	if err := write(out, said); err != nil {
+		return err
+	}
+	if refused {
+		return errors.New("not shipped: an added line holds a phrase the project's terms avoid: say the term, or ship again with --despite '<phrase>: <why it stands>'")
+	}
+	return nil
 }
 
 // vocabulary is what ship says of the Avoid phrases on the lines the
