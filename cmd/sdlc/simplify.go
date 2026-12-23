@@ -135,12 +135,13 @@ func applyCut(ctx context.Context, dir, msg string) error {
 // dropCuts resets the branch to before, the commit before the simplify
 // commit, when make check failed on the cut or did not run on it, or the
 // cut adds a phrase the terms avoid, and keeps the run with 0 cut; why ends
-// its line.
+// its line. An edit made since is kept; one to a file the cut changed stops
+// the drop.
 func dropCuts(ctx context.Context, branch, before, why string) (string, error) {
 	path := reviewPath(branch, ".simplified")
 	var st simplified
 	_ = readJSON(path, &st)
-	if _, err := command(ctx, "git", "reset", "-q", "--hard", before); err != nil {
+	if _, err := command(ctx, "git", "reset", "-q", "--keep", before); err != nil {
 		return "", fmt.Errorf("not shipped: the simplify commit could not be dropped: %w", err)
 	}
 	st.Cut -= st.Last

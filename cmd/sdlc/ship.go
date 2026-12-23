@@ -123,7 +123,8 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	if err := bumpPlugins(ctx, root); err != nil {
 		return err
 	}
-	if err := s.checkWords(ctx, out); err != nil { // before simplify's model call and make check
+	ts := projectTerms(ctx, s.vault)                   // read once, so a term added while simplify runs waits for the next ship
+	if err := s.checkWords(ctx, out, ts); err != nil { // before simplify's model call and make check
 		return err
 	}
 	cutLine, cutFrom := simplify(ctx, out, root, branch, s.NoCheck)
@@ -131,7 +132,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	if _, err := command(ctx, "git", "diff", "--quiet", "HEAD"); err != nil && cutFrom == "" {
 		return errors.New("not shipped: tracked files changed since this ship began, and are left as they are: commit or undo the changes, then ship again")
 	}
-	if cutFrom != "" && s.checkWords(ctx, out) != nil { // the branch's own lines passed, so the cut added the phrase
+	if cutFrom != "" && s.checkWords(ctx, out, ts) != nil { // the branch's own lines passed, so the cut added the phrase
 		fmt.Fprintln(out, "simplify: the cuts add a phrase the project's terms avoid, so they are dropped")
 		if cutLine, err = dropCuts(ctx, branch, cutFrom, "they add a phrase the project's terms avoid"); err != nil {
 			return err

@@ -84,6 +84,21 @@ esac`)
 			t.Errorf("the section lacks the cuts-dropped line:\n%s", b)
 		}
 	})
+	t.Run("dropping a cut keeps an edit made while ship runs", func(t *testing.T) {
+		w := cutWorld(t, 40, `cat notes.txt >> "$$WORLD/seen"; echo mine > notes.txt; grep -q helper cmd/x.go`, helperless)
+		w.write("work/notes.txt", "old\n")
+		w.git("add", "notes.txt")
+		w.git("commit", "-q", "-m", "notes")
+		head := w.git("rev-parse", "HEAD")
+		got, _ := w.sdlc("Ships slim.\n", "ship", "--closes", "none", "--title", "feat: ship slims")
+		if w.git("rev-parse", "HEAD") != head {
+			t.Errorf("the cut stands:\n%s", got)
+		}
+		// make check runs again once the cut is dropped, so read what the drop left from its own run
+		if b, _ := os.ReadFile(w.dir + "/seen"); string(b) != "old\nmine\n" {
+			t.Errorf("the second make check saw notes.txt as %q, want the edit kept\n%s", b, got)
+		}
+	})
 	t.Run("a ship with --no-check runs no cut", func(t *testing.T) {
 		w := cutWorld(t, 40, "true", helperless)
 		head := w.git("rev-parse", "HEAD")
