@@ -132,22 +132,28 @@ func applyCut(ctx context.Context, dir, msg string) error {
 	return nil
 }
 
+// errEdited is a ship that stops on an edit made while it ran.
+var errEdited = errors.New("not shipped: tracked files changed since this ship began, and are left as they are: commit or undo the changes, then ship again")
+
 // dropCuts resets the branch to before, the commit before the simplify
 // commit, when make check failed on the cut or did not run on it, or the
 // cut adds a phrase the terms avoid, and keeps the run with 0 cut; why ends
-// its line. An edit made since is kept; one to a file the cut changed stops
-// the drop.
+// its line. An edit made since is kept and stops the ship; one to a file the
+// cut changed stops the drop too.
 func dropCuts(ctx context.Context, branch, before, why string) (string, error) {
 	path := reviewPath(branch, ".simplified")
 	var st simplified
 	_ = readJSON(path, &st)
 	if _, err := command(ctx, "git", "reset", "-q", "--keep", before); err != nil {
-		return "", fmt.Errorf("not shipped: the simplify commit could not be dropped: %w", err)
+		return "", fmt.Errorf("not shipped: the simplify commit is still on the branch: %w; commit or undo your edits, then git reset --keep %s to drop it", err, before)
 	}
 	st.Cut -= st.Last
 	st.Last = 0
 	st.At = before
 	st = saveSimplified(path, st)
+	if _, err := command(ctx, "git", "diff", "--quiet", "HEAD"); err != nil { // make check would read what the push does not send
+		return "", errEdited
+	}
 	return st.line() + "; cuts dropped, " + why, nil
 }
 

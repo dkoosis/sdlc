@@ -84,21 +84,28 @@ esac`)
 			t.Errorf("the section lacks the cuts-dropped line:\n%s", b)
 		}
 	})
-	t.Run("dropping a cut keeps an edit made while ship runs", func(t *testing.T) {
-		w := cutWorld(t, 40, `cat notes.txt >> "$$WORLD/seen"; echo mine > notes.txt; grep -q helper cmd/x.go`, helperless)
-		w.write("work/notes.txt", "old\n")
-		w.git("add", "notes.txt")
-		w.git("commit", "-q", "-m", "notes")
-		head := w.git("rev-parse", "HEAD")
-		got, _ := w.sdlc("Ships slim.\n", "ship", "--closes", "none", "--title", "feat: ship slims")
-		if w.git("rev-parse", "HEAD") != head {
-			t.Errorf("the cut stands:\n%s", got)
-		}
-		// make check runs again once the cut is dropped, so read what the drop left from its own run
-		if b, _ := os.ReadFile(w.dir + "/seen"); string(b) != "old\nmine\n" {
-			t.Errorf("the second make check saw notes.txt as %q, want the edit kept\n%s", b, got)
-		}
-	})
+	// make check would read the edit and the push would not send it
+	for _, c := range []struct{ name, file, says string }{
+		{"a file the cut left alone", "notes.txt", "not shipped: tracked files changed since this ship began"},
+		{"a file the cut changed", "cmd/x.go", "then git reset --keep "},
+	} {
+		t.Run("an edit made while ship runs is kept and stops the ship when a cut is dropped: "+c.name, func(t *testing.T) {
+			w := cutWorld(t, 40, "echo mine >> "+c.file+"; grep -q helper cmd/x.go", helperless)
+			w.write("work/notes.txt", "old\n")
+			w.git("add", "notes.txt")
+			w.git("commit", "-q", "-m", "notes")
+			got, err := w.sdlc("Ships slim.\n", "ship", "--closes", "none", "--title", "feat: ship slims")
+			if err == nil || !strings.Contains(got, c.says) {
+				t.Errorf("want %q, got %v\n%s", c.says, err, got)
+			}
+			if b, _ := os.ReadFile(w.work + "/" + c.file); !strings.HasSuffix(string(b), "mine\n") {
+				t.Errorf("the edit is gone: %q", b)
+			}
+			if _, err := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", "--verify", "-q", "slim"); err == nil {
+				t.Error("the branch was pushed")
+			}
+		})
+	}
 	t.Run("a ship with --no-check runs no cut", func(t *testing.T) {
 		w := cutWorld(t, 40, "true", helperless)
 		head := w.git("rev-parse", "HEAD")

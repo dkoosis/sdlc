@@ -130,7 +130,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	cutLine, cutFrom := simplify(ctx, out, root, branch, s.NoCheck)
 	// someone edited since the check above; a cut is applied only on a clean tree, so none is on the branch
 	if _, err := command(ctx, "git", "diff", "--quiet", "HEAD"); err != nil && cutFrom == "" {
-		return errors.New("not shipped: tracked files changed since this ship began, and are left as they are: commit or undo the changes, then ship again")
+		return errEdited
 	}
 	if cutFrom != "" && s.checkWords(ctx, out, ts) != nil { // the branch's own lines passed, so the cut added the phrase
 		fmt.Fprintln(out, "simplify: the cuts add a phrase the project's terms avoid, so they are dropped")
