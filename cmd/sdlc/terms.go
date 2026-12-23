@@ -186,9 +186,8 @@ func avoided(diff string, ts []term) []hit {
 }
 
 // checkWords refuses the ship when a line the branch adds to origin/main
-// holds a phrase the project's terms avoid (vocabulary).
-func (s Ship) checkWords(ctx context.Context, out io.Writer) error {
-	ts := projectTerms(ctx, s.vault)
+// holds a phrase ts, the project's terms, avoid (vocabulary).
+func (s Ship) checkWords(ctx context.Context, out io.Writer, ts []term) error {
 	if len(ts) == 0 {
 		return nil
 	}
