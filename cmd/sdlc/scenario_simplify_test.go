@@ -129,6 +129,34 @@ esac`)
 			t.Errorf("the section does not count the new file's lines:\n%s", b)
 		}
 	})
+	const term = "# review\n\nA reader judges it.\n\nAvoid: quick look\n"
+	t.Run("a phrase the terms avoid stops the ship before simplify and make check", func(t *testing.T) {
+		w := cutWorld(t, 40, `touch "$$WORLD/checked"`, helperless)
+		w.write("vault/projects/dk/work/terms/review.md", term)
+		w.write("work/notes.md", "then a quick look runs\n")
+		w.git("add", "notes.md")
+		w.git("commit", "-q", "-m", "notes")
+		got, err := w.sdlc("Ships slim.\n", "ship", "--closes", "none", "--title", "feat: ship slims")
+		if err == nil || !strings.Contains(got, `notes.md:1: "quick look": say review`) {
+			t.Errorf("want the phrase refused, got %v\n%s", err, got)
+		}
+		for _, ran := range []string{"/simplify-argv", "/checked"} {
+			if _, err := os.Stat(w.dir + ran); err == nil {
+				t.Errorf("the ship left %s, so it ran the step before it refused", ran)
+			}
+		}
+	})
+	t.Run("a phrase the terms avoid on a line a cut adds stops the push", func(t *testing.T) {
+		w := cutWorld(t, 40, "true", helperless+`; echo "then a quick look runs" > notes.md`)
+		w.write("vault/projects/dk/work/terms/review.md", term)
+		got, err := w.sdlc("Ships slim.\n", "ship", "--closes", "none", "--title", "feat: ship slims")
+		if err == nil || !strings.Contains(got, `notes.md:1: "quick look": say review`) {
+			t.Errorf("want the phrase refused, got %v\n%s", err, got)
+		}
+		if _, err := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", "--verify", "-q", "slim"); err == nil {
+			t.Error("the branch was pushed")
+		}
+	})
 	t.Run("a claude that exits 1 leaves the branch as it was", func(t *testing.T) {
 		w := cutWorld(t, 40, "true", helperless+`; echo x > cmd/y.go; echo mine > "$WORLD/work/mine.txt"; exit 1`)
 		head := w.git("rev-parse", "HEAD")

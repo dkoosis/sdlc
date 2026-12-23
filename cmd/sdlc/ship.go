@@ -123,10 +123,18 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	if err := bumpPlugins(ctx, root); err != nil {
 		return err
 	}
+	if err := s.checkWords(ctx, out); err != nil { // before simplify's model call and make check
+		return err
+	}
 	cutLine, cutFrom := simplify(ctx, out, root, branch, s.NoCheck)
 	// someone edited since the check above; a cut is applied only on a clean tree, so none is on the branch
 	if _, err := command(ctx, "git", "diff", "--quiet", "HEAD"); err != nil && cutFrom == "" {
 		return errors.New("not shipped: tracked files changed since this ship began, and are left as they are: commit or undo the changes, then ship again")
+	}
+	if cutFrom != "" { // the cut may add lines
+		if err := s.checkWords(ctx, out); err != nil {
+			return err
+		}
 	}
 	if s.NoCheck {
 		fmt.Fprintln(out, "make check skipped (--no-check): CI runs it")
@@ -153,14 +161,6 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	}
 	if err := s.tickedClauses(ctx, out, root, branch, ticked); err != nil {
 		return err
-	}
-	ts := projectTerms(ctx, s.vault)
-	if len(ts) > 0 {
-		diff, err := command(ctx, "git", "diff", "-U0", "--no-color", "--no-ext-diff", "origin/main...HEAD")
-		said, refused := s.vocabulary(diff, err, ts)
-		if werr := write(out, said); refused || werr != nil {
-			return cmp.Or(werr, errors.New("not shipped: an added line holds a phrase the project's terms avoid: say the term, or ship again with --despite '<phrase>: <why it stands>'"))
-		}
 	}
 	var clauses []string
 	var loose, words strings.Builder
