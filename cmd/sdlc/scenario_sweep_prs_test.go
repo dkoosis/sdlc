@@ -743,7 +743,7 @@ func TestScenarioSweepConflictGoesToBuilder(t *testing.T) {
 // conflict, or a target that does not rebuild the file, goes to a builder in
 // a clean worktree (sdlc-svc7).
 func TestScenarioSweepRebuildsGeneratedFiles(t *testing.T) {
-	const attrs, regen = "gen.lock sdlc-regen=lock\n", "cat src/* > gen.lock"
+	const attrs, regen = "gen.lock sdlc-regen=lock\nnew.lock sdlc-regen=lock\n", "cat src/* > gen.lock; cp gen.lock new.lock"
 	for name, c := range map[string]struct {
 		attrs, target, ci string
 		source            bool // main changes a source feat changes too
@@ -756,6 +756,7 @@ func TestScenarioSweepRebuildsGeneratedFiles(t *testing.T) {
 		"target fails":     {attrs: attrs, target: "echo x > gen.lock; echo y > src/a; touch new; exit 1", want: "#5 feat: x: rebasing it onto main\n#5: its generated files are not rebuilt, so a builder rebases it: make lock failed"},
 		"markers left":     {attrs: attrs, target: "true", want: "#5 feat: x: rebasing it onto main\n#5: its generated files are not rebuilt, so a builder rebases it: make lock left conflict markers in gen.lock\n"},
 		"changes a source": {attrs: attrs, target: regen + "; echo y > src/a", want: "#5 feat: x: rebasing it onto main\n#5: its generated files are not rebuilt, so a builder rebases it: make lock changed src/a, which is not marked sdlc-regen\n"},
+		"adds a file":      {attrs: attrs, target: regen + "; touch stray", want: "#5 feat: x: rebasing it onto main\n#5: its generated files are not rebuilt, so a builder rebases it: make lock changed stray, which is not marked sdlc-regen\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -821,6 +822,9 @@ esac
 			w.git("fetch", "-q", "origin")
 			if lock := w.git("show", "origin/feat:gen.lock"); lock != "a\nb\nc\nd" {
 				t.Errorf("gen.lock on the pushed branch is %q, want it built from every source", lock)
+			}
+			if lock := w.git("show", "origin/feat:new.lock"); lock != "a\nb\nc\nd" { // main never had it
+				t.Errorf("new.lock on the pushed branch is %q, want it built from every source", lock)
 			}
 			if n := w.git("rev-list", "--count", "origin/main..origin/feat"); n != "2" || w.git("merge-base", "origin/main", "origin/feat") != w.git("rev-parse", "origin/main") {
 				t.Errorf("feat is %s commits on main, want its 2 rebased", n)

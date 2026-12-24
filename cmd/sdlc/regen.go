@@ -127,12 +127,18 @@ func (s Sweep) rebaseGenerated(ctx context.Context, dir, log string) (rebuilt []
 		if err != nil {
 			return nil, err
 		}
+		// the worktree was new, so a file git does not track is the target's
+		added, err := git("ls-files", "-z", "--others", "--exclude-standard")
+		if err != nil {
+			return nil, err
+		}
+		wrote = append(wrote, strings.FieldsFunc(added, func(r rune) bool { return r == 0 })...)
 		if _, other, err = regenTargets(ctx, dir, wrote); err != nil {
 			return nil, err
 		} else if other != "" {
 			return nil, fmt.Errorf("make %s changed %s, which is not marked %s", strings.Join(targets, " "), other, regenAttr)
 		}
-		if _, err := git("add", "-u"); err != nil {
+		if _, err := git("add", "-A"); err != nil {
 			return nil, err
 		}
 	}
