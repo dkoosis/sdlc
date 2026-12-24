@@ -1501,10 +1501,12 @@ func (s Sweep) stop(out io.Writer, head, why string) error {
 }
 
 // fix runs the builder on p's branch, in its worktree, to take fixPrompt's
-// task, and waits for CI on what was pushed; it prints doing once the
-// builder has its slot, unless s.oneFix leaves that CI to the build's later
+// task, but for a conflict in generated files alone, which regenerate takes,
+// and waits for CI on what was pushed; it prints doing once the builder has
+// its slot, unless s.oneFix leaves that CI to the build's later
 // passes. It returns why it could not; errLeft's text when the builder left
-// changes, and errNoSlot's when no slot freed by the sweep's end.
+// changes, errNoSlot's when no slot freed by the sweep's end, and errOldHead's
+// when GitHub does not show what regenerate pushed.
 func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) string {
 	n := strconv.Itoa(p.Number)
 	// the lock is the one build takes for this branch's worktree, so two
@@ -1563,6 +1565,21 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) strin
 	stops, onTop := fixStops(ctx, dir)
 	if stops >= 2 {
 		return "stopped twice; fix it in a session"
+	}
+	if p.Mergeable == conflicting {
+		done, err := s.regenerate(ctx, out, p, dir)
+		if done { // the worktree is the sweep's to take again, as after a builder
+			markBuilder(context.WithoutCancel(ctx), dir, "pr-"+n, true)
+		}
+		if err != nil {
+			return err.Error()
+		}
+		if done {
+			if !s.oneFix {
+				s.watchCI(ctx, n)
+			}
+			return ""
+		}
 	}
 	_, prompt := fixPrompt(p, limitsPrompt(s.Minutes, s.Dollars), statedTests(dir)...)
 	if onTop {
@@ -1971,6 +1988,8 @@ step:
 				return said(outcomeLeft, "stopped: "+fail)
 			} else if fail == errNoSlot.Error() { // not dk's call (sdlc-vcgj)
 				return said("waiting", "waiting: "+fail+", until the sweep's time was up; its next pass answers it")
+			} else if fail == errOldHead.Error() { // its new head's CI is a later pass's
+				return said("waiting", "waiting: "+fail)
 			} else if stopOf(fail) == usageLimit { // nor is this
 				return said("waiting", "waiting: "+fail)
 			} else if fail != "" {

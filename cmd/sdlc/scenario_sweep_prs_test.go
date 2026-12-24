@@ -737,6 +737,98 @@ func TestScenarioSweepConflictGoesToBuilder(t *testing.T) {
 	}
 }
 
+// A PR whose rebase conflicts only in files marked sdlc-regen is rebased by
+// the sweep, which runs their make target at each commit that conflicts, and
+// merges once CI has run on the rebased commit, with no builder. Any other
+// conflict, or a target that does not rebuild the file, goes to a builder in
+// a clean worktree (sdlc-svc7).
+func TestScenarioSweepRebuildsGeneratedFiles(t *testing.T) {
+	const attrs, regen = "gen.lock sdlc-regen=lock\n", "cat src/* > gen.lock"
+	for name, c := range map[string]struct {
+		attrs, target, ci string
+		source            bool // main changes a source feat changes too
+		want              string
+	}{
+		"regenerated":      {attrs: attrs, target: regen, ci: "SUCCESS", want: "#5 feat: x: rebasing it onto main\n#5: rebased and pushed with no builder; rebuilt gen.lock\n#5 feat: x: merged\n"},
+		"CI then fails":    {attrs: attrs, target: regen, ci: "FAILURE", want: "#5 feat: x: rebasing it onto main\n#5: rebased and pushed with no builder; rebuilt gen.lock\n#5 feat: x: fixing its CI\n"},
+		"not marked":       {attrs: "gen.lock sdlc-regen\n", target: regen},
+		"another file":     {attrs: attrs, target: regen, source: true},
+		"target fails":     {attrs: attrs, target: "echo x > gen.lock; echo y > src/a; touch new; exit 1", want: "#5 feat: x: rebasing it onto main\n#5: its generated files are not rebuilt, so a builder rebases it: make lock failed"},
+		"markers left":     {attrs: attrs, target: "true", want: "#5 feat: x: rebasing it onto main\n#5: its generated files are not rebuilt, so a builder rebases it: make lock left conflict markers in gen.lock\n"},
+		"changes a source": {attrs: attrs, target: regen + "; echo y > src/a", want: "#5 feat: x: rebasing it onto main\n#5: its generated files are not rebuilt, so a builder rebases it: make lock changed src/a, which is not marked sdlc-regen\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			commit := func(files ...string) {
+				for i := 0; i < len(files); i += 2 {
+					w.write("work/"+files[i], files[i+1])
+				}
+				w.git("add", "-A")
+				w.git("commit", "-q", "-m", files[0])
+			}
+			commit("src/a", "a\n", "gen.lock", "a\n", ".gitattributes", c.attrs, "Makefile", "lock:\n\t"+c.target+"\n")
+			w.git("push", "-q", "origin", "main")
+			w.git("switch", "-q", "-c", "feat")
+			commit("src/b", "b\n", "gen.lock", "a\nb\n") // each of the two conflicts
+			commit("src/c", "c\n", "gen.lock", "a\nb\nc\n")
+			w.git("push", "-q", "-u", "origin", "feat")
+			old := w.git("rev-parse", "HEAD")
+			w.git("switch", "-q", "main")
+			if c.source {
+				commit("src/b", "main\n", "gen.lock", "a\nmain\n")
+			} else {
+				commit("src/d", "d\n", "gen.lock", "a\nd\n")
+			}
+			w.git("push", "-q", "origin", "main")
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+			w.write("gh/ci", c.ci)
+			// GitHub: green and in conflict at the old head; at a new one, no
+			// conflict, and what CI said there once it was watched
+			view := strings.Replace(pull(5, ""), "{", `{"headRefOid":"$at","mergeable":"$m",`, 1)
+			view = strings.ReplaceAll(strings.Replace(view, "SUCCESS", "$ci", 1), `"`, `\"`)
+			w.script("gh", `case "$1 $2" in
+"pr view") at=$(git ls-remote origin refs/heads/feat | cut -f1); m=CONFLICTING ci=SUCCESS
+  [ "$at" = `+old+` ] || { m=MERGEABLE; ci=FAILURE; [ -e "$WORLD/watched" ] && ci=$(cat "$WORLD/gh/ci"); }
+  echo "`+view+`"; exit 0;;
+"pr checks") echo watched >> "$WORLD/watched";;
+esac
+`+fakes["gh"])
+			w.script("claude", noPlugins+"cat > /dev/null\n{ git status --porcelain; git rev-parse HEAD; } >> \"$WORLD/builder\"\n")
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			if c.want == "" { // as for any conflict
+				c.want = "#5 feat: x: rebasing it onto main\n#5 feat: x: rebasing it onto main\n"
+			}
+			if err != nil || !strings.HasPrefix(got+"\n", c.want) {
+				t.Fatalf("got %v\n%s\nwant\n%s", err, got, c.want)
+			}
+			if strings.Contains(w.git("worktree", "list"), "sdlc-regen-") {
+				t.Error("the rebase's own worktree is left")
+			}
+			builder, _ := os.ReadFile(w.dir + "/builder")
+			if c.ci == "" {
+				if !strings.HasPrefix(string(builder), old+"\n") {
+					t.Errorf("the builder's worktree was not clean at the PR's head %s:\n%s", old, builder)
+				}
+				if at := w.git("ls-remote", "origin", "refs/heads/feat"); !strings.HasPrefix(at, old) {
+					t.Errorf("the sweep pushed feat: %s", at)
+				}
+				return
+			}
+			if merged := c.ci == "SUCCESS"; strings.Contains(w.calls(), "pr merge") != merged || (len(builder) == 0) != merged {
+				t.Errorf("want merged with no builder: %v; the builder saw %q; calls:\n%s", merged, builder, w.calls())
+			}
+			w.git("fetch", "-q", "origin")
+			if lock := w.git("show", "origin/feat:gen.lock"); lock != "a\nb\nc\nd" {
+				t.Errorf("gen.lock on the pushed branch is %q, want it built from every source", lock)
+			}
+			if n := w.git("rev-list", "--count", "origin/main..origin/feat"); n != "2" || w.git("merge-base", "origin/main", "origin/feat") != w.git("rev-parse", "origin/main") {
+				t.Errorf("feat is %s commits on main, want its 2 rebased", n)
+			}
+		})
+	}
+}
+
 // A PR brought up to main may show no check at first: gh pr checks says so
 // and exits, and the sweep waits for the check to show and finish, then
 // merges the PR, not leaves it waiting (sdlc-bxi).
