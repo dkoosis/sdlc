@@ -82,6 +82,7 @@ func TestActionsSpent(t *testing.T) {
 		stops                bool
 	}{
 		{"all of it spent", hardBudget, actionsUsage(50), true},
+		{"spent in many small charges", hardBudget, `{"usageItems":[{"product":"actions","netAmount":49}` + strings.Repeat(`,{"product":"actions","netAmount":0.01}`, 100) + `]}`, true},
 		{"overspent", hardBudget, actionsUsage(51), true},
 		{"a little left", hardBudget, actionsUsage(49.5), false},
 		{"not a hard stop", with(`"prevent_further_usage":true`, `"prevent_further_usage":false`), actionsUsage(55), false},

@@ -64,7 +64,7 @@ func actionsSpent(ctx context.Context, last string) string {
 	if err != nil {
 		return last
 	}
-	if limit <= 0 || spent < limit { // a limit of 0 is no budget
+	if limit <= 0 || spent < limit-0.005 { // a limit of 0 is no budget; half a cent covers the sum's rounding
 		return ""
 	}
 	return fmt.Sprintf("$%.2f spent of the organization's $%.2f GitHub Actions budget this month: GitHub refuses its jobs until the budget is raised or the month ends", spent, limit)
