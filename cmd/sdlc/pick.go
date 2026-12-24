@@ -44,8 +44,8 @@ func slow(note string) bool {
 // closeMergedBeads closes each bead a merged PR closes, as the report does,
 // so a PR dk merged on GitHub since the last banner is not built again
 // (sdlc-sow.21). unclosed is those bd did not close, as over an open child
-// or blocker: the sweep must not build them again, and builds the others
-// (sdlc-651u). When gh or bd cannot say which beads merged, it says why and
+// or blocker, or as its PR left a clause unticked (waitsFor): the sweep
+// must not build them again, and builds the others (sdlc-651u). When gh or bd cannot say which beads merged, it says why and
 // nothing is built: one of them would be built again. Given an id, it
 // reads only the merged PRs of inScope's beads, and closes only those.
 func closeMergedBeads(ctx context.Context, id string) (said []string, unclosed map[string]bool, err error) {
@@ -69,7 +69,16 @@ func closeMergedBeads(ctx context.Context, id string) (said []string, unclosed m
 			return !slices.ContainsFunc(closes(p.Body), func(c string) bool { return in[c] })
 		})
 	}
-	said, unclosed, ok := closeMerged(ctx, merged, open)
+	freeReopened(ctx, open)
+	said, kept, ok := closeMerged(ctx, merged, open)
+	unclosed = map[string]bool{}
+	maps.Copy(unclosed, kept)
+	for i := range open { // one whose PR merged before those mergedPRs reads
+		if w := waitsFor(open[i]); w != "" && !unclosed[open[i].ID] && !slices.ContainsFunc(said, func(l string) bool { return strings.HasPrefix(l, "closed "+open[i].ID+":") }) {
+			said = append(said, staysUntil("", open[i].ID, w))
+			unclosed[open[i].ID] = true
+		}
+	}
 	if !ok {
 		return said, unclosed, errors.New("a merged PR's bead is still open")
 	}
@@ -573,6 +582,8 @@ func (p picks) why(b bead, inEpic bool) (string, int) {
 	switch bp := prFor(p.prs, b.ID); {
 	case bp != nil:
 		return "in PR " + bp.ref(), localPR(bp)
+	case waitsFor(b) != "":
+		return parked, 0
 	case p.st.unclosed[b.ID]:
 		return "merged, not closed", 0
 	case needsDK(b):

@@ -22,7 +22,8 @@ import (
 // section and Closes lines it wrote, so the PR's own body may be given back
 // (sdlc-ofbz); given none, it replaces the body's
 // Pre-push review section and, when --closes names beads other than
-// those it closes, its Closes lines. It pushes nothing while make check fails
+// those it closes, its Closes lines. A PR whose bead is labelled dk-reads
+// opens with a line that holds it for dk (dkReadsLine). It pushes nothing while make check fails
 // or a test a ticked clause names fails (clauseTests), or passes on
 // origin/main though the branch adds or changes it (redFirst), or a line it
 // adds holds a phrase the project's terms avoid (vocabulary), or a pre-push review
@@ -198,6 +199,15 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 			body = withCloses(closesLine.ReplaceAllString(cmp.Or(body, open[0].Body), ""), closes)
 		}
 	}
+	if slices.ContainsFunc(judge, func(b bead) bool { return slices.Contains(b.Labels, dkReads) }) {
+		now := body
+		if now == "" { // only a re-ship leaves the open PR's body as it is
+			now = open[0].Body
+		}
+		if holdLine(now) == "" {
+			body = dkReadsLine + "\n\n" + now
+		}
+	}
 	if len(open) > 0 { // #689 on mnemd merged while its ship ran
 		if p, _ := finished(ctx, branch, open[0].Number); p.State == prMerged { // a gh error here stops nothing: the push goes
 			return fmt.Errorf("not shipped: #%d merged while this ship ran: the commit is kept; put it on a new branch from origin/main", p.Number)
@@ -268,6 +278,15 @@ func shipped(ctx context.Context, branch string, rated pr) string {
 	n, _ := prNext([]pr{requested(ctx, p)}, benched(time.Now()))
 	return said + stepLine(n.stage, n.why, n.do, plain, 1000)
 }
+
+// dkReads is the label of a bead whose PR dk has said he wants to read before
+// it merges.
+const dkReads = "dk-reads"
+
+// dkReadsLine opens the PR body of a bead labelled dkReads, so sdlc merge
+// holds the PR for him (holdLine). Its words stay the same at every ship, as his go
+// is on them (dkSaid).
+const dkReadsLine = "Do not merge until dk has read this PR."
 
 // withSection is body with its Pre-push review section's text, up to the
 // next blank line, replaced by section; "" when body has no Pre-push

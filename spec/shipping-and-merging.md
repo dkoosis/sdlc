@@ -11,7 +11,8 @@
 - It MUST refuse a PR closed unmerged.
 - When it refuses, it MUST say why and change nothing but the update and the rerun above.
 - It MUST NOT merge again a PR already merged outside sdlc.
-- After the merge, or on a PR found already merged, it MUST close the beads the PR closes, fast-forward main, and in sdlc's own repo refresh the installed plugin.
+- After the merge, or on a PR found already merged, it MUST close each bead the PR closes whose clauses are all ticked, fast-forward main, and in sdlc's own repo refresh the installed plugin.
+- When the PR's body leaves one of the bead's acceptance clauses unticked, as one only a deploy can make true, the merge MUST keep that bead open instead, print the clause, comment it once on the bead and end the claim on it, as a newer PR that leaves the same clause unticked does with no second comment. A PR that closes several beads holds open only those whose own box it leaves unticked; a clause two of them share word for word, ticked once and unticked once, holds both, as the body does not say whose box is whose. A later sweep MUST NOT close that bead for its merged PR or start a builder on it, however long ago the PR merged, and MUST say what it waits for; the bead closes when a person closes it, or when a newer PR that ticks every clause merges, and one closed and then reopened MAY be built again. A Replay line does not count, as the sweep runs it before the merge (sdlc-6fht; `TestScenarioMergeKeepsBeadOverUntickedClause`, `TestScenarioMergeClosesBeadBesideUntickedOne`).
 - One of those steps failing MUST NOT stop the others.
 
 So that: "dk's attention": a green, answered PR merges without dk, even when other merges put it behind main, and only a PR he reviews reaches him, after its bot.
@@ -29,6 +30,7 @@ So that: "dk's attention": a green, answered PR merges without dk, even when oth
 - It MUST NOT wait for CI or a review.
 - Run again on a branch whose PR is open, it MUST push to that PR.
 - Run again on such a branch with a body, it MUST check the body the same way and replace the PR's body.
+- When a bead the PR closes has the label `dk-reads`, for a merge dk has said he wants to read first, the PR's body MUST open with a line that says not to merge, at the first ship and at each later one, so `sdlc merge` and the sweep leave the PR for dk until his go (R14). A do-not-merge line the body already opens with stands in its place.
 
 So that: "dk's attention": one call ships without walking git by hand, and every PR body reads the same way for dk.
 

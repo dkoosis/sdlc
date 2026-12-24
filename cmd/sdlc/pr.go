@@ -517,8 +517,9 @@ func unansweredMerged(prs []mergedPR, now time.Time) []string {
 
 // closeMerged closes each bead a merged PR closes and bd still holds open,
 // naming the PR, one line each. unclosed is the beads bd did not close,
-// each said with what settles it (staysOpen); ok is false when a PR could
-// not be read or noted, so which beads it closes is not settled. sdlc
+// each said with what settles it (staysOpen), or with the clause its PR
+// left unticked (unmet); ok is false when a PR could not be read or noted,
+// so which beads it closes is not settled. sdlc
 // merge closes a PR's beads, but dk merges on GitHub, where nothing does,
 // so the report does it. A bead closed since its PR merged and open
 // again, reopened for another round, stays open (reopened). Such a PR whose rating called for a bot, with no
@@ -590,9 +591,20 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 			continue
 		}
 		for _, id := range ids {
+			// the newest PR's boxes say whether the bead is done, not an earlier round's
+			if slices.ContainsFunc(merged, func(q pr) bool {
+				return q.Base == branchMain && q.MergedAt.After(p.MergedAt) && slices.Contains(closes(q.Body), id)
+			}) {
+				continue
+			}
 			qs, err := closeBead(ctx, p, id)
 			for _, q := range qs {
 				said = append(said, "closed "+q+": dk said go on "+p.ref())
+			}
+			if u, held := errors.AsType[unmet](err); held {
+				said = append(said, u.Error())
+				unclosed[id] = true
+				continue
 			}
 			if err != nil {
 				said = append(said, staysOpen(ctx, p, id, err))
@@ -702,8 +714,8 @@ func reopenedSince(ctx context.Context, id string, at time.Time) (again bool, un
 }
 
 // mergedFields is what closeMerged reads of a merged PR that closes a bead:
-// its rating and whether a bot reviewed it.
-const mergedFields = "number,title,body,baseRefName,headRefOid,statusCheckRollup,files,comments,reviews"
+// its rating, whether a bot reviewed it, and the url its name comes from.
+const mergedFields = "number,url,title,body,baseRefName,headRefOid,statusCheckRollup,files,comments,reviews"
 
 // prFields is what the engine reads of a PR.
 const prFields = "author,number,state,isDraft,title,body,headRefName,baseRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests,url,createdAt"

@@ -344,8 +344,9 @@ func owedOf(ctx context.Context, dir string, bs []bead, now time.Time) (found, q
 			}
 			continue
 		}
-		// an epic is started as a whole; its beads, not it, stall
-		if b.Status != statusInProgress || b.Type == typeEpic || deferred(*b, now) || claimLive(*b, now) {
+		// an epic is started as a whole; its beads, not it, stall; one that
+		// waits for a clause its merged PR left unticked says why (waitsFor)
+		if b.Status != statusInProgress || waitsFor(*b) != "" || b.Type == typeEpic || deferred(*b, now) || claimLive(*b, now) {
 			continue
 		}
 		last, _ := time.Parse(time.RFC3339, b.UpdatedAt)
