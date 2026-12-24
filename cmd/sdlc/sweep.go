@@ -1387,6 +1387,8 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 			}
 			if strings.HasPrefix(line, "#"+n+" ") {
 				said = strings.TrimSpace(strings.TrimPrefix(line, "#"+n+" "+p.Title+": "))
+				// sdlc merge takes a bare number, so run here it would act on this repo's #n
+				said = strings.Replace(said, onceHeSays, onceHeSays+"cd '"+strings.ReplaceAll(dir, "'", `'\''`)+"' && ", 1)
 			}
 		}
 		// its merge may fail after GitHub merged it, when a later step of

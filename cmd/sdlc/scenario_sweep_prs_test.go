@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,6 +52,16 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	w.must(plugins, "git", "push", "-q", "origin", "main")
 	w.must(plugins, "git", "push", "-q", "origin", "main:feat")
 	w.write("gh/pr-view-12", strings.Replace(pull(12, "Did it.\n\nCloses: "+bead+"\n"), `"number":12,`, `"number":12,"url":"https://github.com/o/plugins/pull/12",`, 1))
+	// held for dk there, its line's release command runs in plugins: here it
+	// would act on this repo's #12 (sdlc-f2km)
+	open, err := os.ReadFile(w.dir + "/gh/pr-view-12")
+	must(t, err)
+	w.write("gh/pr-view-12", strings.Replace(string(open), "Did it.", "Do not merge: dk decides.", 1))
+	got, err = w.sdlc("", "sweep")
+	if line := regexp.MustCompile(`(?m)^plugins#12 .*it waits for dk: Do not merge: dk decides\.; once he says go: cd '\S*/plugins' && sdlc merge 12 --dk '<his words>' --on \w+$`); err != nil || !line.MatchString(got) {
+		t.Fatalf("the line of a PR held in plugins does not end with a release command that runs there: %v\n%s", err, got)
+	}
+	w.write("gh/pr-view-12", string(open))
 	next := w.bd("create", "Build more", "--parent", epic, "--silent")
 	// a PR in plugins whose rating calls for a Claude review gets it from
 	// the sweep there, in its ask step, which then takes the PR's step once
