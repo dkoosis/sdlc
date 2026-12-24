@@ -609,19 +609,19 @@ func noteUncounted(ctx context.Context, b bead, why, did string) error {
 	return err
 }
 
-// keepLimited saves the work of b's builder, which the usage limit ended in
-// dir, as keep does, but counts no stop: b is noted only when there is work
-// for its next builder to go on from, and runOne gives it back. It returns
+// keepUncounted saves the work of b's builder, which why, the usage limit or
+// the sweep's own end, ended in dir, as keep does, but counts no stop: b is
+// noted only when there is work for its next builder to go on from. It returns
 // what the sweep's line adds of it.
-func keepLimited(ctx context.Context, dir string, b bead) string {
+func keepUncounted(ctx context.Context, dir string, b bead, why string) string {
 	ctx = context.WithoutCancel(ctx)
 	named, cancel := context.WithTimeout(ctx, 30*time.Second) // as keep's
 	defer cancel()
-	did, _ := kept(ctx, dir, startName(named, b), b, usageLimit)
+	did, _ := kept(ctx, dir, startName(named, b), b, why)
 	if did == changedNothing {
 		return ""
 	}
-	if err := noteUncounted(ctx, b, usageLimit, did); err != nil {
+	if err := noteUncounted(ctx, b, why, did); err != nil {
 		did += "; not noted: " + err.Error()
 	}
 	return "; " + did

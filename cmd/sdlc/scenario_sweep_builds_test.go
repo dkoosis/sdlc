@@ -502,6 +502,8 @@ printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"
 			[]string{": opus: stopped at its cost cap ($5.00), see ", "; its ship run failed: it opened no PR, see ", "A clause is not met."}, []string{noted, failed}},
 		"the ship run stopped by its cap": {commits + done, "echo half >> main.go\n" + capped, nil, "2.00",
 			[]string{"; its ship run failed: stopped at its cost cap ($2.00), see "}, []string{failed}},
+		"the ship run stopped by its cap once its PR opened": {commits + done, strings.SplitAfter(ships, "pr-list-all\"\n")[0] + capped, nil, "2.00",
+			[]string{": opus: shipped as #8; its ship run stopped at its cost cap ($2.00), see "}, nil},
 		"its cost counts under --total-dollars": {commits + done, ships, []string{"--total-dollars", "11"}, "2.00",
 			[]string{"shipped as #8", "no bead built: $4.76 left under --total-dollars, less than one builder's $5.00 cap"}, nil},
 		"too little left under --total-dollars": {commits + done, ships, []string{"--total-dollars", "6"}, "",
@@ -550,6 +552,9 @@ git switch -q `+branch+` 2>/dev/null || git switch -q -c `+branch+"\n"+tt.builde
 			if files := w.git("log", "-1", "--format=%s", "--name-only", branch); files != "wip: "+bead+" its ship run failed\n\nmain.go" {
 				t.Errorf("the ship run's changes are not on the branch, whose last commit is %q", files)
 			}
+			if out, err := w.sdlc("", "--outcomes"); tt.builder != commits+done && (err != nil || !strings.Contains(out, "builder runs stopped at the limit: 1 of 2, $4.80, ")) {
+				t.Errorf("--outcomes does not count the cost-cap stop: %v\n%s", err, out)
+			}
 			if !slices.Contains(tt.notes, noted) {
 				return // one case's second sweep is enough
 			}
@@ -563,6 +568,40 @@ git switch -q `+branch+` 2>/dev/null || git switch -q -c `+branch+"\n"+tt.builde
 			}
 		})
 	}
+	// a sweep stopped during the ship run commits what that run changed, as
+	// the bead goes back open and no later sweep would take it up
+	t.Run("the sweep stopped", func(t *testing.T) {
+		w := newWorld(t)
+		_, bead := w.epic()
+		w.script("claude", noPlugins+`if grep -q "^Check and ship the branch"; then echo half >> main.go; kill -TERM $PPID; sleep 10; exit; fi
+git switch -q -c `+bead+"-build-it\necho x >> main.go\n"+capped)
+		got, _ := w.sdlc("", "sweep") // a stopped sweep ends in error
+		if !strings.Contains(got, "its ship run ended with the sweep; it changed main.go, kept on ") || strings.Contains(got, errLeft.Error()) {
+			t.Fatalf("the ship run's changes were not kept:\n%s", got)
+		}
+		if msg := w.git("log", "-1", "--format=%s", bead+"-build-it"); msg != "wip: "+bead+" "+sweepEnded {
+			t.Errorf("the branch's last commit is %q", msg)
+		}
+		if notes := w.bd("comments", bead, "--json"); strings.Contains(notes, shipFailed) {
+			t.Errorf("the bead was denied another ship run:\n%s", notes)
+		}
+	})
+	// no ship run starts after the sweep says it starts no more builders
+	t.Run("another builder left changes", func(t *testing.T) {
+		w := newWorld(t)
+		ids := w.epics([]string{"Dirty", "Capped"}, 1, 1)
+		w.script("claude", noPlugins+`case "$(cat)" in *"(Capped)"*)
+  i=0; while [ ! -e "$WORLD/dirty" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+  i=0; while "`+sdlcBin+`" status 2>&1 | grep -q "building `+ids[0]+`" && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+  `+commits+done+`;;
+*) i=0; while ! "`+sdlcBin+`" status 2>&1 | grep -q "building `+ids[1]+`" && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+  echo x >> main.go; touch "$WORLD/dirty";;
+esac`)
+		got, _ := w.sdlc("", "sweep", "--builders", "2")
+		if !strings.Contains(got, "the sweep starts no more builders") || !strings.Contains(got, "; no ship run: another builder left uncommitted changes") || strings.Contains(got, "checking and shipping") {
+			t.Fatalf("a ship run started, or was not named as left out:\n%s", got)
+		}
+	})
 	t.Run("fixing a PR", func(t *testing.T) { // its PR is open, so it gets no ship run
 		w := newWorld(t)
 		w.epic()
@@ -707,7 +746,9 @@ other=$(git rev-parse HEAD)
 git switch -q `+branch+`
 git rebase "$other" > /dev/null 2>&1
 exec sleep 1000`)
-	got, err := w.sdlc("", "sweep", "--minutes", "0.01")
+	// long enough for a loaded machine to reach the sleep: a git killed as it
+	// writes leaves its index.lock
+	got, err := w.sdlc("", "sweep", "--minutes", "0.08")
 	if err != nil || !strings.Contains(got, "it changed main.go, kept on "+branch) || strings.Contains(got, "not kept") || strings.Contains(got, "uncommitted") {
 		t.Fatalf("got %v\n%s", err, got)
 	}

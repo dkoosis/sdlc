@@ -64,7 +64,10 @@ type Sweep struct {
 	// most machineBuilders in all.
 	Builders int `default:"3" help:"How many builders run at once in this repo, each on a bead of another epic; a sweep of one id runs one. At most 5 run on the machine, across every repo."`
 	status   *progress
-	reserved bool      // a running builder's copy: its cap is among those overTotal counts
+	reserved bool // a running builder's copy: its cap is among those overTotal counts
+	// startRun, in a running builder's copy, runs its argument, which starts a
+	// ship run, and says whether it did: not once a builder left changes
+	startRun func(func()) bool
 	busy     bool      // builders still run: a newer sdlc waits to take over (handOn)
 	triage   bool      // a triage run's builder (builder)
 	fixLater bool      // a PR pass's first round: a fix is put off until every other PR has had its step (sdlc-vcgj, sdlc-vejz)
@@ -850,6 +853,15 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		sw := s
 		sw.reserved = true // its cap is counted among those running
 		sw.Builder = s.modelFor(b)
+		sw.startRun = func(start func()) bool {
+			starting.Lock()
+			defer starting.Unlock()
+			if leftEnded.Load() {
+				return false
+			}
+			start()
+			return true
+		}
 		go func() {
 			defer func() { _ = held.Close() }()
 			r := sw.runOne(ctx, out, b, dir)
@@ -1664,7 +1676,7 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	}
 	why := stopOf(fail)
 	if why == usageLimit {
-		return fail + keepLimited(ctx, dir, b) + seen, 0, false
+		return fail + keepUncounted(ctx, dir, b, usageLimit) + seen, 0, false
 	}
 	if fail != "" {
 		if why != "" {
@@ -1764,8 +1776,13 @@ func (s Sweep) shipRun(ctx context.Context, out io.Writer, dir string, b bead, c
 	if over := s.overTotal(t.Dollars); over != "" {
 		return "; no ship run: " + over, 0, false
 	}
-	// indented, as what a builder says, so the watch does not relay it
-	if err := write(out, "  "+b.ID+": checking and shipping its branch, limit "+limitText(time.Duration(t.Minutes*float64(time.Minute)))+"\n"); err != nil {
+	if !s.startRun(func() {
+		// indented, as what a builder says, so the watch does not relay it
+		err = write(out, "  "+b.ID+": checking and shipping its branch, limit "+limitText(time.Duration(t.Minutes*float64(time.Minute)))+"\n")
+	}) {
+		return "; no ship run: another builder left uncommitted changes", 0, false
+	}
+	if err != nil {
 		return "; no ship run: " + err.Error(), 0, false
 	}
 	began, name := time.Now(), "ship-"+b.ID
@@ -1782,19 +1799,20 @@ func (s Sweep) shipRun(ctx context.Context, out io.Writer, dir string, b bead, c
 		return "merged as " + p.ref() + took, 0, true
 	case p != nil && fail == "":
 		return "shipped as " + p.ref() + took, p.Number, true
+	case p != nil: // it did its work, then failed; what it left unpushed holds the merge
+		did, _ := kept(ctx, dir, startName(ctx, b), b, shipFailed)
+		return "shipped as " + p.ref() + "; its ship run " + fail + "; " + did, p.Number, true
 	case stopOf(fail) == usageLimit: // the account's limit, so a later sweep may give b its run
-		return "; " + fail + keepLimited(ctx, dir, b), 0, false
+		return "; " + fail + keepUncounted(ctx, dir, b, usageLimit), 0, false
 	case ctx.Err() != nil: // the sweep was stopped, not the run
-		return "; its ship run ended with the sweep", 0, false
+		return "; its ship run ended with the sweep" + keepUncounted(ctx, dir, b, sweepEnded), 0, false
 	}
 	did, _ := kept(ctx, dir, startName(ctx, b), b, shipFailed)
 	why := fail
 	if why == "" {
 		why = "it opened no PR, see " + sweepLog(name) + lastWords(sweepLog(name)) + took
 	}
-	if p != nil {
-		why += "; " + p.ref() + " is open on GitHub"
-	} else if unread != "" {
+	if unread != "" {
 		why += "; " + unread
 	}
 	said = "; " + shipFailed + ": " + why
