@@ -407,16 +407,24 @@ func TestScenarioStatusNamesWhatTheSweepBuilds(t *testing.T) {
 }
 
 // A bead reopened after its PR merged is still to build when another read
-// uses up status's time: its history is read beside the others.
+// uses up status's time, as its history is read beside the others; when its
+// history is what does not answer, status says so and calls it not merged.
 func TestScenarioStatusReopenedBeadWhileACallHangs(t *testing.T) {
-	w := newWorld(t)
-	now := time.Now().UTC()
-	w.write("gh/pr-list-merged", `[{"number":7,"baseRefName":"main","body":"Closes: ex-r\n","mergedAt":"`+now.Add(-2*time.Hour).Format(time.RFC3339)+`"}]`)
-	w.script("bd", `case "$1" in list|ready) echo '[{"id":"ex-r","title":"note again","status":"open","issue_type":"task"}]';;
-history) echo '[{"Issue":{"id":"ex-r","closed_at":"`+now.Add(-time.Hour).Format(time.RFC3339)+`"}}]';; *) echo '[]';; esac`)
-	w.script("gh", `case "$*" in *"--state open"*) exec sleep 60;; esac`+"\n"+fakes["gh"])
-	w.env = append(w.env, "SDLC_SOURCE_WAIT=2s")
-	if got, err := w.sdlc("", "status"); err != nil || !strings.Contains(got, "\nto build: ex-r note again\nopen PRs: not read: ") {
-		t.Errorf("status with a reopened bead and gh hanging: %v\n%s", err, got)
+	for hang, want := range map[string]string{
+		"gh": "\nopen PRs: not read: ",
+		"bd": "\nwhether ex-r was reopened since #7 merged: not read: bd history: ",
+	} {
+		t.Run(hang, func(t *testing.T) {
+			w := newWorld(t)
+			now := time.Now().UTC()
+			w.write("gh/pr-list-merged", `[{"number":7,"baseRefName":"main","body":"Closes: ex-r\n","mergedAt":"`+now.Add(-2*time.Hour).Format(time.RFC3339)+`"}]`)
+			w.script("bd", `case "$1" in list|ready) echo '[{"id":"ex-r","title":"note again","status":"open","issue_type":"task"}]';;
+history) [ "$HANG" = bd ] && exec sleep 60; echo '[{"Issue":{"id":"ex-r","closed_at":"`+now.Add(-time.Hour).Format(time.RFC3339)+`"}}]';; *) echo '[]';; esac`)
+			w.script("gh", `case "$HANG $*" in "gh "*"--state open"*) exec sleep 60;; esac`+"\n"+fakes["gh"])
+			w.env = append(w.env, "SDLC_SOURCE_WAIT=2s", "HANG="+hang)
+			if got, err := w.sdlc("", "status"); err != nil || !strings.Contains(got, "\nto build: ex-r note again\n") || !strings.Contains(got, want) {
+				t.Errorf("want ex-r to build and %q: %v\n%s", want, err, got)
+			}
+		})
 	}
 }

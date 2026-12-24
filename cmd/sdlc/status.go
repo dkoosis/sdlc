@@ -123,9 +123,9 @@ func readStatus(ctx context.Context, epic string) (r statusReads, err error) {
 			var merged []pr
 			merged, r.mergedLate = mergedPRs(ctx)
 			<-allRead
-			r.unclosed = mergedOpen(ctx, merged, r.bs.open())
-			if len(r.unclosed) > 0 && ctx.Err() != nil { // a bead reopened since its merge would read as merged
-				r.unclosed, r.mergedLate = nil, "beads merged PRs close: not read: bd history: "+why(ctx, ctx.Err())+", so a bead to build may have merged"
+			var unread string
+			if r.unclosed, unread = mergedOpen(ctx, merged, r.bs.open()); unread != "" {
+				r.mergedLate = unread
 			}
 		})
 	}
