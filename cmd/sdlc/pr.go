@@ -605,6 +605,25 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 	return said, unclosed, ok
 }
 
+// mergedOpen is the beads of open that a PR of merged closes on main, but
+// one reopened since: closeMerged closes them, or says bd will not, before
+// the sweep picks a bead, so none is built.
+func mergedOpen(ctx context.Context, merged []pr, open []bead) map[string]bool {
+	byID, out := indexBeads(open), map[string]bool{}
+	for i := range merged {
+		p := &merged[i]
+		if p.Base != branchMain {
+			continue
+		}
+		for _, id := range closes(p.Body) {
+			if _, ok := byID[id]; ok && !out[id] && (p.MergedAt.IsZero() || !reopened(ctx, id, p.MergedAt)) {
+				out[id] = true
+			}
+		}
+	}
+	return out
+}
+
 // openChild and openBlocker find bd's refusal to close a bead over its open
 // children, whose number it gives, or its open blockers, whose ids it gives.
 // The refusal ends the error, which starts with the PR's title in --reason.

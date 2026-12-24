@@ -23,7 +23,7 @@ import (
 // With no id it says where the repo stands (repoStatus). It reads open PRs
 // itself, not with openPRs, whose rating posts a status.
 type Status struct {
-	ID      string `arg:"" optional:"" help:"The epic's id; with none, the repo: the running sweep's bead and step, its pid and output file, the beads still to build and the open PRs."`
+	ID      string `arg:"" optional:"" help:"The epic's id; with none, the repo: the running sweep's bead and step, its pid and output file, the beads the next sweep builds, those it skips or that are held, each with why, and the open PRs."`
 	Verbose bool   `short:"v" help:"With no id, the last health run's every line, with its ids and measure names, after the plain health note."`
 	Due     bool   `help:"Only what open work is owed, across every repo under ~/Projects/*/*, oldest first: each bet whose reading is due within 2 days, and each stalled bead."`
 	Count   bool   `help:"With --due, one number: the bets past their date and the stalled beads."`
@@ -71,6 +71,10 @@ type statusReads struct {
 	allLate, readyLate, openLate string
 	gates                        map[int]string
 	proposals                    []string
+	elsewhere, merged            []pr              // open PRs in other repos, and PRs merged lately, both only for the repo's form
+	elsewhereLate, mergedLate    string            // why they were not read
+	held                         map[string]string // each held bead's recorded reason (heldReasons)
+	heldLate                     string
 }
 
 // lateLines is a line for each of lates that is not "", after what.
@@ -95,9 +99,19 @@ func readStatus(ctx context.Context, epic string) (r statusReads, err error) {
 			return err
 		})
 		if epic == "" && allErr == nil && r.allLate == "" { // else a proposal a bead cites would read as new
+			r.held, r.heldLate = heldReasons(ctx, r.bs.all)
 			r.proposals = proposals(ctx, r.bs.all)
 		}
 	})
+	if epic == "" { // the sweep passes over a bead in either
+		wg.Go(func() {
+			var err error
+			if r.elsewhere, err = elsewherePRs(ctx, mergedWait); err != nil {
+				r.elsewhereLate = err.Error()
+			}
+		})
+		wg.Go(func() { r.merged, r.mergedLate = mergedPRs(ctx) })
+	}
 	wg.Go(func() {
 		r.readyLate, readyErr = inTime(ctx, "bd ready", func(ctx context.Context) error {
 			return bdJSON(ctx, &r.bs.ready, "ready", "--limit", "0")
@@ -394,9 +408,9 @@ func dkChildren(all []bead) map[string]bool {
 }
 
 // repoStatus says where the repo whose common dir is common stands, after
-// its sweep's line, changing nothing: each bead still to build, ready and not waiting on dk (its own
-// label or an open needs-dk bead under it), not held, with no PR open; then each
-// bead or epic labelled hold, with the question that holds it; then each
+// its sweep's line, changing nothing: each bead the next sweep would build
+// and each ready one it would skip, with why (workLines); then each bead or
+// epic labelled hold, with its reason or the question that holds it; then each
 // epic held for dk's review of its words; then each open PR; then each
 // proposal for Bruce. A read of bd or GitHub given up on is a line that
 // says so in place of what it would have told.
@@ -405,26 +419,16 @@ func repoStatus(ctx context.Context, common string, out io.Writer, verbose bool)
 	if err != nil {
 		return errors.Join(write(out, lateLines("status", r.allLate, r.readyLate, r.openLate)), err)
 	}
-	bs, open, dkChild := r.bs, r.open, dkChildren(r.bs.all)
+	bs, open := r.bs, r.open
 	var lines []string
 	if r.allLate != "" {
-		lines, bs.ready = append(lines, "beads: "+r.allLate), nil // a ready bead's hold or question is not known
+		lines, r.bs.ready = append(lines, "beads: "+r.allLate), nil // a ready bead's hold or question is not known
 	}
 	if r.readyLate != "" {
 		lines = append(lines, "to build: "+r.readyLate)
 	}
-	byID := indexBeads(bs.all)
-	for i := range bs.ready {
-		b, ok := byID[bs.ready[i].ID]
-		if !ok {
-			b = bs.ready[i]
-		}
-		if b.Type == typeEpic || needsDK(b) || dkChild[b.ID] || parkedWhy(byID, b) != "" || prFor(open, b.ID) != nil {
-			continue
-		}
-		lines = append(lines, "to build: "+b.ID+" "+b.Title)
-	}
-	lines = append(lines, heldLines(bs.all)...)
+	lines = append(lines, workLines(ctx, r)...)
+	lines = append(lines, heldLines(bs.all, r.held, r.heldLate)...)
 	for i := range bs.all {
 		if e := bs.all[i]; e.Type == typeEpic && e.Status != statusClosed {
 			if w := wordsWait(e.ID, bs.all); w != "" {
@@ -438,6 +442,12 @@ func repoStatus(ctx context.Context, common string, out io.Writer, verbose bool)
 	}
 	if r.openLate != "" {
 		lines = append(lines, "open PRs: "+r.openLate+", so a bead to build may have one")
+	}
+	if r.elsewhereLate != "" {
+		lines = append(lines, r.elsewhereLate+", so a bead to build may have one")
+	}
+	if r.mergedLate != "" {
+		lines = append(lines, r.mergedLate)
 	}
 	lines = append(lines, r.proposals...)
 	if common != "" {
@@ -454,6 +464,45 @@ func repoStatus(ctx context.Context, common string, out io.Writer, verbose bool)
 		return nil
 	}
 	return write(out, strings.Join(lines, "\n")+"\n")
+}
+
+// workLines is a line for each bead the next sweep would build, as the sweep
+// itself picks (picks), then one for each other ready bead with why it would
+// be skipped. A held bead gets none here: heldLines names what holds it.
+func workLines(ctx context.Context, r statusReads) []string {
+	bs, byID := r.bs, indexBeads(r.bs.all)
+	bs.ready = slices.Clone(bs.ready)
+	for i := range bs.ready {
+		if b, ok := byID[bs.ready[i].ID]; ok {
+			bs.ready[i] = b
+		}
+	}
+	// no actor: the next sweep claims as itself, so every live claim is another's
+	st := state{}
+	if e, ok := bs.epic(); ok {
+		st = epicState("", e, bs)
+	}
+	st.all, st.unclosed = bs.all, mergedOpen(ctx, r.merged, bs.open())
+	st.due = dueOf(ctx, bs.all, r.openLate == "" && r.elsewhereLate == "")
+	p := newPicks(st, bs.ready, slices.Concat(r.open, r.elsewhere), st.unclosed, bs.all)
+	var lines []string
+	named := map[string]bool{}
+	builds := p.builds()
+	for i := range builds {
+		if b := &builds[i]; b.Type != typeEpic {
+			named[b.ID] = true
+			lines = append(lines, "to build: "+b.ID+" "+b.Title)
+		}
+	}
+	for i := range bs.ready {
+		b := bs.ready[i]
+		if b.Type == typeEpic || named[b.ID] || holdOf(byID, b) != "" {
+			continue
+		}
+		why, _ := p.why(b, false)
+		lines = append(lines, "skipped: "+b.ID+" "+b.Title+": "+why)
+	}
+	return lines
 }
 
 // gateReason is what follows p where status names it: the words of its
@@ -495,25 +544,79 @@ func gateReasons(ctx context.Context, prs []pr) map[int]string {
 	return out
 }
 
-// heldLines is a line for each open bead or epic labelled hold, naming the
-// open needs-dk bead under it that holds it, or, with none, how to lift it.
-// A bead under an open held parent gets none, though bd create --parent copies
-// hold onto it: its parent's line stands for it, or it is the question
-// (sdlc-6ioa). So a parent's line also names a question filed under such a
-// held child, whose own line it stands for.
-func heldLines(all []bead) []string {
-	held := func(b bead) bool { return b.Status != statusClosed && slices.Contains(b.Labels, hold) }
-	var out []string
+// heldBeads is each open bead or epic labelled hold. A bead under an open
+// held parent is left out, though bd create --parent copies hold onto it:
+// its parent's line stands for it, or it is the question (sdlc-6ioa).
+func heldBeads(all []bead) []bead {
+	var out []bead
 	for i := range all {
 		b := all[i]
-		if !held(b) || slices.ContainsFunc(all, func(p bead) bool { return p.ID == b.Parent && held(p) }) {
-			continue
+		if isHeld(b) && !slices.ContainsFunc(all, func(p bead) bool { return p.ID == b.Parent && isHeld(p) }) {
+			out = append(out, b)
 		}
-		line := "held: " + b.ID + " " + b.Title + ": labelled " + hold + ", with no open question for dk under it; remove the label: bd label remove " + b.ID + " " + hold
-		if q := heldQuestion(all, b.ID, held, map[string]bool{}); q >= 0 {
-			line = "held: " + b.ID + " " + b.Title + ": labelled " + hold + " until dk closes " + all[q].ID + " " + all[q].Title
+	}
+	return out
+}
+
+func isHeld(b bead) bool { return b.Status != statusClosed && slices.Contains(b.Labels, hold) }
+
+// heldNote starts the comment that records why a bead is held, as the bruce
+// skill writes it: bd label add keeps no reason.
+const heldNote = "Held:"
+
+// heldReasons is the reason the newest heldNote comment gives, by id, for
+// each bead of all that has one, or why they were not read. It reads
+// bd export, about 1s for every comment in a repo, where bd show takes 1s a
+// bead; with nothing held it reads nothing.
+func heldReasons(ctx context.Context, all []bead) (reasons map[string]string, late string) {
+	if len(heldBeads(all)) == 0 {
+		return nil, ""
+	}
+	out, err := command(ctx, "bd", "export")
+	if err != nil {
+		return nil, "not read: bd export: " + why(ctx, err)
+	}
+	reasons = map[string]string{}
+	for line := range strings.Lines(out) {
+		var b struct {
+			ID       string    `json:"id"`
+			Comments []comment `json:"comments"`
 		}
-		out = append(out, line)
+		if err := json.Unmarshal([]byte(line), &b); err != nil {
+			return nil, "not read: bd export: " + err.Error()
+		}
+		slices.SortStableFunc(b.Comments, func(x, y comment) int { return strings.Compare(x.CreatedAt, y.CreatedAt) })
+		for _, c := range b.Comments {
+			if r, ok := strings.CutPrefix(strings.TrimSpace(c.Text), heldNote); ok && strings.TrimSpace(r) != "" {
+				reasons[b.ID] = firstLine(r, 120)
+			}
+		}
+	}
+	return reasons, ""
+}
+
+// heldLines is a line for each of heldBeads: its recorded reason, and the
+// open needs-dk bead under it that holds it; with neither, how to lift the
+// hold, unless late says the reasons were not read. A parent's line also
+// names a question filed under a held child, whose own line it stands for.
+func heldLines(all []bead, reasons map[string]string, late string) []string {
+	held := heldBeads(all)
+	out := make([]string, 0, len(held))
+	for i := range held {
+		b := &held[i]
+		reason := reasons[b.ID]
+		line := cmp.Or(reason, "labelled "+hold)
+		if q := heldQuestion(all, b.ID, isHeld, map[string]bool{}); q >= 0 {
+			if reason != "" {
+				line += ";"
+			}
+			line += " until dk closes " + all[q].ID + " " + all[q].Title
+		} else if reason == "" && late != "" {
+			line += ", its reason " + late
+		} else if reason == "" {
+			line += ", with no open question for dk under it; remove the label: bd label remove " + b.ID + " " + hold
+		}
+		out = append(out, "held: "+b.ID+" "+b.Title+": "+line)
 	}
 	return out
 }
@@ -884,7 +987,7 @@ func proposals(ctx context.Context, all []bead) []string {
 }
 
 // sdlc status is one of the commands; its place orders --help.
-var _ = addCommand(70, "status", "Say where an epic stands, changing nothing: each bead's state and why, its work not on GitHub, and what its runs cost. With no id, where the repo stands: the running sweep's bead and step, its pid and output file, the beads still to build and the open PRs.", func() cmd { return &Status{} })
+var _ = addCommand(70, "status", "Say where an epic stands, changing nothing: each bead's state and why, its work not on GitHub, and what its runs cost. With no id, where the repo stands: the running sweep's bead and step, its pid and output file, the beads the next sweep builds, those it skips or that are held, each with why, and the open PRs.", func() cmd { return &Status{} })
 
 func (s Status) do(ctx context.Context, e env) int {
 	return fail(e, s.run(ctx, e.out))

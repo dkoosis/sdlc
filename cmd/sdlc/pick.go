@@ -381,6 +381,9 @@ func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bo
 		} else if _, ok := busy[e]; !ok && b.Status == "in_progress" && !tried[b.ID] && !sweepGone(b.Assignee) && parkedWhy(byID, *b) == "" &&
 			(b.Assignee != "" || !asksDK(all, byID, *b)) {
 			busy[e] = busyBy{id: b.ID, why: "in progress"}
+			if b.Assignee != "" {
+				busy[e] = busyBy{id: b.ID, why: "in progress, " + claimedBy(*b, time.Now())}
+			}
 		}
 	}
 	return busy
@@ -401,10 +404,23 @@ func localPR(p *pr) int {
 	return p.Number
 }
 
-// pickBead chooses from the epic's state first, then from every ready
-// bead, then an epic whose beads have all closed. It passes over a bead
-// whose epic already has another bead in progress or in an open PR.
-func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bead) (bead, bool, []item) {
+// picks is what decides whether the sweep builds a bead now (builds) and, of
+// one it does not, why: the sweep picks from it and sdlc status lists it, so
+// the two cannot disagree (sdlc-x2oz).
+type picks struct {
+	st    state
+	ready []bead
+	all   []bead
+	every []bead // all, and the ready beads filed after all was read
+	prs   []pr
+	tried map[string]bool
+	skip  map[string]bool // the beads not to build now, for any reason
+	known map[string]bead
+	epic  map[string]string // each bead's nearest epic
+	busy  map[string]busyBy // the bead that holds each epic
+}
+
+func newPicks(st state, ready []bead, prs []pr, tried map[string]bool, all []bead) picks {
 	// a bead filed after bd list was read, as a checker files its gaps, is
 	// in bd ready alone, which is read beside it; its epic holds it too
 	known := indexBeads(all)
@@ -418,7 +434,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	for id := range st.building {
 		delete(idle, id)
 	}
-	done, busy := beadsClosed(all), busyEpics(all, prs, epic, idle, st.leftDK)
+	busy := busyEpics(all, prs, epic, idle, st.leftDK)
 	for k := range all { // an epic being checked holds the gaps it files
 		if e := &all[k]; e.Type == typeEpic && st.building[e.ID] {
 			busy[e.ID] = busyBy{id: e.ID, why: "being checked"}
@@ -434,132 +450,187 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			}
 		}
 	}
-	sibling := func(b bead) (string, int) {
-		by, ok := busy[epic[b.ID]]
-		if !ok || by.id == b.ID || b.Type == typeEpic {
-			return "", 0
-		}
-		return "its epic has " + by.id + " " + by.why, by.pr
-	}
-	skip := maps.Clone(tried)
-	if skip == nil {
-		skip = map[string]bool{}
+	// a bead whose work merged is owed a close, which is not a builder's to judge (sdlc-e2rp)
+	st.due = slices.DeleteFunc(slices.Clone(st.due), func(o owed) bool { return o.merged != nil })
+	p := picks{st: st, ready: ready, all: all, every: every, prs: prs, tried: tried, known: known, epic: epic, busy: busy}
+	p.skip = maps.Clone(tried)
+	if p.skip == nil {
+		p.skip = map[string]bool{}
 	}
 	bs := slices.Concat(st.open, ready)
 	for k := range bs {
 		b := &bs[k]
-		if why, _ := sibling(*b); why != "" || prFor(prs, b.ID) != nil || st.heldElsewhere(*b) || slices.Contains(b.Labels, stoppedTwice) || parkedWhy(known, *b) != "" || asksDK(every, known, *b) {
-			skip[b.ID] = true
+		if why, _ := p.sibling(*b); why != "" || prFor(prs, b.ID) != nil || st.heldElsewhere(*b) || slices.Contains(b.Labels, stoppedTwice) || parkedWhy(known, *b) != "" || asksDK(every, known, *b) {
+			p.skip[b.ID] = true
 		}
 	}
 	for k := range all { // an ended sweep's bead, or a done epic, dk holds, is asked about or has parked
 		if parkedWhy(known, all[k]) != "" || asksDK(every, known, all[k]) {
-			skip[all[k].ID] = true
+			p.skip[all[k].ID] = true
 		}
 	}
-	// a bead whose work merged is owed a close, which is not a builder's to judge (sdlc-e2rp)
-	st.due = slices.DeleteFunc(slices.Clone(st.due), func(o owed) bool { return o.merged != nil })
-	if o, ok := st.dueBead(func(b bead) bool {
-		why, _ := sibling(b)
-		return tried[b.ID] || why != "" || parkedWhy(known, b) != "" || prFor(prs, b.ID) != nil || slices.Contains(b.Labels, stoppedTwice)
-	}); ok {
-		return o.b, true, nil
+	return p
+}
+
+// sibling is why another bead of b's epic holds b, "" when none does, and
+// that bead's PR when it is in this repo.
+func (p picks) sibling(b bead) (string, int) {
+	by, ok := p.busy[p.epic[b.ID]]
+	if !ok || by.id == b.ID || b.Type == typeEpic {
+		return "", 0
 	}
-	if b, ok := st.toBuild(skip); ok {
-		return b, true, nil
+	return "its epic has " + by.id + " " + by.why, by.pr
+}
+
+// builds is each bead the sweep would build as things stand, the one it
+// builds next first. Two ready beads of one epic are both in it, though the
+// second waits until the first is done.
+func (p picks) builds() []bead {
+	var out []bead
+	seen := map[string]bool{}
+	add := func(b bead) {
+		if !seen[b.ID] {
+			seen[b.ID] = true
+			out = append(out, b)
+		}
 	}
-	for k := range ready {
-		b := &ready[k]
-		if b.Type != typeEpic && !needsDK(*b) && !skip[b.ID] {
-			return *b, true, nil
+	for {
+		o, ok := p.st.dueBead(func(b bead) bool {
+			why, _ := p.sibling(b)
+			return seen[b.ID] || p.tried[b.ID] || why != "" || parkedWhy(p.known, b) != "" || prFor(p.prs, b.ID) != nil || slices.Contains(b.Labels, stoppedTwice)
+		})
+		if !ok {
+			break
+		}
+		add(o.b)
+	}
+	if b, ok := p.st.toBuild(p.skip); ok {
+		add(b)
+	}
+	for k := range p.ready {
+		b := &p.ready[k]
+		if b.Type != typeEpic && !needsDK(*b) && !p.skip[b.ID] {
+			add(*b)
+		}
+	}
+	for k := range p.st.open { // the current epic's others in progress that no one claims
+		b := &p.st.open[k]
+		if b.Type != typeEpic && b.Status == statusInProgress && !p.skip[b.ID] {
+			add(*b)
 		}
 	}
 	// A bead an ended sweep left in progress is not in bd ready, nor in
 	// st.open when it is under another epic; without this it waits forever
 	// (sdlc-u2y1). claim frees the dead sweep's hold before it builds.
-	for k := range all {
-		b := &all[k]
-		if why, _ := sibling(*b); b.Type != typeEpic && b.Status == statusInProgress && sweepGone(b.Assignee) &&
-			!needsDK(*b) && !skip[b.ID] && why == "" && prFor(prs, b.ID) == nil && !slices.Contains(b.Labels, stoppedTwice) {
-			return *b, true, nil
+	for k := range p.all {
+		b := &p.all[k]
+		if why, _ := p.sibling(*b); b.Type != typeEpic && b.Status == statusInProgress && sweepGone(b.Assignee) &&
+			!needsDK(*b) && !p.skip[b.ID] && why == "" && prFor(p.prs, b.ID) == nil && !slices.Contains(b.Labels, stoppedTwice) {
+			add(*b)
 		}
 	}
+	return out
+}
+
+// pickBead chooses the first bead to build (builds), else an epic whose
+// beads have all closed. It passes over a bead whose epic already has
+// another bead in progress or in an open PR.
+func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bead) (bead, bool, []item) {
+	p := newPicks(st, ready, prs, tried, all)
+	if bs := p.builds(); len(bs) > 0 {
+		return bs[0], true, nil
+	}
+	done := beadsClosed(all)
 	bsE := append([]bead{st.epic}, ready...)
 	for k := range bsE {
 		b := &bsE[k]
-		if b.Type == typeEpic && done[b.ID] && !skip[b.ID] {
+		if b.Type == typeEpic && done[b.ID] && !p.skip[b.ID] {
 			return *b, true, nil
 		}
 	}
-	// why is what holds b; an epic's is what holds each of its open beads
-	// (sdlc-hd0e), so dk sees what to free rather than that it has beads.
-	var why func(b bead, inEpic bool) (string, int)
-	why = func(b bead, inEpic bool) (string, int) {
-		sib, sibPR := sibling(b)
-		blocked, blockedPR := blockedByPR(b, prs, known)
-		parked := parkedWhy(known, b)
-		switch bp := prFor(prs, b.ID); {
-		case bp != nil:
-			return "in PR " + bp.ref(), localPR(bp)
-		case st.unclosed[b.ID]:
-			return "merged, not closed", 0
-		case needsDK(b):
-			return "waits on dk", 0
-		case strings.HasPrefix(parked, "held"):
-			return parked, 0
-		case b.Status == statusInProgress && b.Assignee != "" && (st.heldElsewhere(b) || inEpic && (!tried[b.ID] || b.Assignee != st.me)):
-			return "claimed by " + b.Assignee + lease(b.LeaseUntil, time.Now()), 0
-		case tried[b.ID]:
-			return "tried this sweep, not built", 0
-		case slices.Contains(b.Labels, stoppedTwice) && slices.Contains(b.Labels, triaged):
-			return "triaged; waits on dk", 0
-		case slices.Contains(b.Labels, stoppedTwice):
-			return "stopped twice; build it in a session", 0
-		case b.Type != typeEpic && asksDK(every, known, b):
-			return "waits on dk", 0
-		case sib != "" && !inEpic:
-			return sib, sibPR
-		case sib != "":
-			return "waits on " + busy[epic[b.ID]].id, 0
-		case b.Status == statusDeferred && b.DeferUntil != "":
-			return "deferred to " + deferDate(b.DeferUntil), 0
-		case b.Status == statusDeferred:
-			return "deferred", 0
-		case parked != "":
-			return parked, 0
-		case blocked != "":
-			return blocked, blockedPR
-		case b.Status == statusInProgress && inEpic:
-			return "in progress", 0
-		case b.Type == typeEpic:
-			var held []string
-			for k := range all {
-				c := &all[k]
-				if epic[c.ID] == b.ID && c.Type != typeEpic && c.Status != statusClosed {
-					w, _ := why(*c, true)
-					held = append(held, c.ID+" "+w)
-				}
-			}
-			if len(held) == 0 {
-				return "nothing to build", 0
-			}
-			slices.Sort(held) // by id: bd breaks a tie of equal creation times either way
-			return "nothing to build: " + strings.Join(held, "; "), 0
-		}
-		return "blocked", 0
-	}
 	var skipped []item
 	seen := map[string]bool{}
+	bs := slices.Concat(st.open, ready)
 	for k := range bs {
 		b := &bs[k]
 		if seen[b.ID] || tried[b.ID] {
 			continue
 		}
 		seen[b.ID] = true
-		w, num := why(*b, false)
+		w, num := p.why(*b, false)
 		skipped = append(skipped, item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: outcomeLeft, Why: w, PR: num})
 	}
 	return bead{}, false, skipped
+}
+
+// why is what holds b, and the PR in this repo it waits on; an epic's is
+// what holds each of its open beads (sdlc-hd0e), so dk sees what to free
+// rather than that it has beads.
+func (p picks) why(b bead, inEpic bool) (string, int) {
+	sib, sibPR := p.sibling(b)
+	blocked, blockedPR := blockedByPR(b, p.prs, p.known)
+	parked := parkedWhy(p.known, b)
+	switch bp := prFor(p.prs, b.ID); {
+	case bp != nil:
+		return "in PR " + bp.ref(), localPR(bp)
+	case p.st.unclosed[b.ID]:
+		return "merged, not closed", 0
+	case needsDK(b):
+		return "waits on dk", 0
+	case strings.HasPrefix(parked, "held"):
+		return parked, 0
+	case b.Status == statusInProgress && b.Assignee != "" && (p.st.heldElsewhere(b) || inEpic && (!p.tried[b.ID] || b.Assignee != p.st.me)):
+		return claimedBy(b, time.Now()), 0
+	case p.tried[b.ID]:
+		return "tried this sweep, not built", 0
+	case slices.Contains(b.Labels, stoppedTwice) && slices.Contains(b.Labels, triaged):
+		return "triaged; waits on dk", 0
+	case slices.Contains(b.Labels, stoppedTwice):
+		return "stopped twice; build it in a session", 0
+	case b.Type != typeEpic && asksDK(p.every, p.known, b):
+		return "waits on dk", 0
+	case sib != "" && !inEpic:
+		return sib, sibPR
+	case sib != "":
+		return "waits on " + p.busy[p.epic[b.ID]].id, 0
+	case b.Status == statusDeferred && b.DeferUntil != "":
+		return "deferred to " + deferDate(b.DeferUntil), 0
+	case b.Status == statusDeferred:
+		return "deferred", 0
+	case parked != "":
+		return parked, 0
+	case blocked != "":
+		return blocked, blockedPR
+	case b.Status == statusInProgress && inEpic:
+		return "in progress", 0
+	case b.Type == typeEpic:
+		var held []string
+		for k := range p.all {
+			c := &p.all[k]
+			if p.epic[c.ID] == b.ID && c.Type != typeEpic && c.Status != statusClosed {
+				w, _ := p.why(*c, true)
+				held = append(held, c.ID+" "+w)
+			}
+		}
+		if len(held) == 0 {
+			return "nothing to build", 0
+		}
+		slices.Sort(held) // by id: bd breaks a tie of equal creation times either way
+		return "nothing to build: " + strings.Join(held, "; "), 0
+	}
+	return "blocked", 0
+}
+
+// claimedBy is who claims b and how its lease stands; once the lease has
+// run out and no live sweep holds b (claimLive), with the command that
+// releases the claim, which sdlc leaves to the reader: the session may be
+// back. The command releases it only while the same actor still holds it.
+func claimedBy(b bead, now time.Time) string {
+	l := lease(b.LeaseUntil, now)
+	if l != "" && lapsedHold(b, now) {
+		l = strings.TrimSuffix(l, ")") + "; release it: bd " + shellWords([]string{"unclaim", b.ID, "--if-assignee", b.Assignee}) + ")"
+	}
+	return "claimed by " + b.Assignee + l
 }
 
 // lease is when a claim's lease ran out or runs out, from bd's
