@@ -19,6 +19,7 @@
 - A builder stopped at the time limit MUST leave its changes as a wip commit on the bead's branch and a note on the bead of what it had done; the next builder of that bead MUST start from that branch and be told the note. It MUST NOT build a bead stopped there twice, and MUST name it for a session. A builder fixing a PR stopped there MUST leave its changes as a wip commit on the PR's branch, and the next builder of that PR MUST be told of it; after two such commits it MUST NOT run a builder on that PR, and MUST name it for a session.
 - One sweep runs at a time in a repo, its worktrees included. A second MUST print one line that names the running sweep and says it waits, then run, with what its `-t` has left, once that one exits; past its own `-t` it MUST exit with a line that says so, at once for `-t 0` and for the `--pr` sweep another repo's sweep starts, since two repos' sweeps could otherwise wait for each other (sdlc-hb87; `TestScenarioSweepLock`).
 - It MUST print one line for each PR and bead: what it did, or why it did not.
+- Its closing line MUST name each PR it shipped that is still open, and why, with an id or without one (sdlc-cnj4; `TestScenarioSweepNamesWhatItShippedAndLeftOpen`).
 - Given an epic's or a bead's id, it works only on that epic or bead (R50), and R48 changes what it does with a bead stopped twice or a PR after two rounds of fixes.
 
 So that: "lands without rescue": PRs and beads move while dk is away, within limits on beads, minutes and dollars.

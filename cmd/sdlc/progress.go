@@ -113,6 +113,35 @@ func (p *progress) leftDK() map[int]bool {
 	return left
 }
 
+// shippedOpen is the last step of each PR the sweep's builders shipped that
+// no step merged, in the order they shipped. It reads Done, which a hand-on
+// keeps.
+func (p *progress) shippedOpen() []item {
+	defer p.hold()()
+	last := map[int]item{}
+	var shipped []int
+	for _, d := range p.Done {
+		switch {
+		case d.PR == 0:
+		case d.Kind == "pr":
+			last[d.PR] = d
+		case d.Outcome == "shipped" && !slices.Contains(shipped, d.PR):
+			shipped = append(shipped, d.PR)
+		}
+	}
+	var open []item
+	for _, n := range shipped {
+		d, ok := last[n]
+		if !ok {
+			d = item{PR: n, Why: "open, and not seen to since it shipped"}
+		}
+		if d.Outcome != "merged" {
+			open = append(open, d)
+		}
+	}
+	return open
+}
+
 // building records a builder started on bead id.
 func (p *progress) building(id, title string) {
 	defer p.hold()()

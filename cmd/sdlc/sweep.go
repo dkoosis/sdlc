@@ -137,7 +137,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	var only map[int]bool // every PR, for a sweep with no id
 	if s.ID != "" {
 		if only, err = s.scopePRs(ctx); err != nil {
-			return s.stop(out, "", "build stopped: "+err.Error())
+			return s.stop(ctx, out, "", "build stopped: "+err.Error())
 		}
 	}
 	// one PR whose CI keeps failing holds up the beads by one round of
@@ -453,7 +453,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	var halt func() error
 	stop := func(why string) {
 		if halt == nil {
-			halt = func() error { return s.stop(out, "", why) }
+			halt = func() error { return s.stop(ctx, out, "", why) }
 		}
 	}
 	fail := func(err error) {
@@ -478,7 +478,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		switch {
 		case dirty != "" && left: // the stop names the first; its goroutine printed this one's
 		case dirty != "":
-			halt = func() error { return s.stop(out, dirty+"; ", "stopped: "+errLeft.Error()) }
+			halt = func() error { return s.stop(ctx, out, dirty+"; ", "stopped: "+errLeft.Error()) }
 			left = true
 		case err != nil:
 			fail(err)
@@ -623,12 +623,12 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			}
 		}
 		if limit := s.status.limited(); limit != "" { // a fix in this pass hit it
-			return s.stop(out, "", limit)
+			return s.stop(ctx, out, "", limit)
 		}
 		if why != "" {
-			return s.stop(out, "", "time's up: "+why)
+			return s.stop(ctx, out, "", "time's up: "+why)
 		}
-		return s.stop(out, "", "time's up")
+		return s.stop(ctx, out, "", "time's up")
 	}
 	waitedRun := 0                                              // the newer run on main the sweep said it waits for
 	for rest := time.Until(s.end); ; rest = time.Until(s.end) { // the PR pass used some
@@ -767,9 +767,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				return err
 			}
 			if why != "" {
-				return s.stop(out, "", "no bead left to build: "+why)
+				return s.stop(ctx, out, "", "no bead left to build: "+why)
 			}
-			return s.stop(out, "", "no bead left to build")
+			return s.stop(ctx, out, "", "no bead left to build")
 		}
 		// the checks above take time too: -t's end, read again, stops a start
 		if time.Until(s.end) <= 0 {
@@ -1504,7 +1504,28 @@ func (s Sweep) overTotal() string {
 	return ""
 }
 
-func (s Sweep) stop(out io.Writer, head, why string) error {
+// stop ends the sweep with one line: head, why, and each PR it shipped that
+// is still open, with why it is, unless why names that PR already (sdlc-cnj4).
+func (s Sweep) stop(ctx context.Context, out io.Writer, head, why string) error {
+	sep := "; "
+	if why == "time's up" || why == "no bead left to build" {
+		sep = ": "
+	}
+	for _, d := range s.status.shippedOpen() {
+		n := strconv.Itoa(d.PR)
+		head := strings.TrimSpace("#"+n+" "+d.Title) + ": "
+		if strings.Contains(why, head) || strings.Contains(why, "#"+n+": not read: ") { // as awaitPRs names them
+			continue
+		}
+		// someone may have merged or closed it since its last step; one
+		// GitHub does not give is named with what that step said
+		var now pr
+		if raw, err := command(ctx, "gh", "pr", "view", n, "--json", "state"); err == nil && decode(raw, &now) == nil && now.State != prOpen && now.State != "" {
+			continue
+		}
+		why += sep + head + d.Why
+		sep = "; "
+	}
 	s.status.end(head + why)
 	return write(out, head+why+"\n")
 }

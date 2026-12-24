@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -91,6 +92,9 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 	if l := next(); !silent.MatchString(l) {
 		t.Fatalf("the third status line is %q, want the silent line", l)
 	}
+	// the closing line is relayed, though it names a PR that waits
+	closing := "no bead left to build: #1036 feat: mnemd's hooks show each nug by the claim it makes: waiting: CI is running: gh pr checks 1036"
+	appendLine(closing)
 	appendLine("sweep exited: 0")
 	var rest []string
 	for l := range lines {
@@ -102,8 +106,11 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 	if len(rest) == 0 || rest[len(rest)-1] != "sweep exited: 0" {
 		t.Fatalf("the loop's last lines are %q, want it to end on sweep exited: 0", rest)
 	}
+	if !slices.Contains(rest, closing) {
+		t.Errorf("the loop dropped the sweep's closing line: %q", rest)
+	}
 	for _, l := range rest[:len(rest)-1] {
-		if !silent.MatchString(l) {
+		if l != closing && !silent.MatchString(l) {
 			t.Errorf("the loop printed %q after the silent line", l)
 		}
 	}

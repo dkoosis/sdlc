@@ -1530,6 +1530,65 @@ cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8
 	}
 }
 
+// A sweep with no id whose shipped PR is still open as it ends names that PR
+// and why on its last line: its CI outlasts the wait, or its fixes are used
+// up; one merged by hand since its last step it does not name. A sweep of
+// one id names it once (sdlc-cnj4).
+func TestScenarioSweepNamesWhatItShippedAndLeftOpen(t *testing.T) {
+	running := "#8 feat: x: waiting: CI is running"
+	for name, tc := range map[string]struct {
+		args                  []string
+		failed, late, outside bool
+		want                  string // how its last line starts
+	}{
+		"its CI runs on":                   {want: "no bead left to build: " + running},
+		"its CI runs on past -t":           {args: []string{"-t", "5s"}, late: true, want: "time's up: " + running},
+		"a sweep of one id":                {args: []string{"@BEAD@"}, want: "no bead left to build: " + running},
+		"its fixes are used up":            {failed: true, want: "no bead left to build: #8 feat: x: left for dk after 2 rounds of fixes: CI is failing"},
+		"it is merged outside, by the end": {outside: true, want: "no bead left to build"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.write("gh/pr-list-open", `[]`)
+			w.write("gh/pr-list-built", `[{"number":8,"isDraft":false,"headRefName":"`+bead+`-it"}]`)
+			view := strings.Replace(pull(8, ""), `"feat"`, `"`+bead+`-it"`, 1)
+			check, bucket := `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, "pending"
+			if tc.failed {
+				check, bucket = `{"status":"COMPLETED","conclusion":"FAILURE"}`, "fail"
+			}
+			w.write("gh/pr-view-built", strings.Replace(view, `{"status":"COMPLETED","conclusion":"SUCCESS"}`, check, 1))
+			nap := ""
+			if tc.late {
+				nap = "sleep 5\n"
+			}
+			w.script("claude", noPlugins+`case "$(cat)" in "Build bead"*) ;; *) exit;; esac
+`+nap+`git switch -q -c `+bead+`-it
+git commit -q --allow-empty -m built
+git push -q -u origin `+bead+`-it
+cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8
+`)
+			state := ""
+			if tc.outside {
+				state = `"pr view 8 --json state") echo '{"state":"MERGED"}'; exit 0;;
+`
+			}
+			w.script("gh", `case "$*" in `+state+`"pr checks 8 --json name,bucket") echo '[{"name":"check","bucket":"`+bucket+`"}]'; exit 0;; esac
+`+fakes["gh"])
+			args := []string{"sweep", "--replay", "1s"}
+			for _, a := range tc.args {
+				args = append(args, strings.Replace(a, "@BEAD@", bead, 1))
+			}
+			got, err := w.sdlc("", args...)
+			all := strings.Split(strings.TrimSpace(got), "\n")
+			last := all[len(all)-1]
+			if err != nil || !strings.HasPrefix(last, tc.want) || tc.outside && last != tc.want || strings.Count(last, "#8 feat") > 1 {
+				t.Fatalf("want a last line that starts %q; got %v\n%s", tc.want, err, got)
+			}
+		})
+	}
+}
+
 // A sweep that waited for the CI of a PR it shipped, then asked a bot for a
 // review, waits for that bot too: past its limit unanswered, the same run
 // asks the next bot free, or merges the PR when none is left (sdlc-9uri).
@@ -1595,7 +1654,7 @@ git push -q -u origin `+bead+`-it
 cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 && cp threads-built threads
 `)
 	got, err := w.sdlc("", "sweep")
-	if left := strings.Count(got, "#8 feat: x: left for dk after 2 rounds"); err != nil || left != 2 {
+	if left := strings.Count(got, "\n#8 feat: x: left for dk after 2 rounds"); err != nil || left != 2 {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if a, _ := os.ReadFile(w.dir + "/answered"); len(a) != 2 {
