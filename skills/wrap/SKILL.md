@@ -18,7 +18,9 @@ wrote with Write or Edit, which the session ledger misses. Report counts
 from those runs alone, never an earlier run. Fix what they find.
 
 Open a task list (TaskCreate) with one item per lens, each carrying its
-sentence:
+sentence. The list is a checklist for this session, not tracked work, so
+`bd prime`'s ban on TaskCreate does not apply to it; anything that outlives
+the session goes in bd.
 
 - **Bloat:** delete what no one asked for and nothing needs, like extra flags, fields, helpers, tests that restate the code, or tasks split off that could have been one.
 - **Friction:** remove any new step, prompt, hold, or wait a person or agent now has to get through, unless it blocks a failure that has actually happened.
