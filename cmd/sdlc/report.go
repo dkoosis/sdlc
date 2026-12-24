@@ -323,7 +323,7 @@ func report(ctx context.Context, star link) (view, error) {
 	}
 	// the tidy-up a merge on GitHub needs, before the beads are counted;
 	// a bead it closed is read again
-	v.notes, _ = closeMerged(ctx, g.merged, bs.open())
+	v.notes, _, _ = closeMerged(ctx, g.merged, bs.open())
 	if slices.ContainsFunc(v.notes, func(n string) bool { return strings.HasPrefix(n, "closed ") }) {
 		if bs, err = readBeads(ctx); err != nil {
 			return v, err

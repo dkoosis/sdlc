@@ -81,8 +81,8 @@ esac`,
 		{"another repo's", pr{Number: 8, Body: "Closes: sdlc-x", Base: branchMain, MergedAt: at, URL: "https://github.com/o/cc/pull/8", Elsewhere: true}, "closed sdlc-x: cc#8 merged"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			said, ok := closeMerged(t.Context(), []pr{tc.p}, []bead{{ID: "sdlc-x"}})
-			if want := []string{tc.want}; !ok || !slices.Equal(said, want) {
+			said, unclosed, ok := closeMerged(t.Context(), []pr{tc.p}, []bead{{ID: "sdlc-x"}})
+			if want := []string{tc.want}; !ok || len(unclosed) > 0 || !slices.Equal(said, want) {
 				t.Errorf("closeMerged = %q, %v; want %q, true", said, ok, want)
 			}
 		})

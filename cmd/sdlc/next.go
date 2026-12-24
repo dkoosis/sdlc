@@ -24,6 +24,7 @@ type state struct {
 	draft       *bead           // the open bead asking dk to weigh in on a drafted North Star (draftBead), or nil
 	star        lastReadings    // the last health run's readings of the repo, read only with no epic open (repoStar)
 	building    map[string]bool // the beads this sweep's builders are on, each holding its epic (pickBead)
+	unclosed    map[string]bool // the beads whose PR merged and bd did not close (closeMergedBeads)
 	due         []owed          // the repo's bets due and stalled beads, in an epic or not, oldest first (dueStep)
 	all         []bead          // every bead of the repo, for what a due bead waits on (dueStep)
 	leftDK      map[int]bool    // this repo's PRs this sweep left for dk, which hold no epic (busyEpics)
