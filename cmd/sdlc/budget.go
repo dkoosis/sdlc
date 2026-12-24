@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -10,9 +9,9 @@ import (
 
 // actionsBudget is what the organization that owns this repo has spent on
 // GitHub Actions this month, in UTC as GitHub bills, and the budget at which
-// GitHub refuses its jobs. It is an error when there is no such budget or
-// GitHub does not show it: the owner is a person, or the token is not an
-// org admin's. The budget list documents a consumed_amount but a real org's
+// GitHub refuses its jobs, 0 when there is no such budget. It is an error
+// when GitHub does not show it: the owner is a person, or the token is not
+// an org admin's. The budget list documents a consumed_amount but a real org's
 // has none, so the spend is the usage report's, net of included minutes.
 func actionsBudget(ctx context.Context) (spent, limit float64, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -35,7 +34,7 @@ func actionsBudget(ctx context.Context) (spent, limit float64, err error) {
 		}
 	}
 	if limit <= 0 { // of a $0 budget no share is left to measure
-		return 0, 0, errors.New("no hard-stop Actions budget")
+		return 0, 0, nil
 	}
 	var used struct {
 		UsageItems []struct {

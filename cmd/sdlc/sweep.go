@@ -928,6 +928,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		return halt()
 	}
 	if s.T > 0 {
+		if why := s.status.Budget; why != "" {
+			return timesUp("no bead built: " + why)
+		}
 		return timesUp("")
 	}
 	return nil

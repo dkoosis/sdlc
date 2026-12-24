@@ -50,6 +50,24 @@ func TestScenarioSweepActionsBudget(t *testing.T) {
 	}
 }
 
+// A sweep whose time runs out as it waits for a PR's CI still ends on the spend.
+func TestScenarioSweepActionsBudgetTimesUp(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.write("gh/budgets", hardBudget)
+	w.write("gh/usage", actionsUsage(40.5))
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	w.write("gh/pr-view-5", strings.Replace(pull(5, ""), `{"status":"COMPLETED","conclusion":"SUCCESS"}`, `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, 1))
+	// its CI's first read hangs until -t has passed
+	w.script("gh", `case "$*" in "pr checks 5 --json name,bucket") [ -e "$WORLD/late" ] || { touch "$WORLD/late"; exec sleep 60; }
+echo '[{"name":"check","bucket":"pass"}]'; exit 0;; esac
+`+fakes["gh"])
+	got, err := w.sdlc("", "sweep", "-t", "15s", "--replay", "15s")
+	if err != nil || !strings.Contains(got, "#5 feat: x: waiting for its CI") || !strings.Contains(got[strings.LastIndex(got, "\n")+1:], "time's up: no bead built: $40.50 spent of the organization's $50.00") {
+		t.Errorf("want the spend as the last line: %v\n%s", err, got)
+	}
+}
+
 // Only GitHub's answer for an organization's hard-stop Actions budget with
 // under a fifth left stops a bead. It parses GitHub's JSON, so it is tested
 // here, not by a sweep for each answer.
@@ -81,6 +99,11 @@ func TestActionsNearlySpent(t *testing.T) {
 		}
 		if why := actionsNearlySpent(t.Context(), ""); (why != "") != tc.stops {
 			t.Errorf("%s: got %q, want it to stop a bead: %v", tc.name, why, tc.stops)
+		}
+		// a failed read keeps an earlier read's stop; a budget raised, removed or made soft lifts it
+		unread := tc.budgets == "" || tc.usage == ""
+		if why := actionsNearlySpent(t.Context(), "was"); (why != "") != (tc.stops || unread) {
+			t.Errorf("%s, once nearly spent: got %q", tc.name, why)
 		}
 	}
 }
