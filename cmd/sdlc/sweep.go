@@ -151,7 +151,12 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	}
 	switch {
 	case err != nil:
-		s.status.end("stopped: " + err.Error())
+		why := "stopped: " + err.Error()
+		if left := s.leftOpen(ctx, why); len(left) > 0 {
+			why += "; " + strings.Join(left, "; ")
+			_ = write(out, why+"\n") // err is what the sweep ends on
+		}
+		s.status.end(why)
 	case s.status.Ended == nil: // -t 0 builds nothing and says nothing more
 		s.status.end("time's up")
 	}
@@ -1522,13 +1527,16 @@ func (s Sweep) stop(ctx context.Context, out io.Writer, head, why string) error 
 	if why == "time's up" || why == "no bead left to build" {
 		sep = ": "
 	}
-	for _, left := range s.leftOpen(ctx, why) {
+	for _, left := range s.leftOpen(ctx, head+why) {
 		why += sep + left
 		sep = "; "
 	}
 	s.status.end(head + why)
 	return write(out, head+why+"\n")
 }
+
+// notKnown starts what a builder's line says when GitHub did not say what it shipped.
+const notKnown = "not known if a PR opened"
 
 // leftOpen names each PR the sweep shipped that is still open and that said
 // does not name, with why it is open.
@@ -1553,14 +1561,18 @@ func (s Sweep) leftOpen(ctx context.Context, said string) []string {
 		return left
 	}
 	prs, err := elsewherePRs(ctx, mergedWait) // the open ones
+	here, note := openPRs(ctx)                // where one not read as its builder ended may be
+	if err == nil && note != "" {
+		err = errors.New(note)
+	}
 	for _, d := range elsewhere {
-		p := prFor(prs, d.ID)
+		p := cmp.Or(prFor(prs, d.ID), prFor(here, d.ID))
 		switch {
 		case p != nil && !strings.Contains(said, p.ref()+" "+p.Title+": "):
 			why := "open, and not seen to since it shipped"
 			s.status.set(func() { why = cmp.Or(s.status.away[p.ref()], why) })
 			left = append(left, p.ref()+" "+p.Title+": "+why)
-		case p == nil && err != nil:
+		case p == nil && err != nil && !strings.Contains(said, d.ID+" "): // the stop may name the bead
 			left = append(left, d.ID+" "+d.Title+": "+d.Why+"; not known if it is still open: "+err.Error())
 		}
 	}
@@ -1750,7 +1762,7 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 		unreads = append(unreads, err.Error())
 	}
 	if len(unreads) > 0 {
-		return "not known if a PR opened: " + strings.Join(unreads, "; ") + "; see " + sweepLog(b.ID) + lastWords(sweepLog(b.ID)) + took, 0, false
+		return notKnown + ": " + strings.Join(unreads, "; ") + "; see " + sweepLog(b.ID) + lastWords(sweepLog(b.ID)) + took, 0, false
 	}
 	// a bead that waits only on an action outside the repo its builder
 	// defers, so no later sweep launches a builder to find that again

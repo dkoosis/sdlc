@@ -1713,6 +1713,7 @@ func TestScenarioSweepNamesWhatItShippedAndLeftOpen(t *testing.T) {
 		failed, late, outside bool
 		spec                  bool   // #8 is the Spec PR of an epic's check
 		fails                 bool   // its builder fails once #8 is open
+		dirty                 bool   // the builder fixing #8 leaves changes, an error the sweep stops on
 		want                  string // how its last line starts
 	}{
 		"its CI runs on":                   {want: "no bead left to build: " + running},
@@ -1720,6 +1721,7 @@ func TestScenarioSweepNamesWhatItShippedAndLeftOpen(t *testing.T) {
 		"a sweep of one id":                {args: []string{"@BEAD@"}, want: "no bead left to build: " + running},
 		"an epic check's Spec PR":          {spec: true, want: "no bead left to build: " + running},
 		"a failed check's Spec PR":         {spec: true, fails: true, want: "no bead left to build: #8: open when the builder of "},
+		"the sweep stops on an error":      {failed: true, dirty: true, want: "stopped: the builder left uncommitted changes; #8 feat: x: "},
 		"its fixes are used up":            {failed: true, want: "no bead left to build: #8 feat: x: left for dk after 2 rounds of fixes: CI is failing"},
 		"it is merged outside, by the end": {outside: true, want: "no bead left to build"},
 	} {
@@ -1740,14 +1742,17 @@ func TestScenarioSweepNamesWhatItShippedAndLeftOpen(t *testing.T) {
 				check, bucket = `{"status":"COMPLETED","conclusion":"FAILURE"}`, "fail"
 			}
 			w.write("gh/pr-view-built", strings.Replace(view, `{"status":"COMPLETED","conclusion":"SUCCESS"}`, check, 1))
-			nap, end := "", ""
+			nap, end, fix := "", "", ""
+			if tc.dirty {
+				fix = "echo '// unsaved' >> main.go; "
+			}
 			if tc.fails {
 				end = "exit 1\n"
 			}
 			if tc.late {
 				nap = "sleep 5\n"
 			}
-			w.script("claude", noPlugins+`case "$(cat)" in "`+prompt+`"*) ;; *) exit;; esac
+			w.script("claude", noPlugins+`case "$(cat)" in "`+prompt+`"*) ;; *) `+fix+`exit;; esac
 `+nap+keeps+`git switch -q -c `+bead+`-it
 git commit -q --allow-empty -m built
 git push -q -u origin `+bead+`-it
@@ -1766,6 +1771,9 @@ cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8
 			}
 			got, err := w.sdlc("", args...)
 			all := strings.Split(strings.TrimSpace(got), "\n")
+			if tc.dirty && err != nil { // the error prints last, after the closing line
+				all, err = all[:len(all)-1], nil
+			}
 			last := all[len(all)-1]
 			if err != nil || !strings.HasPrefix(last, tc.want) || tc.outside && last != tc.want || strings.Count(last, "#8 feat") > 1 {
 				t.Fatalf("want a last line that starts %q; got %v\n%s", tc.want, err, got)
@@ -1864,6 +1872,8 @@ func TestScenarioSweepSeesPRMergedOutside(t *testing.T) {
 		"an earlier merge":  {"2020-01-02T03:04:05Z", "exit 0", "shipped as #8"},
 		"GitHub unread":     {"", `echo '[]' > "$WORLD/gh/pr-list-all"; touch "$WORLD/gh/open-list-fails"; exit 0`, "not known if a PR opened: GitHub unavailable: HTTP 502"},
 		"both lookups fail": {"", `touch "$WORLD/gh/lookups-fail"; exit 0`, "not known if a PR opened: its PR on GitHub not read: HTTP 502; HTTP 504;"},
+		// GitHub lists its PR only after the build's reads, so the closing line names it (sdlc-cnj4)
+		"found by the end": {"", `echo '[]' > "$WORLD/gh/pr-list-all"; touch "$WORLD/gh/lookups-fail" "$WORLD/gh/late"; exit 0`, "not known if a PR opened: "},
 		// #503 dropped this search's error and said no PR opened (sdlc-v2y3.42)
 		"other repos unread": {"", `echo '[]' > "$WORLD/gh/pr-list-all"; touch "$WORLD/gh/elsewhere-fails"; exit 0`, "not known if a PR opened: PRs in other repos unavailable: HTTP 502"},
 	} {
@@ -1883,11 +1893,15 @@ func TestScenarioSweepSeesPRMergedOutside(t *testing.T) {
 			// of other repos fails
 			w.script("gh", `[ -e "$WORLD/gh/open-list-fails" ] && case "$*" in "pr list --state open"*) echo 'HTTP 502' >&2; exit 1;; esac
 [ -e "$WORLD/gh/lookups-fail" ] && case "$*" in "pr list --state all --head"*) echo 'HTTP 502' >&2; exit 1;; "pr list --state all --search"*) echo 'HTTP 504' >&2; exit 1;; esac
+[ -e "$WORLD/gh/late" ] && case "$*" in "api graphql"*is:open*-repo:*) rm "$WORLD/gh/late"; echo '[{"number":8,"state":"OPEN","headRefName":"`+bead+`-it"}]' > "$WORLD/gh/pr-list-open";; esac
 [ -e "$WORLD/gh/elsewhere-fails" ] && case "$*" in "api graphql"*is:open*-repo:*) echo 'HTTP 502' >&2; exit 1;; esac
 `+fakes["gh"])
 			got, err := w.sdlc("", "sweep", "--minutes", "0.01")
 			if err != nil || !strings.Contains(got, bead+" Build it: opus: "+tt.want) || strings.Contains(got, "kept on") || strings.Contains(got, "no PR opened") {
 				t.Errorf("got %v\n%s\nwant %q", err, got, tt.want)
+			}
+			if last := got[strings.LastIndex(got, "\n")+1:]; name == "found by the end" && !strings.HasPrefix(last, "no bead left to build: #8") {
+				t.Errorf("the closing line does not name #8:\n%s", got)
 			}
 			if subject := w.git("log", "-1", "--format=%s", bead+"-it"); subject != "built" {
 				t.Errorf("the branch's last commit is %q, want the builder's", subject)

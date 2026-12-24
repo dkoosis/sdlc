@@ -117,7 +117,8 @@ func (p *progress) leftDK() map[int]bool {
 
 // shippedOpen is the last step of each PR the sweep's builders shipped, an
 // epic check's Spec PR among them, that no step merged, in the order they
-// shipped, and each bead one shipped from another repo, stopped after it or not. It reads Done, which
+// shipped, and each bead one shipped from another repo, stopped after it or
+// not, or may have shipped, its PR not read. It reads Done, which
 // a hand-on keeps.
 func (p *progress) shippedOpen() (open, elsewhere []item) {
 	defer p.hold()()
@@ -137,7 +138,7 @@ func (p *progress) shippedOpen() (open, elsewhere []item) {
 			if d.Outcome != "shipped" && d.Outcome != "checked" {
 				unseen[d.PR] = "open when the builder of " + d.ID + " ended: " + strings.TrimSuffix(d.Why, "; #"+strconv.Itoa(d.PR)+" is open on GitHub")
 			}
-		case d.PR == 0 && strings.Contains(d.Why, shippedAs):
+		case d.PR == 0 && (strings.Contains(d.Why, shippedAs) || strings.HasPrefix(d.Why, notKnown)):
 			elsewhere = append(elsewhere, d)
 		}
 	}
