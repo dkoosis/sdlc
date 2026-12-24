@@ -519,7 +519,7 @@ printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"
 			w.write("gh/pr-list-built", `[{"number":8,"state":"OPEN","headRefName":"`+branch+`"}]`)
 			w.write("gh/pr-view-8", pull(8, ""))
 			w.script("claude", noPlugins+`cat > "$WORLD/said"
-if grep -q "^Check and ship the branch of bead `+bead+`" "$WORLD/said"; then
+if grep -q "^Check and ship the branch of bead `+bead+`" "$WORLD/said" && grep -q "sdlc ship --closes `+bead+` " "$WORLD/said"; then
 echo "$*" | sed 's/.*--max-budget-usd //' >> "$WORLD/ship-runs"
 `+tt.ship+`exit; fi
 echo x >> "$WORLD/builders"
@@ -586,6 +586,33 @@ git switch -q -c `+bead+"-build-it\necho x >> main.go\n"+capped)
 			t.Errorf("the bead was denied another ship run:\n%s", notes)
 		}
 	})
+	// a read of GitHub that fails is named: before the ship run, none starts;
+	// after it, the bead is not said to have no PR, and stays claimed
+	for name, tt := range map[string]struct{ builder, ship, says, status string }{
+		"other repos unread":        {`touch "$WORLD/gh/elsewhere-fails"; `, "", "; no ship run: PRs in other repos unavailable: HTTP 502", "open"},
+		"GitHub unread once it ran": {"", `touch "$WORLD/gh/lookups-fail"`, shipUnread + "its PR on GitHub not read: HTTP 502", statusInProgress},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.script("gh", `[ -e "$WORLD/gh/lookups-fail" ] && case "$*" in "pr list --state all --"*) echo 'HTTP 502' >&2; exit 1;; esac
+[ -e "$WORLD/gh/elsewhere-fails" ] && case "$*" in "api graphql"*is:open*-repo:*) echo 'HTTP 502' >&2; exit 1;; esac
+`+fakes["gh"])
+			w.script("claude", noPlugins+`if grep -q "^Check and ship the branch"; then `+tt.ship+`
+exit; fi
+git switch -q -c `+bead+"-build-it\necho x >> main.go\n"+tt.builder+capped)
+			got, _ := w.sdlc("", "sweep")
+			if !strings.Contains(got, tt.says) {
+				t.Errorf("the sweep did not say %q:\n%s", tt.says, got)
+			}
+			if notes := w.bd("comments", bead, "--json"); strings.Contains(notes, shipFailed) {
+				t.Errorf("the bead was denied another ship run:\n%s", notes)
+			}
+			if b := w.bd("show", bead, "--json"); !strings.Contains(b, `"status": "`+tt.status+`"`) {
+				t.Errorf("the bead is not %s:\n%s", tt.status, b)
+			}
+		})
+	}
 	// no ship run starts after the sweep says it starts no more builders
 	t.Run("another builder left changes", func(t *testing.T) {
 		w := newWorld(t)

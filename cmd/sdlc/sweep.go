@@ -1688,6 +1688,9 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 				return said, n, true
 			}
 			fail += said
+			if strings.HasPrefix(said, shipUnread) {
+				return fail, 0, false
+			}
 		}
 		if why != "" { // b stays claimed until its ship run has ended
 			fail += reopen(ctx, b, counted)
@@ -1746,6 +1749,10 @@ const (
 // bead, which keeps a later sweep from giving the bead another.
 const shipFailed = "its ship run failed"
 
+// shipUnread starts what shipRun says when GitHub did not say whether the
+// run opened a PR; b then stays claimed unless runOne reads that none did.
+const shipUnread = "; not known if its ship run opened a PR: "
+
 // shipRun gives b's branch in dir, where its builder spent cost and opened
 // no PR, one run told only to check and ship it, when the branch holds
 // committed work and most of the builder's cap is spent: a second builder
@@ -1760,15 +1767,20 @@ func (s Sweep) shipRun(ctx context.Context, out io.Writer, dir string, b bead, c
 	}
 	// what cannot be read starts no run: b may be deferred, had its run, or
 	// be shipped from another repo
-	now, err := readBead(ctx, b.ID)
-	if err != nil || now.Status == statusDeferred || now.Status == statusClosed {
-		return "", 0, false
-	}
 	var cs []comment
-	if err := bdJSON(ctx, &cs, "comments", b.ID); err != nil || slices.ContainsFunc(cs, func(c comment) bool { return strings.HasPrefix(c.Text, shipFailed) }) {
-		return "", 0, false
+	var elsewhere []pr
+	now, err := readBead(ctx, b.ID)
+	if err == nil {
+		err = bdJSON(ctx, &cs, "comments", b.ID)
 	}
-	if elsewhere, err := elsewherePRs(ctx, mergedWait); err != nil || prFor(elsewhere, b.ID) != nil {
+	if err == nil {
+		elsewhere, err = elsewherePRs(ctx, mergedWait)
+	}
+	switch {
+	case err != nil:
+		return "; no ship run: " + err.Error(), 0, false
+	case now.Status == statusDeferred || now.Status == statusClosed || prFor(elsewhere, b.ID) != nil,
+		slices.ContainsFunc(cs, func(c comment) bool { return strings.HasPrefix(c.Text, shipFailed) }):
 		return "", 0, false
 	}
 	t := s
@@ -1809,6 +1821,9 @@ func (s Sweep) shipRun(ctx context.Context, out io.Writer, dir string, b bead, c
 	}
 	did, _ := kept(ctx, dir, startName(ctx, b), b, shipFailed)
 	why := fail
+	if why == "" && unread != "" { // it may have opened one, so no note says it failed
+		return shipUnread + unread + "; " + did, 0, false
+	}
 	if why == "" {
 		why = "it opened no PR, see " + sweepLog(name) + lastWords(sweepLog(name)) + took
 	}
