@@ -219,6 +219,20 @@ func TestScenarioMergeKeepsBeadOverUntickedClause(t *testing.T) {
 	}
 }
 
+// The first banner after a merge made on GitHub, which leaves a clause
+// unticked, says what the bead waits for, not to start it (sdlc-6fht).
+func TestScenarioReportKeepsBeadOverUntickedClause(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.bd("update", bead, "--acceptance", "- [ ] dk signs in.")
+	merged := pull(7, "What.\n\n- [ ] dk signs in.\n\nCloses: "+bead+"\n")
+	w.write("gh/pr-view-7", merged)
+	w.write("gh/pr-list-merged", "["+merged+"]")
+	if got, _ := w.sdlc(""); !strings.Contains(got, "once this is true, close "+bead+": dk signs in.") || strings.Contains(got, "start "+bead) {
+		t.Errorf("got\n%s", got)
+	}
+}
+
 // sdlc merge runs no replay, so it lands a PR whose bead names one only
 // once a reading at its head met the criteria. Until then the banner names
 // the sweep's replay, not the merge, or after a missed reading a fix to
