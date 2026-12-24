@@ -9,10 +9,18 @@ With no argument, run `sdlc sweep`. With a time (`/sdlc:sweep 30m`, or
 "sweep for two hours"), run `sdlc sweep -t <time>`; `/sdlc:sweep 0` runs
 `sdlc sweep -t 0`, which merges PRs and builds nothing.
 
-Run it in the background as `sdlc sweep … 2>&1; echo "sweep exited: $?"`,
-with the Bash tool's longest background timeout (7200000 ms; its
-10-minute default kills the sweep mid-build), so the output file the Bash
-tool names when it starts the run holds every line and ends with that one.
+Run it in the background, detached from the Bash tool, with an ordinary
+Bash call that returns at once. The tool's own background runs end at two
+hours at most, and a builder may run past the sweep's `-t` by up to
+`--minutes`, so such a run would kill it mid-build:
+
+```sh
+out=$(mktemp /tmp/sweep.XXXXXX)
+nohup sh -c 'sdlc sweep …; echo "sweep exited: $?"' >"$out" 2>&1 </dev/null &
+echo "pid $! output $out"
+```
+
+The output file it names holds every line and ends with `sweep exited:`.
 Then start a Monitor on that path, at its longest timeout, with the
 description `sweep` (the harness prints it after every event), and end the
 turn:
@@ -34,8 +42,10 @@ minutes because each line wakes you for a turn, and the Monitor's
 line, so nothing is left running. When the Monitor expires while the sweep
 still runs, start it again with the same command and write nothing: the
 watch keeps its place in `<path>.watch`, so it relays only lines it has
-not, and its status lines keep the sweep's clock. If you stop the sweep,
-stop the Monitor too.
+not, and its status lines keep the sweep's clock. The sweep runs on when
+the session ends. To stop it, run `pkill -TERM -P <pid>` with the pid
+printed at its start: it stops its builders and keeps their work, and the
+Monitor ends on the `sweep exited:` line.
 
 Relay each milestone and each status line to dk, one line each, and nothing
 between. dk has already seen the raw line, so do not echo it: rewrite it as
