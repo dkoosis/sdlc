@@ -1301,12 +1301,13 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 // which waits for its CI, fixes it, answers its findings and merges it,
 // closing the bead here. Without it the bead held its
 // epic's other beads until someone merged the PR by hand and started the
-// sweep again (sdlc-paeb). It tries each PR once a head, and says whether
+// sweep again (sdlc-paeb). A PR under another owner it only names
+// (sdlc-aeyw). It tries each PR once a head, and says whether
 // it merged any and why each other one is not merged. A failed read of the
-// other repos merges none, and is named.
+// other repos is named, and only the PRs it did find are seen to.
 func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string]string) (landed bool, stuck []string, err error) {
 	prs, rerr := elsewherePRs(ctx, mergedWait)
-	if rerr != nil { // none to merge; a later pass or sweep reads them again
+	if rerr != nil { // a later pass or sweep reads the rest again
 		stuck = append(stuck, rerr.Error())
 		if _, said := seen[rerr.Error()]; !said { // once, not each pass
 			seen[rerr.Error()] = ""
@@ -1343,10 +1344,13 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 			stuck = append(stuck, head+said)
 			continue
 		}
-		dir := repoBeside(ctx, *p)
+		dir, left := "", "not merged: it waits to be merged there, under another GitHub owner"
+		if !p.Foreign {
+			dir, left = repoBeside(ctx, *p), "not merged: no checkout of its repo beside this one"
+		}
 		if dir == "" {
-			seen[key] = "not merged: no checkout of its repo beside this one"
-			s.status.set(func() { s.status.away[p.ref()] = seen[key] })
+			seen[key] = left
+			s.status.set(func() { s.status.away[p.ref()] = left })
 			stuck = append(stuck, head+seen[key])
 			if err := write(out, head+seen[key]+"\n"); err != nil {
 				return landed, stuck, err
@@ -1561,10 +1565,12 @@ func (s Sweep) leftOpen(ctx context.Context, said string) []string {
 }
 
 // fix runs the builder on p's branch, in its worktree, to take fixPrompt's
-// task, and waits for CI on what was pushed; it prints doing once the
-// builder has its slot, unless s.oneFix leaves that CI to the build's later
+// task, but for a conflict in generated files alone, which regenerate takes,
+// and waits for CI on what was pushed; it prints doing once the builder has
+// its slot, unless s.oneFix leaves that CI to the build's later
 // passes. It returns why it could not; errLeft's text when the builder left
-// changes, and errNoSlot's when no slot freed by the sweep's end.
+// changes, errNoSlot's when no slot freed by the sweep's end, and errOldHead's
+// when GitHub does not show what regenerate pushed.
 func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) string {
 	n := strconv.Itoa(p.Number)
 	// the lock is the one build takes for this branch's worktree, so two
@@ -1623,6 +1629,21 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) strin
 	stops, onTop := fixStops(ctx, dir)
 	if stops >= 2 {
 		return "stopped twice; fix it in a session"
+	}
+	if p.Mergeable == conflicting {
+		done, err := s.regenerate(ctx, out, p, dir)
+		if done { // the worktree is the sweep's to take again, as after a builder
+			markBuilder(context.WithoutCancel(ctx), dir, "pr-"+n, true)
+		}
+		if err != nil {
+			return err.Error()
+		}
+		if done {
+			if !s.oneFix {
+				s.watchCI(ctx, n)
+			}
+			return ""
+		}
 	}
 	_, prompt := fixPrompt(p, limitsPrompt(s.Minutes, s.Dollars), statedTests(dir)...)
 	if onTop {
@@ -1686,6 +1707,12 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	case unread != "":
 		seen = "; " + unread
 	}
+	if fail != "" && p == nil { // a stopped builder may have shipped it from another repo
+		elsewhere, _ := elsewherePRs(ctx, mergedWait)
+		if q := prFor(elsewhere, b.ID); q != nil {
+			seen = "; " + shippedAs + q.place()
+		}
+	}
 	if why := stopOf(fail); why == usageLimit {
 		return fail + keepLimited(ctx, dir, b) + seen, 0, false
 	} else if why != "" {
@@ -1702,7 +1729,7 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	// left to build here (landElsewhere)
 	elsewhere, err := elsewherePRs(ctx, mergedWait)
 	if p := prFor(elsewhere, b.ID); p != nil {
-		return shippedAs + p.ref() + took, 0, true
+		return shippedAs + p.place() + took, 0, true
 	}
 	if p != nil { // open on GitHub, though the list of open PRs missed it
 		return shippedAs + p.ref() + took, p.Number, true
@@ -2031,6 +2058,8 @@ step:
 				return said(outcomeLeft, "stopped: "+fail)
 			} else if fail == errNoSlot.Error() { // not dk's call (sdlc-vcgj)
 				return said("waiting", "waiting: "+fail+", until the sweep's time was up; its next pass answers it")
+			} else if fail == errOldHead.Error() { // its new head's CI is a later pass's
+				return said("waiting", "waiting: "+fail)
 			} else if stopOf(fail) == usageLimit { // nor is this
 				return said("waiting", "waiting: "+fail)
 			} else if fail != "" {
