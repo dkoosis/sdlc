@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,6 +52,16 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	w.must(plugins, "git", "push", "-q", "origin", "main")
 	w.must(plugins, "git", "push", "-q", "origin", "main:feat")
 	w.write("gh/pr-view-12", strings.Replace(pull(12, "Did it.\n\nCloses: "+bead+"\n"), `"number":12,`, `"number":12,"url":"https://github.com/o/plugins/pull/12",`, 1))
+	// held for dk there, its line's release command runs in plugins: here it
+	// would act on this repo's #12 (sdlc-f2km)
+	open, err := os.ReadFile(w.dir + "/gh/pr-view-12")
+	must(t, err)
+	w.write("gh/pr-view-12", strings.Replace(string(open), "Did it.", "Do not merge; once he says go: ship it.", 1))
+	got, err = w.sdlc("", "sweep")
+	if line := regexp.MustCompile(`(?m)^plugins#12 .*it waits for dk: Do not merge; once he says go: ship it\.; once he says go: cd '\S*/plugins' && sdlc merge 12 --dk '<his words>' --on \w+$`); err != nil || !line.MatchString(got) {
+		t.Fatalf("the line of a PR held in plugins does not end with a release command that runs there: %v\n%s", err, got)
+	}
+	w.write("gh/pr-view-12", string(open))
 	next := w.bd("create", "Build more", "--parent", epic, "--silent")
 	// a PR in plugins whose rating calls for a Claude review gets it from
 	// the sweep there, in its ask step, which then takes the PR's step once
@@ -1815,6 +1826,18 @@ func TestScenarioSweepBuildsBesideAPRForDK(t *testing.T) {
 [ -n "$id" ] && echo "$id" >> "$WORLD/built" && bd close "$id" >/dev/null; exit 0
 `)
 			got, _ := w.sdlc("", "sweep", epic, "-t", "20s", "--replay", "1s")
+			// the line that leaves it for dk, at the opening pass or a later
+			// one, ends with the command sdlc merge prints (sdlc-f2km)
+			if tc.body != "" {
+				refused, _ := w.sdlc("", "merge", "5")
+				_, release, ok := strings.Cut(strings.TrimSpace(refused), "; once he says go: ")
+				if !ok || !strings.HasPrefix(release, "sdlc merge 5 --dk '<his words>' --on ") {
+					t.Fatalf("sdlc merge names no release command:\n%s", refused)
+				}
+				if line := "#5 feat: x: left for dk: it waits for dk: Do not merge: dk picks the note's name.; once he says go: " + release + "\n"; !strings.Contains(got, line) {
+					t.Errorf("no sweep line ends with the release command, want %q in\n%s", line, got)
+				}
+			}
 			built, _ := os.ReadFile(w.dir + "/built")
 			if tc.build && string(built) != b+"\n" {
 				t.Fatalf("built %q, want %s beside %s's PR #5, which waits on dk:\n%s", built, b, a, got)

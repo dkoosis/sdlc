@@ -108,6 +108,15 @@ func dkGo(n string, why []string) string {
 	return "sdlc merge " + n + " --dk '<his words>' --on " + dkKey(why)
 }
 
+// onceHeSays comes before the command that releases a PR held for dk.
+const onceHeSays = "; once he says go: "
+
+// onceDKSays ends a line that says p waits for dk with the command that
+// releases it (dkGo), in the words sdlc merge and the sweep share.
+func (p pr) onceDKSays(threads []thread) string {
+	return onceHeSays + dkGo(strconv.Itoa(p.Number), p.dkWaits(threads))
+}
+
 // forDK is the thread's path and reason when its finding is of severity dk
 // ("<mark> · dk · <reason>", as ask posts it), else "".
 func (t thread) forDK() string {
@@ -270,7 +279,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 				reason = uerr.Error()
 			}
 			if w == onDK {
-				reason += "; once he says go: " + dkGo(n, p.dkWaits(threads))
+				reason += p.onceDKSays(threads)
 			}
 			if reason != "" {
 				return fmt.Errorf("#%s not merged: %s", n, reason)

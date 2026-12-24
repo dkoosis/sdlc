@@ -138,13 +138,19 @@ func TestScenarioGate(t *testing.T) {
 		}
 		last(t, w, "aaa", "success "+golden[open])
 	})
-	// resolving the thread is not dk's go
+	// a finding fixed in a later commit, answered and resolved is not dk's
+	// go: only --dk's words clear it (sdlc-f2km)
 	t.Run("a resolved finding for dk", func(t *testing.T) {
 		w := fresh(t)
-		w.write("gh/pr-view-7", fmt.Sprintf(medium, "aaa", reviewed))
+		view := strings.Replace(fmt.Sprintf(medium, "bbb", reviewed), "{", `{"author":{"login":"dkoosis"},`, 1)
+		w.write("gh/pr-view-7", view)
 		w.write("gh/threads", strings.Replace(strings.Replace(fmt.Sprintf(thread, replier), "P2 · a wrong sum", "dk · it reverses a decision he made", 1), `"isResolved":false`, `"isResolved":true`, 1))
-		if got, err := merge(w); err == nil {
-			t.Fatalf("a resolved thread cleared the wait for dk:\n%s", got)
+		if got, err := merge(w); err == nil || !strings.Contains(got, "once he says go: sdlc merge 7 --dk") {
+			t.Fatalf("a resolved thread cleared the wait for dk, or the refusal names no release:\n%v\n%s", err, got)
+		}
+		w.write("gh/pr-view-7", strings.Replace(view, `"reviews":`, `"comments":[{"author":{"login":"dkoosis"},"body":"dk said go on cmd/x.go it reverses a decision he made: ship it"}],"reviews":`, 1))
+		if got, err := merge(w); err != nil {
+			t.Fatalf("dk's go did not clear a resolved finding: %v\n%s", err, got)
 		}
 	})
 	// the refusal names every reason the PR waits on dk for, and one
