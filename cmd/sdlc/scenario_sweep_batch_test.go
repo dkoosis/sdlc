@@ -75,7 +75,7 @@ func TestScenarioSweepLandsABatch(t *testing.T) {
 		"#5 feat: feat5: merged, on its batch's one CI run in #9\n" +
 		"#6 feat: feat6: merged, on its batch's one CI run in #9\n" +
 		"#7 feat: feat7: merged, on its batch's one CI run in #9\n" +
-		"#8 feat: feat8: left for dk: it waits for dk: Do not merge until dk has read it.\n"
+		"#8 feat: feat8: left for dk: it waits for dk: Do not merge until dk has read it.; once he says go: sdlc merge 8 --dk '<his words>' --on " + dkKey([]string{"Do not merge until dk has read it."}) + "\n"
 	if err != nil || !strings.HasPrefix(got+"\n", want) {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
 	}

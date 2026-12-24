@@ -1815,6 +1815,18 @@ func TestScenarioSweepBuildsBesideAPRForDK(t *testing.T) {
 [ -n "$id" ] && echo "$id" >> "$WORLD/built" && bd close "$id" >/dev/null; exit 0
 `)
 			got, _ := w.sdlc("", "sweep", epic, "-t", "20s", "--replay", "1s")
+			// the line that leaves it for dk, at the opening pass or a later
+			// one, ends with the command sdlc merge prints (sdlc-f2km)
+			if tc.body != "" {
+				refused, _ := w.sdlc("", "merge", "5")
+				_, release, ok := strings.Cut(strings.TrimSpace(refused), "; once he says go: ")
+				if !ok || !strings.HasPrefix(release, "sdlc merge 5 --dk '<his words>' --on ") {
+					t.Fatalf("sdlc merge names no release command:\n%s", refused)
+				}
+				if line := "#5 feat: x: left for dk: it waits for dk: Do not merge: dk picks the note's name.; once he says go: " + release + "\n"; !strings.Contains(got, line) {
+					t.Errorf("no sweep line ends with the release command, want %q in\n%s", line, got)
+				}
+			}
 			built, _ := os.ReadFile(w.dir + "/built")
 			if tc.build && string(built) != b+"\n" {
 				t.Fatalf("built %q, want %s beside %s's PR #5, which waits on dk:\n%s", built, b, a, got)
