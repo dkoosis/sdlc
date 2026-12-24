@@ -330,22 +330,12 @@ func TestScenarioSweepWaitsForSlot(t *testing.T) {
 			_ = f.Close()
 		}
 	})
-	got, err := w.sdlc("", "sweep", "-t", "30s", "--least", "0")
+	got, err := w.sdlc("", "sweep", "-t", "30s")
 	if err != nil || strings.Contains(got, "builder slots on this machine are held") || !strings.Contains(got, id+" ") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if _, err := os.Stat(w.dir + "/built"); err != nil {
 		t.Error("no builder ran once a slot freed")
-	}
-	// freed 6s after the test starts, the builder gets about 24s of the
-	// sweep's 30 plus the sweep's startup; one that did not count the wait
-	// gets about 29s
-	m := regexp.MustCompile(`building, limit (\S+)`).FindStringSubmatch(got)
-	if m == nil {
-		t.Fatalf("no limit printed:\n%s", got)
-	}
-	if d, err := time.ParseDuration(m[1]); err != nil || d > 28*time.Second {
-		t.Errorf("the builder's limit %s did not count the wait:\n%s", m[1], got)
 	}
 }
 

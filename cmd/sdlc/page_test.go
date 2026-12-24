@@ -26,7 +26,7 @@ const (
 		`"owedCount":{"count":2,"tag":"+acme","asOf":"2026-11-01T12:00:00Z"}}`
 	// RTM's feed, as rtm-feed writes it: two open +acme tasks, one waiting, one not acme's.
 	// mnemd finds it by its sourceId in logs/feeds, never by its id.
-	rtmFeed   = "---\nid: c0ffee5ee123\nkind: log\nsourceId: rtm-open-tasks\nsource: rtm\n---\n# dk's open RTM tasks\n\n- send the logo; tags: +acme\n- book the call; tags: +acme, -work\n- Acme's reply; tags: +acme, waiting\n- other; tags: +other\n"
+	sigFeed   = "---\nid: c0ffee5ee123\nkind: log\nsourceId: signal\nsource: signal\n---\n# Mail, calendar and RTM tasks that wait on dk\n\n## As of\n\n- rtm: 2026-11-01T12:00Z\n\n## RTM open tasks by tag\n\n- +acme: 2\n- +other: 1\n"
 	twinIndex = "---\nid: def456def456\n---\n# App\n★ the app twin star\n"
 	twinLines = `{"id":"def456def456","path":"%s","star":{"text":"the app twin star"}}`
 	// a page not yet rewritten has a Goal bullet for its star; one with neither has none
@@ -52,7 +52,7 @@ func schedule(lines string) string {
 // A page's Owed by dk line and its Read first links, a wikilink's target
 // with no .md and with its heading, and a link to a heading on the page
 // itself, come whole, and its Tasks line with how many open tasks its RTM
-// tag holds in RTM's feed, waiting ones left out, as of the feed's stamp.
+// tag holds in the signal feed, as of that feed's read of RTM.
 // CI installs no mnemd, so there it is skipped.
 func TestPageLinesContract(t *testing.T) {
 	mnemd, err := exec.LookPath("mnemd")
@@ -71,8 +71,7 @@ func TestPageLinesContract(t *testing.T) {
 	cache := dir + "/cache"
 	must(t, os.MkdirAll(vault+"/logs/feeds", 0o755))
 	must(t, os.MkdirAll(cache, 0o755))
-	must(t, os.WriteFile(vault+"/logs/feeds/rtm-open-tasks.md", []byte(rtmFeed), 0o644))
-	must(t, os.WriteFile(cache+"/rtm-feed-last-ok", []byte("2026-11-01T12:00:00Z\n"), 0o644))
+	must(t, os.WriteFile(vault+"/logs/feeds/signal.md", []byte(sigFeed), 0o644))
 	must(t, os.WriteFile(twin, []byte(twinIndex), 0o644))
 	goalPage, barePage, emptyPage := vault+"/projects/goal/_index.md", vault+"/projects/nostar/_index.md", vault+"/projects/empty/_index.md"
 	for page, src := range map[string]string{goalPage: goalBulletIndex, barePage: bareIndex, emptyPage: emptyIndex} {
