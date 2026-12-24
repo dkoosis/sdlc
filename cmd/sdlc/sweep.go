@@ -33,7 +33,7 @@ const builderDollars = 5
 // --builders at once, and says what it did, one line each (epic sdlc-4w6).
 type Sweep struct {
 	ID      string        `arg:"" optional:"" help:"An epic's id: work only on its beads and their PRs, check the epic once they close, and stop; or a bead's id: only that bead and its PR."`
-	T       time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads; 0 merges PRs and builds nothing. It is also the longest the sweep first waits for one already running in the repo to exit, and that wait counts against it."`
+	T       time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads; 0 merges PRs and builds nothing. A builder may run past it, by up to --minutes. It is also the longest the sweep first waits for one already running in the repo to exit, and that wait counts against it."`
 	Minutes float64       `default:"90" help:"The longest one builder may run, in minutes."`
 	// PR is how landElsewhere has a sweep in another repo see to a PR there
 	// that closes a bead here: fixed, answered and merged as one of its own
@@ -45,12 +45,6 @@ type Sweep struct {
 	// (sdlc-5cjn). Past a Bash timeout a command moves to the background and the
 	// stream speaks, so reviewWait and clauseWait do not add up to a silence.
 	Silence time.Duration `default:"30m" hidden:"" help:"The longest one builder may print nothing."`
-	// Least is a typical build's time, the one place it is set; tests alone
-	// change it. A limit cut to what -t had left, 23m17s, stopped
-	// mn-p8za.19 mid review-fix and its bead needed a second sweep
-	// (sdlc-1lc7); of 187 builders' runs to 2026-12-02, nine in ten took 22
-	// minutes or less. -t bounds when beads start, not when they end.
-	Least time.Duration `default:"30m" hidden:"" help:"The least time limit the sweep's end leaves one builder; only --minutes sets less."`
 	// Heartbeat is how often the sweep renews a building bead's lease, well
 	// inside bd's five-minute lease; tests alone change it (sdlc-dlq6).
 	Heartbeat time.Duration `default:"1m" hidden:"" help:"How often the sweep renews the lease on a bead its builder works."`
@@ -83,7 +77,6 @@ type Sweep struct {
 	lock     *os.File  // the repo's sweep lock (holdSweep)
 	vault    string    // where the project's terms are read (--vault)
 	end      time.Time // when it stops starting beads
-	full     float64   // the longest this sweep can give a builder; build gives less near end
 	// lateWaits is the heads whose CI the sweep waited for once its time
 	// was up, so none is waited for twice
 	lateWaits map[string]bool
@@ -137,7 +130,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	defer s.release(ctx)
 	s.status = newProgress(ctx)
 	s.status.ledger = s.Spent
-	s.end, s.full = time.Now().Add(s.T), min(s.Minutes, max(s.T, s.Least).Minutes())
+	s.end = time.Now().Add(s.T)
 	s.lateWaits, s.shipped, s.fixed = map[string]bool{}, map[int]bool{}, map[int]bool{}
 	s.leftBatch, s.unread = new(atomic.Pointer[string]), new(atomic.Bool)
 	rounds := s.status.Rounds
@@ -432,9 +425,8 @@ func (s Sweep) awaitSlot(ctx context.Context) (*os.File, error) {
 // build builds the next beads, each in its own worktree, while s.T has
 // time left: up to --builders at once, each of another epic, one at a time
 // for a sweep of one id, and each in one of the machine's builder slots
-// (takeSlot). A builder gets the shorter of s.Minutes and what is left,
-// though never less than s.Least: -t bounds when beads start, not when
-// they end.
+// (takeSlot). Each builder gets the whole of s.Minutes, however little of
+// s.T is left: -t bounds when beads start, not when they end (sdlc-ism0.15).
 // After each bead it gives its shipped PRs their step again, so findings
 // left while it ran are answered (sdlc-sow.22), and while builders run it
 // lands a batch left to its CI once that CI ends (batchDue). Between builders it hands
@@ -779,13 +771,11 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			}
 			return s.stop(out, "", "no bead left to build")
 		}
-		// the checks above take time too: -t's end, read again, stops a
-		// start and sets the limit
-		if rest = time.Until(s.end); rest <= 0 {
+		// the checks above take time too: -t's end, read again, stops a start
+		if time.Until(s.end) <= 0 {
 			release()
 			continue
 		}
-		s.Minutes = min(s.Minutes, max(rest, s.Least).Minutes())
 		slot, err := take() // picked first, so a sweep with nothing to build waits for no slot
 		if err != nil {
 			noSlot(err)
@@ -1021,14 +1011,6 @@ func (s Sweep) keepLease(ctx context.Context, b bead) func() {
 		}
 	}()
 	return func() { cancel(); <-done }
-}
-
-// cutShort says the sweep's end, not the bead, stopped a builder at its
-// limit: the limit was under nine tenths of s.full, the seconds the checks
-// before a start take aside, and over s.Least. A builder given a typical
-// build's time had a fair run, so its stop counts.
-func (s Sweep) cutShort() bool {
-	return s.Minutes < 0.9*s.full && s.Minutes > s.Least.Minutes()
 }
 
 // builderEnd is what came of one builder: what it said, the PR it shipped,
@@ -1647,8 +1629,7 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	if why := stopOf(fail); why == usageLimit {
 		return fail + keepLimited(ctx, dir, b) + seen, 0, false
 	} else if why != "" {
-		// the sweep's end cuts only the time limit short
-		return fail + "; " + keep(ctx, dir, b, why, counted, why == atLimit && s.cutShort()) + seen, 0, false
+		return fail + "; " + keep(ctx, dir, b, why, counted) + seen, 0, false
 	}
 	if fail != "" {
 		return fail + seen, 0, false

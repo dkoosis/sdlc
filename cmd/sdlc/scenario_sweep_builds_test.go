@@ -95,10 +95,9 @@ exec `+realGit+` "$@"`)
 func TestScenarioSweep(t *testing.T) {
 	t.Run("merges and builds", sweepMergesAndBuilds)
 	t.Run("a replay gates the merge", sweepReplayGatesMerge)
-	// a builder's limit is --minutes, 90 by default, or what -t has left if
-	// shorter, though never under a typical build's 30 minutes unless
-	// --minutes says so; a bead's estimate neither sets it nor skips the bead
-	// (sdlc-kmjg.8, sdlc-1lc7). The builder is told the limit it runs under
+	// a builder's limit is --minutes, 90 by default, whatever -t has left
+	// (sdlc-ism0.15); a bead's estimate neither sets it nor skips the bead
+	// (sdlc-kmjg.8). The builder is told the limit it runs under
 	// and the dollars, so it is not stopped at a limit it could not see
 	// (sdlc-ho10).
 	for name, tt := range map[string]struct {
@@ -109,9 +108,8 @@ func TestScenarioSweep(t *testing.T) {
 	}{
 		"no estimate gets 90 minutes": {"", nil, "Build it: building, limit 1h30m0s\n", `stops at 90 minutes or \$5,`},
 		"an estimate sets no limit":   {"180", []string{"-t", "2h"}, "Build it: building, limit 1h30m0s\n", `stops at 90 minutes or \$5,`},
-		"-t shortens the limit":       {"", []string{"-t", "1h"}, "Build it: building, limit (1h0m0s|59m\\d+s)\n", `stops at (59|60) minutes or \$5,`}, // less the checks' seconds
 		"--minutes sets the limit":    {"60", []string{"--minutes", "10", "--dollars", "2.5"}, "Build it: building, limit 10m0s\n", `stops at 10 minutes or \$2\.50,`},
-		"-t leaves a typical build":   {"", []string{"-t", "10m"}, "Build it: building, limit 30m0s\n", `stops at 30 minutes or \$5,`},
+		"-t does not cut the limit":   {"", []string{"-t", "10m"}, "Build it: building, limit 1h30m0s\n", `stops at 90 minutes or \$5,`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -557,19 +555,6 @@ func TestScenarioSweepSilentBuilder(t *testing.T) {
 			t.Errorf("got %v\n%s", err, got)
 		}
 	})
-	// the sweep's end cuts the time limit short, not the silence limit, so a
-	// silent builder near its end has had the whole of what stopped it
-	t.Run("counts near the sweep's end", func(t *testing.T) {
-		w := newWorld(t)
-		epic, first := w.epic()
-		second := w.bd("create", "Build more", "--parent", epic, "--silent")
-		w.script("claude", noPlugins+"[ -e \"$WORLD/second\" ] || { touch \"$WORLD/second\"; exit 0; }\n"+said+"exec sleep 1000")
-		got, err := w.sdlc("", "sweep", "--silence", "2s", "-t", "1m", "--minutes", "5")
-		notes := w.bd("comments", first, "--json") + w.bd("comments", second, "--json")
-		if err != nil || !strings.Contains(notes, "stopped when it went silent, 1 of 2: ") {
-			t.Errorf("got %v\n%s\nits notes: %s", err, got, notes)
-		}
-	})
 	t.Run("fixing a PR", func(t *testing.T) {
 		w := newWorld(t)
 		w.epic()
@@ -612,59 +597,6 @@ exec sleep 1000`)
 	}
 }
 
-// A sweep shorter than --minutes gives its first builder all it has, so that
-// builder's stop counts toward stopped twice (sdlc-4w9t). The checks before
-// it take seconds, so --least, equal to -t, gives it that time.
-func TestScenarioSweepShorterThanLimit(t *testing.T) {
-	w := newWorld(t)
-	_, bead := w.epic()
-	w.script("claude", noPlugins+"cat > /dev/null\necho x >> main.go\nexec sleep 1000")
-	got, err := w.sdlc("", "sweep", "-t", "10s", "--least", "10s")
-	if err != nil || !strings.Contains(got, "stopped at the time limit (10s)") {
-		t.Fatalf("got %v\n%s", err, got)
-	}
-	if notes := w.bd("comments", bead, "--json"); !strings.Contains(notes, "stopped at the time limit, 1 of 2: ") {
-		t.Errorf("the bead's note: %s", notes)
-	}
-}
-
-// A later bead, started with less than a typical build left of -t, still
-// gets a typical build's time: mn-p8za.19 got 23m17s and was stopped mid
-// review-fix (sdlc-1lc7). --least stands in for its 30 minutes.
-func TestScenarioSweepLaterBuilderGetsTypicalBuild(t *testing.T) {
-	w := newWorld(t)
-	ids := w.epics(nil, 1, 1)
-	w.script("claude", noPlugins+"cat > /dev/null\nsleep 2")
-	got, err := w.sdlc("", "sweep", "-t", "15s", "--least", "14s", "--builders", "1")
-	found := regexp.MustCompile(`building, limit (\S+)`).FindAllStringSubmatch(got, -1)
-	limits := make([]string, 0, len(found))
-	for _, m := range found {
-		limits = append(limits, m[1])
-	}
-	if err != nil || len(limits) != 2 || limits[1] != "14s" {
-		t.Fatalf("got %v, limits %v, want the second of %v to get 14s:\n%s", err, limits, ids, got)
-	}
-}
-
-// A later builder given only the floor had a typical build's time, so its
-// stop at the limit counts toward stopped twice: one not counted at the
-// floor lets later sweeps retry the bead without end (PR #805 review). The
-// first start's limit is the -t time left, 10s or 11s by how soon it starts.
-func TestScenarioSweepFloorStopCounts(t *testing.T) {
-	w := newWorld(t)
-	ids := w.epics(nil, 1, 1)
-	first := filepath.Join(w.dir, "first")
-	w.script("claude", noPlugins+"cat > /dev/null\nif mkdir "+first+" 2>/dev/null; then sleep 3; exit 0; fi\necho x >> main.go\nexec sleep 1000")
-	got, err := w.sdlc("", "sweep", "-t", "12s", "--least", "10s", "--builders", "1")
-	if err != nil || strings.Count(got, "building, limit") != 2 || !strings.HasPrefix(got[strings.LastIndex(got, "building, limit"):], "building, limit 10s") || !strings.Contains(got, "stopped at the time limit (10s)") {
-		t.Fatalf("got %v\n%s", err, got)
-	}
-	notes := w.bd("comments", ids[0], "--json") + w.bd("comments", ids[1], "--json")
-	if !strings.Contains(notes, "stopped at the time limit, 1 of 2: ") || strings.Contains(notes, "not counted") {
-		t.Errorf("the beads' notes: %s", notes)
-	}
-}
-
 // -t bounds when beads start: a sweep whose checks outlast it starts no
 // builder, as it read -t's end again before the start (PR #805 review).
 func TestScenarioSweepStartsNoneAfterItsEnd(t *testing.T) {
@@ -674,7 +606,7 @@ func TestScenarioSweepStartsNoneAfterItsEnd(t *testing.T) {
 	// the bead checks' bd ready sleeps past -t, so the loop's first check
 	// passes and only the re-read after the checks can stop the start
 	w.script("bd", `[ "$1" = ready ] && { sleep 2; touch "$WORLD/checked"; }; PATH=${PATH#"$WORLD/bin:"} exec bd "$@"`)
-	got, err := w.sdlc("", "sweep", "-t", "1s", "--least", "0")
+	got, err := w.sdlc("", "sweep", "-t", "1s")
 	if _, checked := os.Stat(filepath.Join(w.dir, "checked")); err != nil || checked != nil || strings.Contains(got, "building, limit") || strings.TrimSpace(got) != "time's up" {
 		t.Fatalf("got %v, bd ready ran: %v\n%s", err, checked == nil, got)
 	}
