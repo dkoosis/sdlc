@@ -631,7 +631,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 		return s.stop(out, "", "time's up")
 	}
-	budgetSaid := false                                         // the sweep said the Actions budget is nearly spent
+	lastBudget := ""                                            // what the last read of the Actions budget said, "" while a bead may start
 	waitedRun := 0                                              // the newer run on main the sweep said it waits for
 	for rest := time.Until(s.end); ; rest = time.Until(s.end) { // the PR pass used some
 		if why := s.status.limited(); why != "" { // it would end every builder
@@ -722,13 +722,14 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 		overBudget := ""
 		if ok {
-			overBudget = actionsNearlySpent(ctx)
-		}
-		if overBudget != "" && !budgetSaid {
-			budgetSaid = true // now, as the open PRs may take an hour yet
-			if err := write(out, "next bead: not started: "+overBudget+"\n"); err != nil {
-				fail(err)
-				continue
+			overBudget = actionsNearlySpent(ctx, lastBudget)
+			said := lastBudget != ""
+			lastBudget = overBudget
+			if overBudget != "" && !said { // now, as the open PRs may take an hour yet
+				if err := write(out, "next bead: not started: "+overBudget+"\n"); err != nil {
+					fail(err)
+					continue
+				}
 			}
 		}
 		if !ok || overBudget != "" {

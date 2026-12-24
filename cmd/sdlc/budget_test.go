@@ -21,7 +21,8 @@ func actionsUsage(net float64) string {
 
 // With a fifth of an organization's hard-stop Actions budget left, the sweep
 // builds a bead; once less is left it starts no other, prints the spend and
-// the limit, and still waits for its open PR's CI and merges it (sdlc-s44y).
+// the limit, and still waits for its open PR's CI and merges it, and a later
+// read of the budget that fails starts none either (sdlc-s44y).
 // Every other scenario's sweep builds with a budget it cannot read.
 func TestScenarioSweepActionsBudget(t *testing.T) {
 	w := newWorld(t)
@@ -36,7 +37,7 @@ func TestScenarioSweepActionsBudget(t *testing.T) {
 	w.write("gh/pr-view-green", pull(5, ""))
 	w.write("gh/pr-view-5", strings.Replace(pull(5, ""), `{"status":"COMPLETED","conclusion":"SUCCESS"}`, `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, 1))
 	w.script("gh", `case "$*" in "pr checks 5 --json name,bucket") [ -e "$WORLD/built" ] && cp "$WORLD/gh/pr-view-green" "$WORLD/gh/pr-view-5";;
-"pr merge 5"*) echo '[]' > "$WORLD/gh/pr-list-open";; esac
+"pr merge 5"*) echo '[]' > "$WORLD/gh/pr-list-open"; rm "$WORLD/gh/budgets";; esac
 `+fakes["gh"])
 	got, err := w.sdlc("", "sweep", "--builders", "1")
 	if built, _ := os.ReadFile(w.dir + "/built"); err != nil || string(built) != "x\n" {
@@ -78,7 +79,7 @@ func TestActionsNearlySpent(t *testing.T) {
 				must(t, os.WriteFile(dir+f, []byte(s), 0o644))
 			}
 		}
-		if why := actionsNearlySpent(t.Context()); (why != "") != tc.stops {
+		if why := actionsNearlySpent(t.Context(), ""); (why != "") != tc.stops {
 			t.Errorf("%s: got %q, want it to stop a bead: %v", tc.name, why, tc.stops)
 		}
 	}

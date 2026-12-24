@@ -57,10 +57,14 @@ func actionsBudget(ctx context.Context) (spent, limit float64, err error) {
 
 // actionsNearlySpent says why no bead may start: under 20% of the
 // organization's hard-stop Actions budget is left, and each bead's CI spends
-// it. It is "" when one may, or the budget cannot be read.
-func actionsNearlySpent(ctx context.Context) string {
+// it. It is "" when one may. When the budget cannot be read it is last, what
+// the sweep's read before this one said: one 502 does not refill a budget.
+func actionsNearlySpent(ctx context.Context, last string) string {
 	spent, limit, err := actionsBudget(ctx)
-	if err != nil || spent*5 <= limit*4 {
+	if err != nil {
+		return last
+	}
+	if spent*5 <= limit*4 {
 		return ""
 	}
 	return fmt.Sprintf("$%.2f spent of the organization's $%.2f GitHub Actions budget this month: under 20%% is left, and GitHub refuses its jobs once it is gone", spent, limit)
