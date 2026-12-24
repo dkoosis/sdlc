@@ -223,10 +223,10 @@ func (s Status) bead(ctx context.Context, out io.Writer) error {
 	if !isEpic {
 		in = withChildren(bs.all, s.ID)
 	}
-	var mine []bead // an epic's beads; any other bead and its children
+	var mine []bead // an epic's beads but dk's answered questions; any other bead and all beneath it
 	for i := range bs.all {
 		b := bs.all[i]
-		if b.ID == s.ID && !isEpic || in[b.ID] && b.ID != s.ID && (!needsDK(b) || b.Status != statusClosed) {
+		if in[b.ID] && (!isEpic || b.ID != s.ID && (!needsDK(b) || b.Status != statusClosed)) {
 			mine = append(mine, b)
 		}
 	}
