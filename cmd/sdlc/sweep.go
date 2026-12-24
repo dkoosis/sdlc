@@ -1153,7 +1153,8 @@ func (l *syncWriter) Write(p []byte) (int, error) {
 // awaitPRs sees to each open PR a skipped bead waits on, or the sweep
 // shipped, so it merges and the bead is built in this sweep. It waits, up to --replay and what -t has
 // left, for CI that runs (sdlc-8cc3), once for each head, so a hung check is
-// not waited on again; it gives a PR the sweep can act on (failing CI, a
+// not waited on again, and for each bot asked, until it is overdue
+// (sdlc-9uri); it gives a PR the sweep can act on (failing CI, a
 // finding, a conflict, a merge) its step, once for each head and step
 // (sdlc-1ilk), when the PR is the sweep's own. PRs it would merge anyway it
 // lands on one CI run first (batch), as a batch the opening pass left to its
@@ -1223,7 +1224,9 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 				w, do, ci = onRunning, sweepWait, true
 			}
 		}
-		key := p.Head + "#" + strconv.Itoa(n) + " " + do
+		// b is the bot asked or waited on, so neither the CI's wait nor
+		// another bot's passes for this one's (sdlc-9uri)
+		key := p.Head + "#" + strconv.Itoa(n) + " " + do + " " + b.name
 		// a fix past its rounds goes to sweepPR, which triages it once (R48)
 		switch said, ok := seen[key]; {
 		case ok:
@@ -1236,7 +1239,7 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 			// a PR that came to wait on dk since the opening pass is left
 			// for him here, so it frees its epic's other beads (busyEpics)
 			// and the next pass builds them; once a head, as seen says
-			left := "left for dk: " + why
+			left := "left for dk: " + why + p.onceDKSays(threads)
 			seen[key] = left
 			rescued(closes(p.Body)...)
 			if err := write(out, head+left+"\n"); err != nil {
@@ -1253,7 +1256,7 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 		if ci {
 			limit := s.ciLimit()
 			if limit <= 0 {
-				stuck = append(stuck, head+"no time left to wait for its CI: "+why)
+				stuck = append(stuck, head+"no time left to wait: "+why)
 				continue
 			}
 			if w == onBot {
@@ -1369,6 +1372,12 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 			}
 			if strings.HasPrefix(line, "#"+n+" ") {
 				said = strings.TrimSpace(strings.TrimPrefix(line, "#"+n+" "+p.Title+": "))
+				// sdlc merge takes a bare number, so run here it would act on this repo's #n
+				// the last one is the command's: a reason may hold the same words
+				if at := strings.LastIndex(said, onceHeSays); at >= 0 {
+					at += len(onceHeSays)
+					said = said[:at] + "cd '" + strings.ReplaceAll(dir, "'", `'\''`) + "' && " + said[at:]
+				}
 			}
 		}
 		// its merge may fail after GitHub merged it, when a later step of
@@ -2267,9 +2276,13 @@ func heldLocally(ctx context.Context, p pr) string {
 // sweepStep is what a sweep does with what p waits on (waitsOn), as
 // waitRules says: merge it, ask bot b, wait, bring it up to main, fix it,
 // skip a draft, or leave it for dk. A builder rebases a conflict, fixes
-// failing CI and answers a bot's findings.
+// failing CI and answers a bot's findings. The why of a PR that waits for
+// dk ends with the command that releases it.
 func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bot, why string) {
 	w, b, why := waitsOn(p, threads, benched)
+	if w == onDK {
+		why += p.onceDKSays(threads)
+	}
 	return waitRules[w].sweep, b, why
 }
 

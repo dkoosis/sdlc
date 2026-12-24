@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,6 +52,16 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	w.must(plugins, "git", "push", "-q", "origin", "main")
 	w.must(plugins, "git", "push", "-q", "origin", "main:feat")
 	w.write("gh/pr-view-12", strings.Replace(pull(12, "Did it.\n\nCloses: "+bead+"\n"), `"number":12,`, `"number":12,"url":"https://github.com/o/plugins/pull/12",`, 1))
+	// held for dk there, its line's release command runs in plugins: here it
+	// would act on this repo's #12 (sdlc-f2km)
+	open, err := os.ReadFile(w.dir + "/gh/pr-view-12")
+	must(t, err)
+	w.write("gh/pr-view-12", strings.Replace(string(open), "Did it.", "Do not merge; once he says go: ship it.", 1))
+	got, err = w.sdlc("", "sweep")
+	if line := regexp.MustCompile(`(?m)^plugins#12 .*it waits for dk: Do not merge; once he says go: ship it\.; once he says go: cd '\S*/plugins' && sdlc merge 12 --dk '<his words>' --on \w+$`); err != nil || !line.MatchString(got) {
+		t.Fatalf("the line of a PR held in plugins does not end with a release command that runs there: %v\n%s", err, got)
+	}
+	w.write("gh/pr-view-12", string(open))
 	next := w.bd("create", "Build more", "--parent", epic, "--silent")
 	// a PR in plugins whose rating calls for a Claude review gets it from
 	// the sweep there, in its ask step, which then takes the PR's step once
@@ -1630,6 +1641,51 @@ cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8
 	}
 }
 
+// A sweep that waited for the CI of a PR it shipped, then asked a bot for a
+// review, waits for that bot too: past its limit unanswered, the same run
+// asks the next bot free, or merges the PR when none is left (sdlc-9uri).
+func TestScenarioSweepWaitsOutSilentBotAfterCI(t *testing.T) {
+	for name, tc := range map[string]struct{ benched, want string }{
+		"no other bot is free": {"copilot\t2999-10-21\n", "^cubic\n$"},
+		"the next bot is free": {"", "^(cubic\ncopilot|copilot\ncubic)\n$"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.write("state/sdlc/benched.tsv", tc.benched)
+			w.write("gh/rating", "medium: it changes 1160 lines of code\n")
+			w.write("gh/pr-list-open", `[]`)
+			w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
+			passed := strings.Replace(pullMedium(8, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), `"feat"`, `"`+bead+`-it"`, 1)
+			passed = strings.Replace(passed, green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+			w.write("gh/pr-view-green", passed)
+			w.write("gh/pr-view-built", strings.Replace(passed, `{"status":"COMPLETED","conclusion":"SUCCESS"}`, `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, 1))
+			w.script("claude", noPlugins+`git switch -q -c `+bead+`-it
+git commit -q --allow-empty -m built
+git push -q -u origin `+bead+`-it
+cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8
+`)
+			// each ask is dated 15s short of overdue, so the wait for the bot is short
+			w.script("gh", fmt.Sprintf(`v="$WORLD/gh/pr-view-8"; at() { jq -rn 'now - %d | floor | todate'; }
+case "$*" in "pr checks 8 --json name,bucket") cp "$WORLD/gh/pr-view-green" "$v";;
+"pr comment 8 --body %s"*) echo cubic >> "$WORLD/asked"; jq -c --arg at "$(at)" '.comments=[{body:"%[2]s",createdAt:$at}]' "$v" > "$v.n" && mv "$v.n" "$v";;
+"pr edit 8 --add-reviewer"*) echo copilot >> "$WORLD/asked"; at > "$WORLD/gh/requested"; jq -c '.reviewRequests=[{login:"%s"}]' "$v" > "$v.n" && mv "$v.n" "$v";;
+"pr merge 8"*) echo '[]' > "$WORLD/gh/pr-list-open";; esac
+`, int((overdue-15*time.Second).Seconds()), cubic.ask, copilot.login)+fakes["gh"])
+			got, err := w.sdlc("", "sweep")
+			raw, _ := os.ReadFile(w.dir + "/asked")
+			if err != nil || !regexp.MustCompile(tc.want).Match(raw) {
+				t.Fatalf("asked %q, want %s; got %v\n%s", raw, tc.want, err, got)
+			}
+			asks := regexp.MustCompile(`(\w+)\n`).ReplaceAllString(string(raw), `#8 feat: x: asked $1: [^\n]*\n#8 feat: x: waiting for $1's review, limit [\d.]+m?s\n`)
+			want := `#8 feat: x: waiting for its CI, limit 1h0m0s\n` + asks + `#8 feat: x: merged\nno bead left to build`
+			if !regexp.MustCompile(want).MatchString(got) {
+				t.Errorf("got\n%s\nwant\n%s", got, want)
+			}
+		})
+	}
+}
+
 // A finding on a PR the sweep shipped that two rounds leave unanswered is
 // left for dk for the rest of the sweep: the next bead built does not give
 // the builder two more rounds on it.
@@ -1926,6 +1982,18 @@ func TestScenarioSweepBuildsBesideAPRForDK(t *testing.T) {
 [ -n "$id" ] && echo "$id" >> "$WORLD/built" && bd close "$id" >/dev/null; exit 0
 `)
 			got, _ := w.sdlc("", "sweep", epic, "-t", "20s", "--replay", "1s")
+			// the line that leaves it for dk, at the opening pass or a later
+			// one, ends with the command sdlc merge prints (sdlc-f2km)
+			if tc.body != "" {
+				refused, _ := w.sdlc("", "merge", "5")
+				_, release, ok := strings.Cut(strings.TrimSpace(refused), "; once he says go: ")
+				if !ok || !strings.HasPrefix(release, "sdlc merge 5 --dk '<his words>' --on ") {
+					t.Fatalf("sdlc merge names no release command:\n%s", refused)
+				}
+				if line := "#5 feat: x: left for dk: it waits for dk: Do not merge: dk picks the note's name.; once he says go: " + release + "\n"; !strings.Contains(got, line) {
+					t.Errorf("no sweep line ends with the release command, want %q in\n%s", line, got)
+				}
+			}
 			built, _ := os.ReadFile(w.dir + "/built")
 			if tc.build && string(built) != b+"\n" {
 				t.Fatalf("built %q, want %s beside %s's PR #5, which waits on dk:\n%s", built, b, a, got)
