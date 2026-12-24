@@ -1256,7 +1256,7 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 		if ci {
 			limit := s.ciLimit()
 			if limit <= 0 {
-				stuck = append(stuck, head+"no time left to wait for its CI: "+why)
+				stuck = append(stuck, head+"no time left to wait: "+why)
 				continue
 			}
 			if w == onBot {
