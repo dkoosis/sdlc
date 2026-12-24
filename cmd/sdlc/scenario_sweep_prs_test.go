@@ -177,6 +177,19 @@ func TestScenarioBeadPRUnderAnotherOwner(t *testing.T) {
 	if err != nil || exists(w.dir+"/built") || !strings.Contains(got, url+" fix: x: not merged: it waits to be merged there, under another GitHub owner\n") {
 		t.Errorf("the next sweep built the bead again, or does not say why it left its PR: %v\n%s", err, got)
 	}
+	// the search of the owner's own repos timing out hides no PR the other found
+	w.write("gh/elsewhere-slow", "")
+	if got, _ := w.sdlc("", "sweep"); exists(w.dir+"/built") || !strings.Contains(got, url) {
+		t.Errorf("one search timing out hid the PR the other found:\n%s", got)
+	}
+	must(t, os.Remove(w.dir+"/gh/elsewhere-slow"))
+	// a builder stopped at its limit after it shipped has its PR named too
+	w.write("gh/foreign", `[]`)
+	w.bd("update", bead, "--status", "open", "--assignee", "")
+	w.script("claude", noPlugins+"cat > /dev/null\ncp \"$WORLD/shipped\" \"$WORLD/gh/foreign\"\nexec sleep 1000\n")
+	if got, err := w.sdlc("", "sweep", "--minutes", "0.01"); err != nil || !regexp.MustCompile(bead+` Build it: opus: stopped at the time limit.*; shipped as `+url+`, which waits to be merged there`).MatchString(got) {
+		t.Errorf("a stopped builder's line does not name its PR: %v\n%s", err, got)
+	}
 	if calls := w.calls(); strings.Contains(calls, "pr merge") || strings.Contains(calls, "pr view 12") {
 		t.Errorf("the sweep saw to a PR under another owner:\n%s", calls)
 	}

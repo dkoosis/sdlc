@@ -1302,10 +1302,10 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 // sweep again (sdlc-paeb). A PR under another owner it only names
 // (sdlc-aeyw). It tries each PR once a head, and says whether
 // it merged any and why each other one is not merged. A failed read of the
-// other repos merges none, and is named.
+// other repos is named, and only the PRs it did find are seen to.
 func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string]string) (landed bool, stuck []string, err error) {
 	prs, rerr := elsewherePRs(ctx, mergedWait)
-	if rerr != nil { // none to merge; a later pass or sweep reads them again
+	if rerr != nil { // a later pass or sweep reads the rest again
 		stuck = append(stuck, rerr.Error())
 		if _, said := seen[rerr.Error()]; !said { // once, not each pass
 			seen[rerr.Error()] = ""
@@ -1639,6 +1639,12 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	case unread != "":
 		seen = "; " + unread
 	}
+	if fail != "" && p == nil { // a stopped builder may have shipped it from another repo
+		elsewhere, _ := elsewherePRs(ctx, mergedWait)
+		if q := prFor(elsewhere, b.ID); q != nil {
+			seen = "; shipped as " + q.place()
+		}
+	}
 	if why := stopOf(fail); why == usageLimit {
 		return fail + keepLimited(ctx, dir, b) + seen, 0, false
 	} else if why != "" {
@@ -1655,11 +1661,7 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	// left to build here (landElsewhere)
 	elsewhere, err := elsewherePRs(ctx, mergedWait)
 	if p := prFor(elsewhere, b.ID); p != nil {
-		said := "shipped as " + p.ref()
-		if p.Foreign {
-			said += ", which waits to be merged there"
-		}
-		return said + took, 0, true
+		return "shipped as " + p.place() + took, 0, true
 	}
 	if p != nil { // open on GitHub, though the list of open PRs missed it
 		return "shipped as " + p.ref() + took, p.Number, true

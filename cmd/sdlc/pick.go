@@ -112,7 +112,7 @@ func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bo
 	readElsewhere := func() (elsewhere []pr, note string) {
 		elsewhere, err := elsewherePRs(ctx, mergedWait)
 		if err != nil {
-			return nil, err.Error()
+			return elsewhere, err.Error()
 		}
 		return elsewhere, ""
 	}

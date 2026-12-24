@@ -259,16 +259,17 @@ func searchPRsIn[T any](ctx context.Context, dir, q, fields string) ([]T, error)
 // ships in cc-plugins, and prFor finds it by that line (sdlc-qzd0). It
 // waits up to wait: the banner's sourceWait, or the sweep's mergedWait,
 // since GitHub's search across repos took over 3s all night and the sweep
-// built beads already in review elsewhere (sdlc-khxw).
+// built beads already in review elsewhere (sdlc-khxw). With an error it
+// still gives the PRs that one of its two searches found.
 func elsewherePRs(ctx context.Context, wait time.Duration) ([]pr, error) {
 	gh, cancel := context.WithTimeoutCause(ctx, wait, errors.New("no answer in "+wait.String()))
 	defer cancel()
 	prs, err := searchElsewhereIn(gh, "", "is:open")
-	if err != nil {
-		return nil, errors.New("PRs in other repos unavailable: " + why(gh, err))
-	}
 	for i := range prs {
 		prs[i].State = prOpen
+	}
+	if err != nil {
+		return prs, errors.New("PRs in other repos unavailable: " + why(gh, err))
 	}
 	return prs, nil
 }
@@ -650,6 +651,14 @@ func (p pr) ref() string {
 		return p.name()
 	}
 	return "#" + strconv.Itoa(p.Number)
+}
+
+// place is ref, and for a PR under another owner that it waits there.
+func (p pr) place() string {
+	if p.Foreign {
+		return p.ref() + ", which waits to be merged there"
+	}
+	return p.ref()
 }
 
 // name is p as a note across repos names it, "sdlc#205", or "#205" when
