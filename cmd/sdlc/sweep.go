@@ -1388,7 +1388,11 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 			if strings.HasPrefix(line, "#"+n+" ") {
 				said = strings.TrimSpace(strings.TrimPrefix(line, "#"+n+" "+p.Title+": "))
 				// sdlc merge takes a bare number, so run here it would act on this repo's #n
-				said = strings.Replace(said, onceHeSays, onceHeSays+"cd '"+strings.ReplaceAll(dir, "'", `'\''`)+"' && ", 1)
+				// the last one is the command's: a reason may hold the same words
+				if at := strings.LastIndex(said, onceHeSays); at >= 0 {
+					at += len(onceHeSays)
+					said = said[:at] + "cd '" + strings.ReplaceAll(dir, "'", `'\''`) + "' && " + said[at:]
+				}
 			}
 		}
 		// its merge may fail after GitHub merged it, when a later step of

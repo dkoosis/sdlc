@@ -56,9 +56,9 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	// would act on this repo's #12 (sdlc-f2km)
 	open, err := os.ReadFile(w.dir + "/gh/pr-view-12")
 	must(t, err)
-	w.write("gh/pr-view-12", strings.Replace(string(open), "Did it.", "Do not merge: dk decides.", 1))
+	w.write("gh/pr-view-12", strings.Replace(string(open), "Did it.", "Do not merge; once he says go: ship it.", 1))
 	got, err = w.sdlc("", "sweep")
-	if line := regexp.MustCompile(`(?m)^plugins#12 .*it waits for dk: Do not merge: dk decides\.; once he says go: cd '\S*/plugins' && sdlc merge 12 --dk '<his words>' --on \w+$`); err != nil || !line.MatchString(got) {
+	if line := regexp.MustCompile(`(?m)^plugins#12 .*it waits for dk: Do not merge; once he says go: ship it\.; once he says go: cd '\S*/plugins' && sdlc merge 12 --dk '<his words>' --on \w+$`); err != nil || !line.MatchString(got) {
 		t.Fatalf("the line of a PR held in plugins does not end with a release command that runs there: %v\n%s", err, got)
 	}
 	w.write("gh/pr-view-12", string(open))
