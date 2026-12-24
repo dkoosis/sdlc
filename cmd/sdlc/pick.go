@@ -69,7 +69,9 @@ func closeMergedBeads(ctx context.Context, id string) (said []string, unclosed m
 			return !slices.ContainsFunc(closes(p.Body), func(c string) bool { return in[c] })
 		})
 	}
-	said, unclosed, ok := closeMerged(ctx, merged, open)
+	said, kept, ok := closeMerged(ctx, merged, open)
+	unclosed = map[string]bool{}
+	maps.Copy(unclosed, kept)
 	for i := range open { // one whose PR merged before those mergedPRs reads
 		if w := waitsFor(open[i]); w != "" && !unclosed[open[i].ID] && !slices.ContainsFunc(said, func(l string) bool { return strings.HasPrefix(l, "closed "+open[i].ID+":") }) {
 			said = append(said, staysUntil("", open[i].ID, w))
