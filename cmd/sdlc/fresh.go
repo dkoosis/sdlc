@@ -564,7 +564,8 @@ func diffFiles(ctx context.Context, base string) (pr, error) {
 }
 
 // findings reads the reviewer's answer: a finding or a clause's verdict on
-// each line that holds a JSON object, or the line {"findings":0}. A count
+// each line that holds a JSON object, or several joined by commas, or the
+// line {"findings":0}. A count
 // line after the findings, {"findings":N}, adds nothing. Other lines are
 // not read. It is not ok when no line gives a finding or a
 // verdict or says none, or a line that holds an object is none of the
@@ -576,6 +577,21 @@ func findings(answer string) (fs []finding, vs []verdict, unread int, ok bool) {
 	for line := range strings.Lines(answer) {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "{") {
+			continue
+		}
+		// objects joined by commas on one line are read one by one
+		var objs []json.RawMessage
+		if json.Unmarshal([]byte("["+line+"]"), &objs) == nil && len(objs) > 1 {
+			var split strings.Builder
+			for _, o := range objs {
+				split.Write(o)
+				split.WriteByte('\n')
+			}
+			f, v, u, good := findings(split.String())
+			if !good && u == 0 {
+				return nil, nil, 0, false
+			}
+			fs, vs, unread, ok = append(fs, f...), append(vs, v...), unread+u, ok || good
 			continue
 		}
 		var f struct {
