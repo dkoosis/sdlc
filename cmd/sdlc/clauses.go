@@ -14,6 +14,63 @@ import (
 	"time"
 )
 
+// openBoxes is the text of each unticked box in a PR's body but a Replay
+// line's, which the sweep runs before the merge.
+func openBoxes(body string) []string {
+	var open []string
+	for l := range strings.Lines(body) {
+		if c, ok := strings.CutPrefix(strings.TrimSpace(l), "- [ ] "); ok && !replayLine.MatchString(l) {
+			open = append(open, strings.TrimSpace(c))
+		}
+	}
+	return open
+}
+
+// unticked is each acceptance clause of b that one of boxes (openBoxes)
+// holds. A box stands for the longest clause in it, so one clause that is
+// part of another is not taken for it.
+func unticked(boxes []string, b bead) []string {
+	var left []string
+	for _, box := range boxes {
+		longest := ""
+		for _, c := range acceptance(b) {
+			if len(c) > len(longest) && strings.Contains(box, c) {
+				longest = c
+			}
+		}
+		if longest != "" && !slices.Contains(left, longest) {
+			left = append(left, longest)
+		}
+	}
+	return left
+}
+
+// waitsKey is the bead metadata that holds the clauses its merged PR left
+// unticked. It parks the bead (parkedBy) past the 14 days of merged PRs a
+// sweep reads (mergedPRs).
+const waitsKey = "waits_for"
+
+// waitsFor is those clauses of b, "" for none.
+func waitsFor(b bead) string {
+	s, _ := b.Metadata[waitsKey].(string)
+	return s
+}
+
+// unmet is why a merged PR's bead stays open: a clause the PR left unticked.
+type unmet struct{ line string }
+
+func (u unmet) Error() string { return u.line }
+
+// staysUntil says what bead id, held by bd in dir, "" for this checkout,
+// waits for, and the close to run then.
+func staysUntil(dir, id, waits string) string {
+	args := []string{"bd"}
+	if dir != "" {
+		args = append(args, "-C", dir)
+	}
+	return id + " stays open until this is true: " + waits + "; then close it: " + shellWords(append(args, "close", id))
+}
+
 // tickedTests is each test a ticked clause of body names in backticks,
 // sorted, once each.
 func tickedTests(body string) []string {

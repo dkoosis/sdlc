@@ -640,6 +640,10 @@ func settle(ctx context.Context, p pr, msg string) (string, error) {
 		for _, q := range qs {
 			msgSb184.WriteString("closed " + q + "\n")
 		}
+		if u, ok := errors.AsType[unmet](err); ok { // the merge did its part
+			msgSb184.WriteString(u.Error() + "\n")
+			continue
+		}
 		if err != nil {
 			failed = append(failed, err)
 			continue
@@ -694,10 +698,14 @@ var heldBy = regexp.MustCompile(`assignee is "([^"]+)", actor is "[^"]*"; reclai
 // A bead this repo's bd does not hold is closed in the repo beside it whose
 // prefix it has, as a cc-plugins PR closes a mnemd bead (sdlc-qzd0). When dk
 // said go on p (dkWent), the open needs-dk questions under id are closed
-// first, as his go answered them (sdlc-7flv); qs is those closed.
+// first, as his go answered them (sdlc-7flv); qs is those closed. A bead
+// with a clause p leaves unticked stays open, and err is an unmet.
 func closeBead(ctx context.Context, p pr, id string) (qs []string, err error) {
 	var holder string
 	qs, holder, err = closeIn(ctx, "", p, id)
+	if _, ok := errors.AsType[unmet](err); ok {
+		return qs, err
+	}
 	if err != nil && !notHere.MatchString(err.Error()) {
 		return qs, fmt.Errorf("#%d merged, but %s is not closed: %w%s", p.Number, id, err, heldStep(holder, "", id))
 	}
@@ -707,6 +715,9 @@ func closeBead(ctx context.Context, p pr, id string) (qs []string, err error) {
 			return qs, fmt.Errorf("#%d merged, but %s is not closed: no repo beside this one holds it: %w", p.Number, id, err)
 		}
 		if qs, holder, err = closeIn(ctx, dir, p, id); err != nil {
+			if _, ok := errors.AsType[unmet](err); ok {
+				return qs, err
+			}
 			return qs, fmt.Errorf("#%d merged, but %s is not closed in %s: %w%s", p.Number, id, dir, err, heldStep(holder, dir, id))
 		}
 	}
@@ -744,7 +755,11 @@ var notHere = regexp.MustCompile(`no issue found matching|no beads database foun
 
 // closeIn closes id with bd in dir, "" for this checkout, retrying in the
 // holder's name when a claim refuses it. holder is that name, "" when no
-// claim refused it.
+// claim refused it. A bead with a clause p leaves unticked it holds open
+// instead, and err is an unmet: the clause goes in a comment and in the
+// bead's metadata (waitsKey), once, and p's claim ends, so a plain bd close
+// works when the clause comes true. dk's questions under it are closed that
+// once too: a later one his go on p did not answer.
 func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, holder string, err error) {
 	bd := func(args ...string) (string, error) {
 		if dir != "" {
@@ -753,6 +768,24 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 		return command(ctx, "bd", args...)
 	}
 	reason := closeReason(p, dir == "" && !p.Elsewhere)
+	var waits, claimant string
+	if boxes := openBoxes(p.Body); len(boxes) > 0 {
+		out, err := bd("show", id, "--json")
+		if err != nil {
+			return nil, "", err
+		}
+		var bs []bead
+		if err := decode(out, &bs); err != nil {
+			return nil, "", fmt.Errorf("bd show %s: %w", id, err)
+		}
+		if len(bs) == 0 {
+			return nil, "", fmt.Errorf("bd show %s showed no bead", id)
+		}
+		waits, claimant = strings.Join(unticked(boxes, bs[0]), "; "), bs[0].Assignee
+		if waits != "" && waits == waitsFor(bs[0]) {
+			return nil, "", unmet{p.ref() + " merged, but " + staysUntil(dir, id, waits)}
+		}
+	}
 	if p.dkWent() {
 		out, err := bd("list", "--parent", id, "--label", "needs-dk", "--json")
 		if err != nil {
@@ -772,6 +805,21 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 			}
 			qs = append(qs, q.ID)
 		}
+	}
+	if waits != "" {
+		note := p.name() + " merged with this unticked, so the bead stays open: " + waits + "\n\nClose the bead once that is true. No sweep builds it meanwhile; to have one build it again, close and reopen it, then: " +
+			"bd update " + id + " --unset-metadata " + waitsKey
+		if _, err := bd("comments", "add", id, note); err != nil {
+			return qs, "", err
+		}
+		end := []string{"update", id, "--set-metadata", waitsKey + "=" + waits}
+		if claimant != "" { // bd takes a claim's end only in the claimant's name
+			end = append([]string{"--actor", claimant}, append(end, "--assignee", "")...)
+		}
+		if _, err := bd(end...); err != nil {
+			return qs, "", err
+		}
+		return qs, "", unmet{p.ref() + " merged, but " + staysUntil(dir, id, waits)}
 	}
 	_, err = bd("close", id, "--reason", reason)
 	if err != nil {

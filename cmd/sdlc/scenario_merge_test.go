@@ -151,6 +151,63 @@ func TestScenarioMerge(t *testing.T) {
 	}
 }
 
+// A merged PR that leaves one of its bead's clauses unticked, as one only a
+// deploy makes true, keeps the bead open: merge prints the clause and notes
+// it on the bead once, and no later sweep closes or builds that bead, even
+// once the PR is older than the merged PRs a sweep reads. A newer PR with
+// every clause ticked closes it, as one does a bead never held (sdlc-6fht).
+func TestScenarioMergeKeepsBeadOverUntickedClause(t *testing.T) {
+	const kept, deployed = "the page loads.", "the page loads on the live site and dk signs in."
+	w := newWorld(t)
+	epic, bead := w.epic()
+	w.bd("update", bead, "--acceptance", "- [ ] "+kept+"\n- [ ] "+deployed)
+	w.must(w.work, "env", "BEADS_ACTOR=sweep-999999", "bd", "update", bead, "--claim")
+	next := w.bd("create", "The next one", "--parent", epic, "--silent")
+	body := "What.\n\n- [x] " + kept + " `TestPage`\n- [ ] " + deployed + " (after the merge)\n- [ ] Not a clause of the bead.\n\nCloses: " + bead + "\n"
+	w.branch()
+	w.write("gh/pr-view-7", pull(7, body))
+	w.git("push", "-q", "origin", "feat:main")
+	line := bead + " stays open until this is true: " + deployed + "; then close it: bd close " + bead + "\n"
+	closed := func() bool { return strings.Contains(w.bd("show", bead, "--json"), `"status": "closed"`) }
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.HasPrefix(got, "merged #7 feat: x\n#7 merged, but "+line+"main is fast-forwarded\n") || closed() {
+		t.Fatalf("merge did not keep %s open over its clause: %v\n%s", bead, err, got)
+	}
+
+	w.script("claude", noPlugins+`sed -n 's/^Build bead \([^ ]*\).*/\1/p' >> "$WORLD/built"`)
+	merged := func(n int, at time.Time, body string) string {
+		return strings.Replace(pull(n, body), "{", `{"mergedAt":"`+at.UTC().Format(time.RFC3339)+`",`, 1)
+	}
+	first := merged(7, time.Now().Add(-time.Hour), body)
+	for _, tc := range []struct{ name, list, want string }{
+		{"its PR is among those read", "[" + first + "]", "#7 merged, but " + line},
+		{"its PR is too old to be read", "[]", line},
+	} {
+		w.write("gh/pr-list-merged", tc.list)
+		w.write("built", "")
+		got, _ := w.sdlc("", "sweep")
+		if strings.Count(got, tc.want) != 1 || closed() {
+			t.Errorf("%s: want once %q, and the bead open; got\n%s", tc.name, tc.want, got)
+		}
+		built, err := os.ReadFile(filepath.Join(w.dir, "built"))
+		must(t, err)
+		if string(built) != next+"\n" {
+			t.Errorf("%s: the sweep built %q, want only %s:\n%s", tc.name, built, next, got)
+		}
+	}
+	if notes := w.bd("comments", bead, "--json"); strings.Count(notes, "merged with this unticked, so the bead stays open: "+deployed) != 1 {
+		t.Errorf("want one comment naming the clause; got\n%s", notes)
+	}
+
+	w.bd("close", next)
+	if got, _ := w.sdlc(""); !strings.Contains(got, "once this is true, close "+bead) {
+		t.Errorf("the banner does not say what %s waits for:\n%s", bead, got)
+	}
+	w.write("gh/pr-list-merged", "["+first+","+merged(8, time.Now(), strings.ReplaceAll(body, "- [ ] "+deployed, "- [x] "+deployed))+"]")
+	if got, _ := w.sdlc("", "sweep"); !strings.Contains(got, "closed "+bead+": #8 merged\n") || strings.Contains(got, "stays open") || !closed() {
+		t.Errorf("a newer PR with every clause ticked did not close %s:\n%s", bead, got)
+	}
+}
+
 // sdlc merge runs no replay, so it lands a PR whose bead names one only
 // once a reading at its head met the criteria. Until then the banner names
 // the sweep's replay, not the merge, or after a missed reading a fix to
