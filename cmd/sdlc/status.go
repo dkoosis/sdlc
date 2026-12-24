@@ -489,7 +489,6 @@ func repoStatus(ctx context.Context, common string, out io.Writer, verbose bool)
 // hold, though not one on a closed epic.
 func workLines(ctx context.Context, r statusReads) []string {
 	bs, byID := r.bs, indexBeads(r.bs.all)
-	bs.ready = slices.Clone(bs.ready)
 	for i := range bs.ready {
 		if b, ok := byID[bs.ready[i].ID]; ok {
 			bs.ready[i] = b
