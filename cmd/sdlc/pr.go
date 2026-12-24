@@ -605,12 +605,13 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 	return said, unclosed, ok
 }
 
-// mergedOpen is the beads of open that a PR of merged closes on main, but
+// mergedOpen is the open beads of all that a PR of merged closes on main, but
 // one reopened since: closeMerged closes them, or says bd will not, before
 // the sweep picks a bead, so none is built. A bead whose history bd did not
 // give is left out, and unread says so.
-func mergedOpen(ctx context.Context, merged []pr, open []bead) (out map[string]bool, unread string) {
-	byID := indexBeads(open)
+func mergedOpen(ctx context.Context, merged []pr, all []bead) (out map[string]bool, unread string) {
+	byID := indexBeads(all)
+	var late []string
 	out = map[string]bool{}
 	for i := range merged {
 		p := &merged[i]
@@ -618,21 +619,21 @@ func mergedOpen(ctx context.Context, merged []pr, open []bead) (out map[string]b
 			continue
 		}
 		for _, id := range closes(p.Body) {
-			if _, ok := byID[id]; !ok || out[id] {
+			if b, ok := byID[id]; !ok || b.Status == statusClosed || out[id] {
 				continue
 			}
-			again, late := false, ""
+			again, unread := false, ""
 			if !p.MergedAt.IsZero() {
-				again, late = reopenedSince(ctx, id, p.MergedAt)
+				again, unread = reopenedSince(ctx, id, p.MergedAt)
 			}
-			if late != "" {
-				unread = "whether " + id + " was reopened since " + p.ref() + " merged: not read: bd history: " + late
+			if unread != "" {
+				late = append(late, "whether "+id+" was reopened since "+p.ref()+" merged: not read: bd history: "+unread)
 			} else if !again {
 				out[id] = true
 			}
 		}
 	}
-	return out, unread
+	return out, strings.Join(late, "\n")
 }
 
 // openChild and openBlocker find bd's refusal to close a bead over its open

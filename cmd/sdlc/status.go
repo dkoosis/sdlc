@@ -74,6 +74,8 @@ type statusReads struct {
 	elsewhere                    []pr              // open PRs in other repos, only for the repo's form
 	unclosed                     map[string]bool   // the open beads a merged PR closes (mergedOpen), only for the repo's form
 	elsewhereLate, mergedLate    string            // why they were not read
+	due                          []owed            // the bets due and stalled beads (dueWithWhy), only for the repo's form
+	dueLate                      string            // why the stalled ones were not read
 	held                         map[string]string // each held bead's recorded reason (heldReasons)
 	heldLate                     string
 }
@@ -112,6 +114,13 @@ func readStatus(ctx context.Context, epic string) (r statusReads, err error) {
 			<-allRead
 			r.held, r.heldLate = heldReasons(ctx, r.bs.all)
 		})
+		wg.Go(func() {
+			<-allRead
+			var err error
+			if r.due, err = dueWithWhy(ctx, r.bs.all, true); err != nil { // one in an open PR is passed over later (picks)
+				r.dueLate = "not read: " + why(ctx, err)
+			}
+		})
 		// the sweep passes over a bead in a PR elsewhere or in a merged one
 		wg.Go(func() {
 			var err error
@@ -124,7 +133,7 @@ func readStatus(ctx context.Context, epic string) (r statusReads, err error) {
 			merged, r.mergedLate = mergedPRs(ctx)
 			<-allRead
 			var unread string
-			if r.unclosed, unread = mergedOpen(ctx, merged, r.bs.open()); unread != "" {
+			if r.unclosed, unread = mergedOpen(ctx, merged, r.bs.all); unread != "" {
 				r.mergedLate = unread
 			}
 		})
@@ -444,7 +453,10 @@ func repoStatus(ctx context.Context, common string, out io.Writer, verbose bool)
 	if r.readyLate != "" {
 		lines = append(lines, "to build: "+r.readyLate)
 	}
-	lines = append(lines, workLines(ctx, r)...)
+	lines = append(lines, workLines(r)...)
+	if r.dueLate != "" {
+		lines = append(lines, "stalled beads, which the sweep builds first: "+r.dueLate)
+	}
 	lines = append(lines, heldLines(bs.all, r.held, r.heldLate)...)
 	for i := range bs.all {
 		if e := bs.all[i]; e.Type == typeEpic && e.Status != statusClosed {
@@ -487,7 +499,7 @@ func repoStatus(ctx context.Context, common string, out io.Writer, verbose bool)
 // itself picks (picks), then one for each other ready bead with why it would
 // be skipped. A bead an open hold keeps gets none here: heldLines names the
 // hold, though not one on a closed epic.
-func workLines(ctx context.Context, r statusReads) []string {
+func workLines(r statusReads) []string {
 	bs, byID := r.bs, indexBeads(r.bs.all)
 	for i := range bs.ready {
 		if b, ok := byID[bs.ready[i].ID]; ok {
@@ -500,7 +512,7 @@ func workLines(ctx context.Context, r statusReads) []string {
 		st = epicState("", e, bs)
 	}
 	st.all, st.unclosed = bs.all, r.unclosed
-	st.due = dueOf(ctx, bs.all, r.openLate == "" && r.elsewhereLate == "")
+	st.due = r.due
 	p := newPicks(st, bs.ready, slices.Concat(r.open, r.elsewhere), st.unclosed, bs.all)
 	var lines []string
 	named := map[string]bool{}

@@ -118,8 +118,8 @@ happening" runs Status alone.
    are.
 3. Close. For the backlog: each epic whose beads all landed closes as
    below; the backlog is done when `sdlc status` names no bead to build,
-   no open PR, and no `beads:`, `to build:` or `open PRs:` line that says
-   "not read". The epic closes only when every bead is merged, its acceptance
+   no `skipped:` bead but those that wait on dk, no open PR, and no line that
+   says "not read" or "unavailable" but the health line's. The epic closes only when every bead is merged, its acceptance
    holds on main, with proof from CI and the merged PRs (SPEC.md R40),
    what it built has run for real at least once since its merge, shown
    in its own record (a log or ledger row, a file it wrote, a report

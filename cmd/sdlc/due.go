@@ -370,12 +370,22 @@ func owedOf(ctx context.Context, dir string, bs []bead, now time.Time) (found, q
 // at the working dir with beads all, oldest first: a stalled bead is one
 // with no PR, so its PRs, merged ones too, must have been read.
 func dueOf(ctx context.Context, all []bead, prsRead bool) []owed {
+	due, _ := dueWithWhy(ctx, all, prsRead)
+	return due
+}
+
+// dueWithWhy is dueOf, with why the stalled beads were left out when their
+// merged PRs were not read.
+func dueWithWhy(ctx context.Context, all []bead, prsRead bool) (found []owed, err error) {
 	found, quiet := owedOf(ctx, ".", all, time.Now())
-	if prsRead && (len(quiet) == 0 || markMerged(ctx, ".", quiet) == nil) {
+	if prsRead && len(quiet) > 0 {
+		err = markMerged(ctx, ".", quiet)
+	}
+	if prsRead && err == nil {
 		found = append(found, quiet...)
 	}
 	slices.SortStableFunc(found, func(a, b owed) int { return a.at.Compare(b.at) })
-	return found
+	return found, err
 }
 
 // deferred says whether b waits on a defer date still to come.
