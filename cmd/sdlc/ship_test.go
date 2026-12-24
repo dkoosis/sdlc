@@ -195,6 +195,76 @@ cat "$WORLD/answer"`)
 	held("a read that printed nothing")
 }
 
+// A bead labelled dk-reads gets a PR whose body opens with a line that holds
+// it, at the first ship and each later one, whatever body that ship is
+// given; a sweep leaves the PR open, and dk's go releases it. A bead without
+// the label gets the body as written (sdlc-ebuf).
+func TestScenarioShipHoldsForDKReads(t *testing.T) {
+	const title = "feat: ship gates the push"
+	w, bead := gateWorld(t, `{"findings":0}`)
+	ship := func(in, closes string) string {
+		t.Helper()
+		readAnswers(w, 0.12, `{"findings":0}`)
+		if got, err := w.sdlc(in, "ship", "--closes", closes, "--title", title); err != nil {
+			t.Fatalf("%v\n%s", err, got)
+		}
+		calls := w.calls()
+		if i := strings.LastIndex(calls, "pr edit 9 --body "); i >= 0 { // an open PR's body, replaced
+			return calls[i+len("pr edit 9 --body "):]
+		}
+		body, err := os.ReadFile(w.dir + "/gh/body")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
+	}
+	openWith := func(body string) {
+		w.write("gh/pr-list-open", string(marshalOrPanic([]map[string]any{{"number": 9, "title": "feat: x", "headRefName": bead + "-gate", "body": body}})))
+	}
+	plain := ship(shape, bead)
+	if !strings.HasPrefix(plain, shape) {
+		t.Fatalf("a bead without the label did not ship its body as written:\n%s", plain)
+	}
+
+	w.bd("label", "add", bead, dkReads)
+	first := ship(shape, bead)
+	if !strings.HasPrefix(first, dkReadsLine+"\n\n"+shape) {
+		t.Fatalf("the PR does not open with the hold:\n%s", first)
+	}
+	const own = "Do not merge: dk picks the name."
+	for _, c := range []struct{ name, open, in, closes, line string }{
+		{"no body", first, "", bead, dkReadsLine},
+		{"no body, --closes none", first, "", "none", dkReadsLine},
+		{"a new body without the line", first, shape, bead, dkReadsLine},
+		{"the PR's own body piped back", first, first, bead, dkReadsLine},
+		{"labelled after its PR opened", plain, "", bead, dkReadsLine},
+		{"labelled after a PR written by hand opened", "By hand.\n\nCloses: " + bead + "\n", "", bead, dkReadsLine},
+		{"a hold the writer wrote", first, own + "\n\n" + shape, bead, own},
+	} {
+		openWith(c.open)
+		if got := ship(c.in, c.closes); !strings.HasPrefix(got, c.line+"\n\n") || strings.Count(got, "Do not merge") != 1 || strings.Count(got, "Closes: "+bead) != 1 {
+			t.Errorf("%s: want one hold, %q, on the first line; got\n%s", c.name, c.line, got)
+		}
+	}
+
+	openWith(first)
+	view := strings.Replace(strings.Replace(pull(9, first), `"feat"`, `"`+bead+`-gate"`, 1), "{", `{"author":{"login":"dkoosis"},`, 1)
+	w.write("gh/pr-view-9", view)
+	got, _ := w.sdlc("", "sweep", "-t", "20s", "--replay", "1s")
+	if want := "left for dk: it waits for dk: " + dkReadsLine; !strings.Contains(got, want) || strings.Contains(w.calls(), "pr merge 9") {
+		t.Fatalf("the sweep did not leave the PR for dk, want %q in\n%s", want, got)
+	}
+	_, _ = w.sdlc("", "merge", "9", "--dk", "go")
+	said := dkSaid + dkReadsLine + ": go"
+	if !strings.Contains(w.calls(), "pr comment 9 --body "+said) {
+		t.Fatalf("--dk did not post dk's go on the hold; calls:\n%s", w.calls())
+	}
+	w.write("gh/pr-view-9", strings.Replace(view, "{", `{"comments":[{"author":{"login":"dkoosis"},"body":"`+said+`"}],`, 1)) // as GitHub then shows it
+	if got, err := w.sdlc("", "merge", "9"); err != nil || !strings.Contains(w.calls(), "pr merge 9") {
+		t.Errorf("dk's go did not release the PR: %v\n%s", err, got)
+	}
+}
+
 // A root plugin.json, which agy reads, moves with its .claude-plugin twin
 // only when it named the twin's old version; a lone twin or a drifted root
 // is left alone.
