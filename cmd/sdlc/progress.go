@@ -36,6 +36,7 @@ type progress struct {
 	// PR's rounds of fixes, and the beads it has tried
 	Rounds map[int]int     `json:"rounds,omitempty"`
 	Tried  map[string]bool `json:"tried,omitempty"`
+	Budget string          `json:"budget,omitempty"` // why the Actions budget lets no bead start, as last read; "" when one may
 	ledger string          // --total-spent: the file each spend is added to as well
 	usage  string          // the usage limit a builder hit, as hitUsageLimit says it; "" for none
 	// away is why each PR in another repo is not merged, by its ref (landElsewhere)
@@ -77,6 +78,7 @@ func newProgress(ctx context.Context) *progress {
 	var was progress
 	if readJSON(sweepStatus(common), &was) == nil && was.PID == p.PID && was.Ended == nil {
 		p.Done, p.Spent = append(p.Done, was.Done...), was.Spent
+		p.Budget = was.Budget
 		maps.Copy(p.Rounds, was.Rounds)
 		maps.Copy(p.Tried, was.Tried)
 	}
@@ -138,7 +140,7 @@ func (p *progress) shippedOpen() (open, elsewhere []item) {
 			if d.Outcome != "shipped" && d.Outcome != "checked" {
 				unseen[d.PR] = "open when the builder of " + d.ID + " ended: " + strings.TrimSuffix(d.Why, "; #"+strconv.Itoa(d.PR)+" is open on GitHub")
 			}
-		case d.PR == 0 && (strings.Contains(d.Why, shippedAs) || strings.HasPrefix(d.Why, notKnown)):
+		case d.PR == 0 && slices.ContainsFunc([]string{shippedAs, notKnown, shipUnread, prUnread}, func(said string) bool { return strings.Contains(d.Why, said) }):
 			elsewhere = append(elsewhere, d)
 		}
 	}

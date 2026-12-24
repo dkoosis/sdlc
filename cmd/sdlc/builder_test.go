@@ -117,7 +117,7 @@ func TestRunBuilderStopsChildren(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", dir)
 			fakeBins(t, dir, map[string]string{"claude": noPlugins + "sleep 300 & echo $! > " + dir + "/pid\nwait"})
 			s.status = &progress{}
-			fail, _ := s.runBuilder(t.Context(), io.Discard, "", "b", "")
+			fail, _, _ := s.runBuilder(t.Context(), io.Discard, "", "b", "")
 			if !strings.HasPrefix(fail, want) {
 				t.Fatalf("got %q", fail)
 			}

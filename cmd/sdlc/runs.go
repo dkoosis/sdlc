@@ -13,7 +13,7 @@ import (
 )
 
 // runRecord is one line of the runs file: a builder run's bead (pr-N for a fix
-// round), how it ended (done, failed, limit, silent, usage), what it cost and when.
+// round), how it ended (done, failed, limit, silent, cap, usage), what it cost and when.
 type runRecord struct {
 	Bead    string    `json:"bead"`
 	Outcome string    `json:"outcome"`
@@ -38,7 +38,7 @@ func record(r runRecord) {
 }
 
 // stoppedCost is the line --outcomes prints of the cost of runs the time
-// limit or silence stopped, as a share of all builder cost, from the runs file; "" when
+// limit, silence or the cost cap stopped, as a share of all builder cost, from the runs file; "" when
 // no run is recorded.
 func stoppedCost() string {
 	var n, stopped int
@@ -49,7 +49,7 @@ func stoppedCost() string {
 		}
 		n++
 		all += r.Cost
-		if r.Outcome == "limit" || r.Outcome == "silent" { // R18: a silence stop counts like a limit stop
+		if slices.Contains([]string{"limit", "silent", "cap"}, r.Outcome) { // R18: a silence or cost-cap stop counts like a time-limit stop
 			stopped++
 			lost += r.Cost
 		}
