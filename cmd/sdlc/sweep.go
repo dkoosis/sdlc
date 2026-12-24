@@ -440,7 +440,7 @@ func (s Sweep) awaitSlot(ctx context.Context) (*os.File, error) {
 // lands a batch left to its CI once that CI ends (batchDue). Between builders it hands
 // on to a newer sdlc (handOn). It starts none while main's CI is red or
 // once a builder leaves its worktree dirty or hits the usage limit, and stops once those running
-// have ended. With the organization's Actions budget nearly spent it starts
+// have ended. With the organization's Actions budget spent it starts
 // none, and sees to the open PRs as it does with no bead left.
 func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
 	out = &syncWriter{w: out} // builders narrate side by side
