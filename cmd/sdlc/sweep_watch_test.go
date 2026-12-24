@@ -24,8 +24,8 @@ import (
 func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 	shorten(t, &watchTick, 50*time.Millisecond)
 	skill := readRepoFile(t, "skills/sweep/SKILL.md")
-	if block := blockOf(skill); strings.TrimSpace(block) != `sdlc watch "<path>"` {
-		t.Fatalf("skills/sweep/SKILL.md's Monitor command is not sdlc watch \"<path>\":\n%s", block)
+	if !strings.Contains(skill, "```sh\nsdlc watch \"<path>\"\n```") {
+		t.Fatal("skills/sweep/SKILL.md's Monitor command is not sdlc watch \"<path>\"")
 	}
 	recorded, err := os.ReadFile(filepath.Join("testdata", "sweep-output.txt"))
 	must(t, err)
@@ -181,10 +181,4 @@ func watch(t *testing.T, args ...string) (io.Reader, <-chan int) {
 		exit <- code
 	}()
 	return r, exit
-}
-
-func blockOf(skill string) string {
-	_, block, _ := strings.Cut(skill, "```sh\n")
-	block, _, _ = strings.Cut(block, "```")
-	return block
 }

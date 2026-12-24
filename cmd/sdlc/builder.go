@@ -482,23 +482,19 @@ func stopNotes(ctx context.Context, id string) (last string, counted int) {
 // for the next one: a wip commit on b's branch, and a note on b of the
 // files the branch changes and what the builder last said, which
 // buildPrompt passes on. b goes back to open; the second counted stop
-// labels it stoppedTwice. A builder cut short by the sweep's own end never
-// had the full limit, so its stop does not count. It returns what the
-// sweep's line says of it; changed files it leaves stop the sweep.
-func keep(ctx context.Context, dir string, b bead, why string, stops int, short bool) string {
+// labels it stoppedTwice. It returns what the sweep's line says of it;
+// changed files it leaves stop the sweep.
+func keep(ctx context.Context, dir string, b bead, why string, stops int) string {
 	ctx = context.WithoutCancel(ctx)                          // a sweep stopped at its own end still keeps the work
 	named, cancel := context.WithTimeout(ctx, 30*time.Second) // a stalled gh does not hold the sweep's end
 	did, _ := kept(ctx, dir, startName(named, b), b, why)
 	cancel()
 	note := fmt.Sprintf("%s, %d of 2: %s.", why, stops+1, did)
-	if short {
-		note = why + " the sweep had left, so not counted: " + did + "."
-	}
 	if said := lastSaid(sweepLog(b.ID)); said != "" {
 		note += " It last said: " + said
 	}
 	open, line := []string{pluginUpdate, b.ID, "--status", "open", "--assignee", ""}, did
-	if stops > 0 && !short {
+	if stops > 0 {
 		open = append(open, "--add-label", stoppedTwice)
 		line += "; stopped twice, so a session builds it"
 		rescued(b.ID)
