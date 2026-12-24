@@ -17,7 +17,10 @@ its nug under the vault's `_review/`).
    - the epic's goal: `sdlc` names the epic; `bd show <epic>` has its
      `Goal:` and the measure it moves;
    - dk's values and decisions: `mnemd recall <the question's words>`,
-     `mnemd recall --kind reference/decision <words>`, and what dk said in
+     `mnemd recall --kind reference/decision <words>`, closed beads
+     (`bd search "<word>" --status closed` for titles, `bd list --status
+     closed --desc-contains "<word>"` for descriptions), merged PRs
+     (`gh pr list --state merged --search "<word>"`), and what dk said in
      the bead's comments or the PR's threads.
 
    A source settles it when the answer follows from it with no guess
