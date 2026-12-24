@@ -20,7 +20,14 @@ nohup sh -c 'sdlc sweep …; echo "sweep exited: $?"' >"$out" 2>&1 </dev/null &
 echo "pid $! output $out"
 ```
 
-The output file it names holds every line and ends with `sweep exited:`.
+Headless (`claude -p`, as `sdlc health` runs Bruce), do not detach it: a
+sweep that outlives its session spends money no one counts. Use the Bash
+tool's background run at its longest timeout (7200000 ms), as
+`sdlc sweep … -t 25m 2>&1; echo "sweep exited: $?"`: 25 minutes to start
+beads and the last builder's 90 fit in its two hours. On `time's up`,
+start it again.
+
+The output file either names holds every line and ends with `sweep exited:`.
 Then start a Monitor on that path, at its longest timeout, with the
 description `sweep` (the harness prints it after every event), and end the
 turn:
