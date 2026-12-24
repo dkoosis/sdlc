@@ -219,6 +219,74 @@ func TestScenarioMergeKeepsBeadOverUntickedClause(t *testing.T) {
 	}
 }
 
+// A PR that closes two beads holds open only the one whose box it leaves
+// unticked, though the other's shorter clause is part of that box's text
+// (sdlc-6fht).
+func TestScenarioMergeClosesBeadBesideUntickedOne(t *testing.T) {
+	const deployed, loads = "the page loads on the live site", "the page loads"
+	w := newWorld(t)
+	epic, held := w.epic()
+	w.bd("update", held, "--acceptance", "- [ ] "+deployed)
+	done := w.bd("create", "The page", "--parent", epic, "--acceptance", "- [ ] "+loads, "--silent")
+	w.branch()
+	w.write("gh/pr-view-7", pull(7, "What.\n\n- [ ] "+deployed+"\n- [x] "+loads+" `TestPage`\n\nCloses: "+held+"\nCloses: "+done+"\n"))
+	w.git("push", "-q", "origin", "feat:main")
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, held+" stays open until this is true: "+deployed+";") || !strings.Contains(got, "closed "+done+"\n") {
+		t.Errorf("want %s open and %s closed: %v\n%s", held, done, err, got)
+	}
+}
+
+// A held bead claimed again keeps that claim while its merged PR is read
+// again, and loses it when a newer PR merges with the same clause unticked,
+// with no second comment (sdlc-6fht).
+func TestScenarioMergeEndsNextClaimOverSameClause(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.bd("update", bead, "--acceptance", "- [ ] dk signs in.")
+	body := "What.\n\n- [ ] dk signs in.\n\nCloses: " + bead + "\n"
+	w.branch()
+	at := func(n int) string {
+		return strings.Replace(pull(n, body), "{", fmt.Sprintf(`{"url":"https://github.com/dkoosis/r/pull/%d",`, n), 1)
+	}
+	w.write("gh/pr-view-7", at(7))
+	w.write("gh/pr-view-8", at(8))
+	w.write("gh/pr-list-merged", "["+pull(7, body)+"]") // the list reads no url
+	w.git("push", "-q", "origin", "feat:main")
+	claimed := func() bool { return strings.Contains(w.bd("show", bead, "--json"), `"assignee": "sweep-2"`) }
+	for _, tc := range []struct {
+		args []string
+		kept bool
+	}{{[]string{"merge", "7"}, false}, {nil, true}, {[]string{"merge", "7"}, true}, {[]string{"merge", "8"}, false}} {
+		w.must(w.work, "env", "BEADS_ACTOR=sweep-2", "bd", "update", bead, "--claim")
+		if got, err := w.sdlc("", tc.args...); err != nil || !strings.Contains(got, bead+" stays open until") || claimed() != tc.kept {
+			t.Errorf("sdlc %v: the claim stands: %v, want %v: %v\n%s", tc.args, claimed(), tc.kept, err, got)
+		}
+	}
+	if notes := w.bd("comments", bead, "--json"); strings.Count(notes, "merged with this unticked") != 1 {
+		t.Errorf("want one comment; got\n%s", notes)
+	}
+}
+
+// When bd refuses the update that sets the bead waiting, each later try
+// finds the comment already made and adds none (sdlc-6fht).
+func TestScenarioMergeCommentsClauseOnceWhenUpdateFails(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.bd("update", bead, "--acceptance", "- [ ] dk signs in.")
+	w.branch()
+	w.write("gh/pr-view-7", pull(7, "What.\n\n- [ ] dk signs in.\n\nCloses: "+bead+"\n"))
+	w.git("push", "-q", "origin", "feat:main")
+	w.script("bd", `case "$*" in *waits_for=*) echo "bd: database is locked" >&2; exit 1;; esac; PATH=${PATH#"$WORLD/bin:"} exec bd "$@"`)
+	for range 2 {
+		if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "database is locked") {
+			t.Errorf("the failed update is not reported: %v\n%s", err, got)
+		}
+	}
+	if notes := w.bd("comments", bead, "--json"); strings.Count(notes, "merged with this unticked") != 1 {
+		t.Errorf("want one comment; got\n%s", notes)
+	}
+}
+
 // The first banner after a merge made on GitHub, which leaves a clause
 // unticked, says what the bead waits for, not to start it (sdlc-6fht).
 func TestScenarioReportKeepsBeadOverUntickedClause(t *testing.T) {

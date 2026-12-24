@@ -755,7 +755,8 @@ var notHere = regexp.MustCompile(`no issue found matching|no beads database foun
 // claim refused it. A bead with a clause p leaves unticked it holds open
 // instead, and err is an unmet: the clause goes in a comment and in the
 // bead's metadata (waitsKey), once, and p's claim ends, so a plain bd close
-// works when the clause comes true. dk's questions under it are closed that
+// works when the clause comes true. A newer PR that leaves the same clause
+// ends its claim too, with no second comment. dk's questions under it are closed that
 // once too: a later one his go on p did not answer.
 func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, holder string, err error) {
 	bd := func(args ...string) (string, error) {
@@ -766,7 +767,8 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 	}
 	reason := closeReason(p, dir == "" && !p.Elsewhere)
 	var waits, claimant string
-	if boxes := openBoxes(p.Body); len(boxes) > 0 {
+	noted := false // whether the bead's comments hold the clause already
+	if len(openBoxes(p.Body)) > 0 {
 		out, err := bd("show", id, "--json")
 		if err != nil {
 			return nil, "", err
@@ -778,8 +780,9 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 		if len(bs) == 0 {
 			return nil, "", fmt.Errorf("bd show %s showed no bead", id)
 		}
-		waits, claimant = strings.Join(unticked(boxes, bs[0]), "; "), bs[0].Assignee
-		if waits != "" && waits == waitsFor(bs[0]) {
+		waits, claimant = strings.Join(unticked(p.Body, bs[0], othersClauses(ctx, p, id)), "; "), bs[0].Assignee
+		noted = waits != "" && waits == waitsFor(bs[0])
+		if noted && bs[0].Metadata[waitsPR] == p.name() {
 			return nil, "", unmet{p.ref() + " merged, but " + staysUntil(dir, id, waits)}
 		}
 	}
@@ -805,12 +808,25 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 	}
 	if waits != "" {
 		note := p.name() + " merged with this unticked, so the bead stays open: " + waits + "\n\nClose the bead once that is true. No sweep builds it meanwhile; to have one build it again, close it and reopen it."
-		if _, err := bd("comments", "add", id, note); err != nil {
-			return qs, "", err
+		if !noted { // or a pass whose update below failed left it
+			out, err := bd("comments", id, "--json")
+			if err != nil {
+				return qs, "", err
+			}
+			var cs []comment
+			if err := decode(out, &cs); err != nil {
+				return qs, "", fmt.Errorf("bd comments %s: %w", id, err)
+			}
+			noted = slices.ContainsFunc(cs, func(c comment) bool { return strings.TrimSpace(c.Text) == note })
 		}
-		end := []string{"update", id, "--set-metadata", waitsKey + "=" + waits, "--set-metadata", waitsSince + "=" + time.Now().UTC().Format(time.RFC3339)}
-		if claimant != "" { // bd takes a claim's end only in the claimant's name
-			end = append([]string{"--actor", claimant}, append(end, "--assignee", "")...)
+		if !noted {
+			if _, err := bd("comments", "add", id, note); err != nil {
+				return qs, "", err
+			}
+		}
+		end := []string{"update", id, "--set-metadata", waitsKey + "=" + waits, "--set-metadata", waitsPR + "=" + p.name(), "--set-metadata", waitsSince + "=" + time.Now().UTC().Format(time.RFC3339)}
+		if claimant != "" { // bd takes a claim's end only in the claimant's name, and a new claim only on an open bead
+			end = append([]string{"--actor", claimant}, append(end, "--status", "open", "--assignee", "")...)
 		}
 		if _, err := bd(end...); err != nil {
 			return qs, "", err

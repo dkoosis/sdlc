@@ -677,8 +677,8 @@ func reopened(ctx context.Context, id string, at time.Time) bool {
 }
 
 // mergedFields is what closeMerged reads of a merged PR that closes a bead:
-// its rating and whether a bot reviewed it.
-const mergedFields = "number,title,body,baseRefName,headRefOid,statusCheckRollup,files,comments,reviews"
+// its rating, whether a bot reviewed it, and the url its name comes from.
+const mergedFields = "number,url,title,body,baseRefName,headRefOid,statusCheckRollup,files,comments,reviews"
 
 // prFields is what the engine reads of a PR.
 const prFields = "author,number,state,isDraft,title,body,headRefName,baseRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests,url,createdAt"
