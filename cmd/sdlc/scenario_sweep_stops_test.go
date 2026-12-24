@@ -71,7 +71,7 @@ bd close `+bead+` >/dev/null`)
 	if exists(w.dir + "/gh/merged-slow") {
 		t.Errorf("the merged PRs were never read:\n%s", got)
 	}
-	if !strings.Contains(got, "PRs in other repos unavailable: net/http: TLS handshake timeout; building from this repo's PRs alone") {
+	if !strings.Contains(got, "PRs in other repos unavailable: net/http: TLS handshake timeout; building from the PRs it could read") {
 		t.Errorf("the sweep did not say it built without the PRs in other repos:\n%s", got)
 	}
 	// a refusal, not a slow answer, still stops the build: the bead may be in review there

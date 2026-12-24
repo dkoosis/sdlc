@@ -144,6 +144,57 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	}
 }
 
+// A builder can ship its bead as a PR in a repo of another GitHub owner. The
+// sweep's line gives that PR's URL and says it waits to be merged there. No
+// sweep merges it, though a checkout of a repo of that name sits beside this
+// one, nor builds the bead again while it is open, and a PR there that only
+// names the bead in its title is not the bead's (sdlc-aeyw). The fake's
+// search answers as GitHub's does; no test reaches GitHub, which needs dk's
+// token, so the query was checked by hand against it.
+func TestScenarioBeadPRUnderAnotherOwner(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	const url = "https://github.com/them/plugins/pull/12"
+	found := func(title, closes string) string {
+		return `[{"data":{"search":{"nodes":[{"number":12,"title":"` + title + `","url":"` + url + `","headRefName":"fix","baseRefName":"main","body":"Closes: ` + closes + `\n"}]}}}]`
+	}
+	w.must(w.dir, "git", "init", "-q", "plugins")
+
+	w.write("shipped", found("after "+bead, bead+"9"))
+	w.script("claude", noPlugins+"cat > /dev/null\ncp \"$WORLD/shipped\" \"$WORLD/gh/foreign\"\n")
+	if got, err := w.sdlc("", "sweep"); err != nil || !strings.Contains(got, bead+" Build it: opus: no PR opened") || strings.Contains(got, url) {
+		t.Fatalf("the sweep took a PR that does not close the bead for its own: %v\n%s", err, got)
+	}
+
+	w.write("shipped", found("fix: x", bead))
+	w.write("gh/foreign", `[]`)
+	got, err := w.sdlc("", "sweep")
+	if err != nil || !strings.Contains(got, bead+" Build it: opus: shipped as "+url+", which waits to be merged there") || strings.Contains(got, "no PR opened") {
+		t.Fatalf("the sweep does not name the PR under another owner: %v\n%s", err, got)
+	}
+	w.script("claude", noPlugins+"touch \"$WORLD/built\"\n")
+	got, err = w.sdlc("", "sweep")
+	if err != nil || exists(w.dir+"/built") || !strings.Contains(got, url+" fix: x: not merged: it waits to be merged there, under another GitHub owner\n") {
+		t.Errorf("the next sweep built the bead again, or does not say why it left its PR: %v\n%s", err, got)
+	}
+	// the search of the owner's own repos timing out hides no PR the other found
+	w.write("gh/elsewhere-slow", "")
+	if got, _ := w.sdlc("", "sweep"); exists(w.dir+"/built") || !strings.Contains(got, url) {
+		t.Errorf("one search timing out hid the PR the other found:\n%s", got)
+	}
+	must(t, os.Remove(w.dir+"/gh/elsewhere-slow"))
+	// a builder stopped at its limit after it shipped has its PR named too
+	w.write("gh/foreign", `[]`)
+	w.bd("update", bead, "--status", "open", "--assignee", "")
+	w.script("claude", noPlugins+"cat > /dev/null\ncp \"$WORLD/shipped\" \"$WORLD/gh/foreign\"\nexec sleep 1000\n")
+	if got, err := w.sdlc("", "sweep", "--minutes", "0.01"); err != nil || !regexp.MustCompile(bead+` Build it: opus: stopped at the time limit.*; shipped as `+url+`, which waits to be merged there`).MatchString(got) {
+		t.Errorf("a stopped builder's line does not name its PR: %v\n%s", err, got)
+	}
+	if calls := w.calls(); strings.Contains(calls, "pr merge") || strings.Contains(calls, "pr view 12") {
+		t.Errorf("the sweep saw to a PR under another owner:\n%s", calls)
+	}
+}
+
 // wordsWorld is a world whose epic's one bead names card.txt as its golden
 // file and has merged as #11, which added card.txt's three lines; voice, when
 // not "", is docs/voice.md on main. claude, as the cold reader, answers
