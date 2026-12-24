@@ -14,6 +14,133 @@ import (
 	"time"
 )
 
+// openBoxes is the text of each unticked box in a PR's body but a Replay
+// line's, which the sweep runs before the merge.
+func openBoxes(body string) []string {
+	return boxes(body, "- [ ] ")
+}
+
+// boxes is the text of each box in body that opens with one of marks, but a
+// Replay line's.
+func boxes(body string, marks ...string) []string {
+	var found []string
+	for l := range strings.Lines(body) {
+		for _, m := range marks {
+			if c, ok := strings.CutPrefix(strings.TrimSpace(l), m); ok && !replayLine.MatchString(l) {
+				found = append(found, strings.TrimSpace(c))
+			}
+		}
+	}
+	return found
+}
+
+// standsFor is the longest of clauses in box, "" for none, so one clause that
+// is part of another is not taken for it.
+func standsFor(box string, clauses []string) string {
+	longest := ""
+	for _, c := range clauses {
+		if len(c) > len(longest) && strings.Contains(box, c) {
+			longest = c
+		}
+	}
+	return longest
+}
+
+// unticked is each acceptance clause of b that an unticked box of a PR's body
+// stands for. others is the clauses of the other beads the PR closes: a box
+// that stands for a longer one of those is that bead's, and leaves b's own
+// clause ticked when a ticked box stands for it. A clause two beads share
+// word for word, ticked once and unticked once, is unticked for both, as the
+// body does not say whose box is whose.
+func unticked(body string, b bead, others []string) []string {
+	mine := acceptance(b)
+	all := slices.Concat(mine, others)
+	done := boxes(body, "- [x] ", "- [X] ")
+	ticked := func(c string) bool {
+		return slices.ContainsFunc(done, func(box string) bool { return standsFor(box, all) == c })
+	}
+	var left []string
+	for _, box := range openBoxes(body) {
+		c := standsFor(box, mine)
+		if c == "" || slices.Contains(left, c) || (standsFor(box, all) != c && ticked(c)) {
+			continue
+		}
+		left = append(left, c)
+	}
+	return left
+}
+
+// othersClauses is the acceptance clauses of the beads p closes but id. One
+// bd cannot show adds none, so its box may hold id open, never close it.
+func othersClauses(ctx context.Context, p pr, id string) []string {
+	var cs []string
+	for _, o := range closes(p.Body) {
+		if o == id {
+			continue
+		}
+		if b, err := readBead(ctx, o); err == nil {
+			cs = append(cs, acceptance(b)...)
+		}
+	}
+	return cs
+}
+
+// waitsKey is the bead metadata that holds the clauses its merged PR left
+// unticked. It parks the bead (parkedBy) past the 14 days of merged PRs a
+// sweep reads (mergedPRs).
+const waitsKey = "waits_for"
+
+// waitsSince is the bead metadata that dates waitsKey: a bead closed since
+// and open again is in another round (freeReopened).
+const waitsSince = "waits_since"
+
+// waitsPR is the bead metadata that names the merged PR (name) that left
+// waitsKey: read again, that PR changes nothing on the bead, a claim made
+// since included, while a newer PR ends the claim it was built under.
+const waitsPR = "waits_pr"
+
+// freeReopened ends the wait of each bead of open that was closed after the
+// wait began and is open again, so its next round can be built, and says
+// whether it ended one. bd keeps metadata through a close and a reopening.
+// A wait it cannot end stands until the next call.
+func freeReopened(ctx context.Context, open []bead) bool {
+	freed := false
+	for i := range open {
+		b := &open[i]
+		since, _ := b.Metadata[waitsSince].(string)
+		at, err := time.Parse(time.RFC3339, since)
+		if waitsFor(*b) == "" || err != nil || !reopened(ctx, b.ID, at) {
+			continue
+		}
+		if _, err := command(ctx, "bd", "update", b.ID, "--unset-metadata", waitsKey, "--unset-metadata", waitsSince, "--unset-metadata", waitsPR); err == nil {
+			delete(b.Metadata, waitsKey)
+			freed = true
+		}
+	}
+	return freed
+}
+
+// waitsFor is those clauses of b, "" for none.
+func waitsFor(b bead) string {
+	s, _ := b.Metadata[waitsKey].(string)
+	return s
+}
+
+// unmet is why a merged PR's bead stays open: a clause the PR left unticked.
+type unmet struct{ line string }
+
+func (u unmet) Error() string { return u.line }
+
+// staysUntil says what bead id, held by bd in dir, "" for this checkout,
+// waits for, and the close to run then.
+func staysUntil(dir, id, waits string) string {
+	args := []string{"bd"}
+	if dir != "" {
+		args = append(args, "-C", dir)
+	}
+	return id + " stays open until this is true: " + waits + "; then close it: " + shellWords(append(args, "close", id))
+}
+
 // tickedTests is each test a ticked clause of body names in backticks,
 // sorted, once each.
 func tickedTests(body string) []string {

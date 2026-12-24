@@ -251,6 +251,11 @@ func (s state) next() step {
 			return step{stage: stagePlan, do: "once dk closes the needs-dk question under " + by.ID + ", remove its " + hold + " label: bd label remove " + by.ID + " " + hold, why: s.open[i].ID + " is " + holdWhy(s.open[i], by.ID) + ", no other bead can start"}
 		}
 	}
+	for i := range s.open {
+		if w := waitsFor(s.open[i]); w != "" {
+			return step{stage: stageShip, do: "once this is true, close " + s.open[i].ID + ": " + w, why: s.open[i].ID + " merged with a clause unticked, no other bead can start"}
+		}
+	}
 	if len(s.open) > 0 {
 		return step{stage: stageBuild, do: "every open bead is blocked: see bd blocked", why: "every open bead is blocked"}
 	}
@@ -327,7 +332,8 @@ func needsDK(b bead) bool {
 const hold = "hold"
 
 // parkedBy is the bead that parks b, found in one walk from b up its
-// parents in byID: b or the nearest bead above it labelled hold, else the
+// parents in byID: b or the nearest bead above it labelled hold, else b
+// itself when its merged PR left a clause unticked (waitsFor), else the
 // nearest bead above it that is deferred, as deferring a bead parks the
 // beads under it (sdlc-algy); ok is false when none does.
 func parkedBy(byID map[string]bead, b bead) (by bead, ok bool) {
@@ -337,6 +343,8 @@ func parkedBy(byID map[string]bead, b bead) (by bead, ok bool) {
 		switch {
 		case slices.Contains(p.Labels, hold):
 			return p, true
+		case p.ID == b.ID && waitsFor(p) != "":
+			by, ok = p, true
 		case !ok && p.ID != b.ID && p.Status == statusDeferred:
 			by, ok = p, true
 		}
@@ -353,8 +361,9 @@ func holdOf(byID map[string]bead, b bead) string {
 	return ""
 }
 
-// parkedWhy is why b is parked (parkedBy): held (holdWhy), or under a
-// deferred bead (deferredWhy); "" when nothing parks it.
+// parkedWhy is why b is parked (parkedBy): held (holdWhy), merged with a
+// clause that waits (waitsFor), or under a deferred bead
+// (deferredWhy); "" when nothing parks it.
 func parkedWhy(byID map[string]bead, b bead) string {
 	by, ok := parkedBy(byID, b)
 	switch {
@@ -362,6 +371,8 @@ func parkedWhy(byID map[string]bead, b bead) string {
 		return ""
 	case slices.Contains(by.Labels, hold):
 		return holdWhy(b, by.ID)
+	case by.ID == b.ID:
+		return "merged; waits for: " + waitsFor(b)
 	}
 	return deferredWhy(b, by)
 }

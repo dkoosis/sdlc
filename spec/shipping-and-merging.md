@@ -11,7 +11,8 @@
 - It MUST refuse a PR closed unmerged.
 - When it refuses, it MUST say why and change nothing but the update and the rerun above.
 - It MUST NOT merge again a PR already merged outside sdlc.
-- After the merge, or on a PR found already merged, it MUST close the beads the PR closes, fast-forward main, and in sdlc's own repo refresh the installed plugin.
+- After the merge, or on a PR found already merged, it MUST close each bead the PR closes whose clauses are all ticked, fast-forward main, and in sdlc's own repo refresh the installed plugin.
+- When the PR's body leaves one of the bead's acceptance clauses unticked, as one only a deploy can make true, the merge MUST keep that bead open instead, print the clause, comment it once on the bead and end the claim on it, as a newer PR that leaves the same clause unticked does with no second comment. A PR that closes several beads holds open only those whose own box it leaves unticked; a clause two of them share word for word, ticked once and unticked once, holds both, as the body does not say whose box is whose. A later sweep MUST NOT close that bead for its merged PR or start a builder on it, however long ago the PR merged, and MUST say what it waits for; the bead closes when a person closes it, or when a newer PR that ticks every clause merges, and one closed and then reopened MAY be built again. A Replay line does not count, as the sweep runs it before the merge (sdlc-6fht; `TestScenarioMergeKeepsBeadOverUntickedClause`, `TestScenarioMergeClosesBeadBesideUntickedOne`).
 - One of those steps failing MUST NOT stop the others.
 
 So that: "dk's attention": a green, answered PR merges without dk, even when other merges put it behind main, and only a PR he reviews reaches him, after its bot.

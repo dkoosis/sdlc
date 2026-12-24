@@ -278,6 +278,9 @@ func (f *facts) state(b bead) string {
 	if by := holdOf(f.byID, b); by != "" {
 		return holdWhy(b, by)
 	}
+	if waitsFor(b) != "" {
+		return parkedWhy(f.byID, b)
+	}
 	last, read := f.notes[b.ID]
 	if !read {
 		return cmp.Or(f.notesLate, "building") // skipped by readNotes: its claim ended since
