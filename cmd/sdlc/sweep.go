@@ -1115,6 +1115,8 @@ func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map
 		d.Outcome, d.Why = "failed", r.said
 	case strings.HasPrefix(r.said, deferredSaid):
 		d.Outcome, d.Why = "deferred", r.said
+	case r.n == 0 && strings.HasPrefix(r.said, shippedAs): // in another repo: the closing line reads it again
+		d.Why = r.said
 	case b.Type == typeEpic:
 		d.Outcome, d.Why = "checked", r.said
 		if strings.Contains(r.said, "gaps filed: ") {
@@ -1344,6 +1346,7 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 		dir := repoBeside(ctx, *p)
 		if dir == "" {
 			seen[key] = "not merged: no checkout of its repo beside this one"
+			s.status.set(func() { s.status.away[p.ref()] = seen[key] })
 			stuck = append(stuck, head+seen[key])
 			if err := write(out, head+seen[key]+"\n"); err != nil {
 				return landed, stuck, err
@@ -1396,6 +1399,7 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 			said = "not merged: " + said
 			stuck = append(stuck, head+said)
 		}
+		s.status.set(func() { s.status.away[p.ref()] = strings.TrimSpace(said) })
 		seen[key] = said
 		if err := write(out, head+strings.TrimSpace(said)+"\n"); err != nil {
 			return landed, stuck, err
@@ -1511,10 +1515,23 @@ func (s Sweep) stop(ctx context.Context, out io.Writer, head, why string) error 
 	if why == "time's up" || why == "no bead left to build" {
 		sep = ": "
 	}
-	for _, d := range s.status.shippedOpen() {
+	for _, left := range s.leftOpen(ctx, why) {
+		why += sep + left
+		sep = "; "
+	}
+	s.status.end(head + why)
+	return write(out, head+why+"\n")
+}
+
+// leftOpen names each PR the sweep shipped that is still open and that said
+// does not name, with why it is open.
+func (s Sweep) leftOpen(ctx context.Context, said string) []string {
+	var left []string
+	open, elsewhere := s.status.shippedOpen()
+	for _, d := range open {
 		n := strconv.Itoa(d.PR)
 		head := strings.TrimSpace("#"+n+" "+d.Title) + ": "
-		if strings.Contains(why, head) || strings.Contains(why, "#"+n+": not read: ") { // as awaitPRs names them
+		if strings.Contains(said, head) || strings.Contains(said, "#"+n+": not read: ") { // as awaitPRs names them
 			continue
 		}
 		// someone may have merged or closed it since its last step; one
@@ -1523,11 +1540,24 @@ func (s Sweep) stop(ctx context.Context, out io.Writer, head, why string) error 
 		if raw, err := command(ctx, "gh", "pr", "view", n, "--json", "state"); err == nil && decode(raw, &now) == nil && now.State != prOpen && now.State != "" {
 			continue
 		}
-		why += sep + head + d.Why
-		sep = "; "
+		left = append(left, head+d.Why)
 	}
-	s.status.end(head + why)
-	return write(out, head+why+"\n")
+	if len(elsewhere) == 0 {
+		return left
+	}
+	prs, err := elsewherePRs(ctx, mergedWait) // the open ones
+	for _, d := range elsewhere {
+		p := prFor(prs, d.ID)
+		switch {
+		case p != nil && !strings.Contains(said, p.ref()+" "+p.Title+": "):
+			why := "open, and not seen to since it shipped"
+			s.status.set(func() { why = cmp.Or(s.status.away[p.ref()], why) })
+			left = append(left, p.ref()+" "+p.Title+": "+why)
+		case p == nil && err != nil:
+			left = append(left, d.ID+" "+d.Title+": "+d.Why+"; not known if it is still open: "+err.Error())
+		}
+	}
+	return left
 }
 
 // fix runs the builder on p's branch, in its worktree, to take fixPrompt's
@@ -1672,10 +1702,10 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	// left to build here (landElsewhere)
 	elsewhere, err := elsewherePRs(ctx, mergedWait)
 	if p := prFor(elsewhere, b.ID); p != nil {
-		return "shipped as " + p.ref() + took, 0, true
+		return shippedAs + p.ref() + took, 0, true
 	}
 	if p != nil { // open on GitHub, though the list of open PRs missed it
-		return "shipped as " + p.ref() + took, p.Number, true
+		return shippedAs + p.ref() + took, p.Number, true
 	}
 	// a read that failed may have missed the PR: say so, not that none
 	// opened, so no one takes a timeout for a builder that shipped nothing

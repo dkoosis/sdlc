@@ -25,9 +25,9 @@ var _ = addCommand(85, "watch", "Relay the lines of a running sweep that need dk
 
 var (
 	ansi = regexp.MustCompile("\x1b\\[[0-9;]*m")
-	// waiting is a PR's own line, or the next bead's: the sweep's closing
+	// waiting is a PR's own line, a batch's or the next bead's: the sweep's closing
 	// line, which may name a waiting PR, is relayed (sdlc-cnj4)
-	waiting   = regexp.MustCompile(`^(\S*#\d+ .*|next bead): waiting(: | for its CI)`)
+	waiting   = regexp.MustCompile(`^(\S*#\d+ .*|batch of #.*|next bead): waiting(: | for its CI)`)
 	sweepEnds = regexp.MustCompile(`^(sweep exited: |\[killed\])`)
 	// calm is a bead building or checked, or a PR shipped or merged (alone,
 	// in a batch or while its builder ran): the

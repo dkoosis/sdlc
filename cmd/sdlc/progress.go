@@ -38,7 +38,9 @@ type progress struct {
 	Tried  map[string]bool `json:"tried,omitempty"`
 	ledger string          // --total-spent: the file each spend is added to as well
 	usage  string          // the usage limit a builder hit, as hitUsageLimit says it; "" for none
-	mu     *sync.Mutex     // its builders spend side by side; nil in a copy read back
+	// away is why each PR in another repo is not merged, by its ref (landElsewhere)
+	away map[string]string
+	mu   *sync.Mutex // its builders spend side by side; nil in a copy read back
 }
 
 // kindBead is an item's kind for a bead.
@@ -71,7 +73,7 @@ func sweepStatus(common string) string {
 // spent, fixed and tried.
 func newProgress(ctx context.Context) *progress {
 	common, _ := commonDir(ctx)
-	p := &progress{PID: os.Getpid(), Repo: filepath.Dir(common), Common: common, Session: session(nil), Done: []item{}, Rounds: map[int]int{}, Tried: map[string]bool{}, mu: &sync.Mutex{}}
+	p := &progress{PID: os.Getpid(), Repo: filepath.Dir(common), Common: common, Session: session(nil), Done: []item{}, Rounds: map[int]int{}, Tried: map[string]bool{}, away: map[string]string{}, mu: &sync.Mutex{}}
 	var was progress
 	if readJSON(sweepStatus(common), &was) == nil && was.PID == p.PID && was.Ended == nil {
 		p.Done, p.Spent = append(p.Done, was.Done...), was.Spent
@@ -113,23 +115,27 @@ func (p *progress) leftDK() map[int]bool {
 	return left
 }
 
-// shippedOpen is the last step of each PR the sweep's builders shipped that
-// no step merged, in the order they shipped. It reads Done, which a hand-on
-// keeps.
-func (p *progress) shippedOpen() []item {
+// shippedOpen is the last step of each PR the sweep's builders shipped, an
+// epic check's Spec PR among them, that no step merged, in the order they
+// shipped, and each bead one shipped from another repo. It reads Done, which
+// a hand-on keeps.
+func (p *progress) shippedOpen() (open, elsewhere []item) {
 	defer p.hold()()
 	last := map[int]item{}
 	var shipped []int
 	for _, d := range p.Done {
 		switch {
-		case d.PR == 0:
 		case d.Kind == "pr":
-			last[d.PR] = d
-		case d.Outcome == "shipped" && !slices.Contains(shipped, d.PR):
+			n, _ := strconv.Atoi(d.ID) // one not read has no PR
+			d.PR = n
+			last[n] = d
+		case d.Outcome == outcomeLeft: // skipped, for a PR it did not ship
+		case d.PR != 0 && !slices.Contains(shipped, d.PR):
 			shipped = append(shipped, d.PR)
+		case d.PR == 0 && d.Outcome == "shipped" && strings.HasPrefix(d.Why, shippedAs):
+			elsewhere = append(elsewhere, d)
 		}
 	}
-	var open []item
 	for _, n := range shipped {
 		d, ok := last[n]
 		if !ok {
@@ -139,8 +145,11 @@ func (p *progress) shippedOpen() []item {
 			open = append(open, d)
 		}
 	}
-	return open
+	return open, elsewhere
 }
+
+// shippedAs starts what a builder's line says of the PR it shipped.
+const shippedAs = "shipped as "
 
 // building records a builder started on bead id.
 func (p *progress) building(id, title string) {

@@ -32,6 +32,10 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	if err != nil || !strings.Contains(got, bead+" Build it: opus: shipped as plugins#12") {
 		t.Fatalf("the sweep does not name the PR in the other repo: %v\n%s", err, got)
 	}
+	// it shipped that PR, so its closing line names it and why it is open (sdlc-cnj4)
+	if !strings.HasSuffix(got, "\nno bead left to build: plugins#12 fix: x: not merged: no checkout of its repo beside this one") {
+		t.Errorf("the closing line does not say why the PR it shipped to another repo is open:\n%s", got)
+	}
 	w.script("claude", noPlugins+"touch \"$WORLD/built\"\n")
 	if got, _ := w.sdlc("", "sweep"); !strings.HasSuffix(got, "no bead left to build") || exists(w.dir+"/built") {
 		t.Errorf("the next sweep built a bead whose PR is open in another repo:\n%s", got)
@@ -1539,17 +1543,25 @@ func TestScenarioSweepNamesWhatItShippedAndLeftOpen(t *testing.T) {
 	for name, tc := range map[string]struct {
 		args                  []string
 		failed, late, outside bool
+		spec                  bool   // #8 is the Spec PR of an epic's check
 		want                  string // how its last line starts
 	}{
 		"its CI runs on":                   {want: "no bead left to build: " + running},
 		"its CI runs on past -t":           {args: []string{"-t", "5s"}, late: true, want: "time's up: " + running},
 		"a sweep of one id":                {args: []string{"@BEAD@"}, want: "no bead left to build: " + running},
+		"an epic check's Spec PR":          {spec: true, want: "no bead left to build: " + running},
 		"its fixes are used up":            {failed: true, want: "no bead left to build: #8 feat: x: left for dk after 2 rounds of fixes: CI is failing"},
 		"it is merged outside, by the end": {outside: true, want: "no bead left to build"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			_, bead := w.epic()
+			epic, bead := w.epic()
+			prompt, keeps := "Build bead", ""
+			if tc.spec {
+				w.bd("close", bead)
+				bead, prompt = epic, ""
+				keeps = "bd comments add " + epic + " 'kept open until 2999-01-01: its learn pass has not run.' > /dev/null\n"
+			}
 			w.write("gh/pr-list-open", `[]`)
 			w.write("gh/pr-list-built", `[{"number":8,"isDraft":false,"headRefName":"`+bead+`-it"}]`)
 			view := strings.Replace(pull(8, ""), `"feat"`, `"`+bead+`-it"`, 1)
@@ -1562,8 +1574,8 @@ func TestScenarioSweepNamesWhatItShippedAndLeftOpen(t *testing.T) {
 			if tc.late {
 				nap = "sleep 5\n"
 			}
-			w.script("claude", noPlugins+`case "$(cat)" in "Build bead"*) ;; *) exit;; esac
-`+nap+`git switch -q -c `+bead+`-it
+			w.script("claude", noPlugins+`case "$(cat)" in "`+prompt+`"*) ;; *) exit;; esac
+`+nap+keeps+`git switch -q -c `+bead+`-it
 git commit -q --allow-empty -m built
 git push -q -u origin `+bead+`-it
 cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8

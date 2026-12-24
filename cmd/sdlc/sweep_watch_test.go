@@ -81,8 +81,9 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 	if l := next(); !running.MatchString(l) {
 		t.Fatalf("the first status line is %q, want the running line", l)
 	}
-	// It grows in the second, by two waiting lines and a narration line.
+	// It grows in the second, by three waiting lines and a narration line.
 	appendLine("#1036 feat: mnemd's hooks show each nug by the claim it makes: waiting: CI is running: gh pr checks 1036")
+	appendLine("batch of #7 and #8: waiting: the sweep builds and comes back to them once its CI has run")
 	appendLine("next bead: waiting: no builder slot free on this machine until 14:05:00")
 	appendLine("  \x1b[38;5;245mStill waiting.\x1b[0m")
 	if l := next(); !running.MatchString(l) {
