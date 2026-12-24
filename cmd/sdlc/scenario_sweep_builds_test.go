@@ -461,6 +461,191 @@ exec sleep 1000`)
 	}
 }
 
+// capped is a fake claude's end at its --max-budget-usd, $4.80 of it spent:
+// a turn's result, then the one that names the cap, as sdlc-nryk's builder
+// printed them on 2026-12-22 (claude's log). No contract test holds it, as
+// the real one prints it only once a run has spent its cap.
+const capped = `printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Tests pass."}]}}' '{"type":"result","subtype":"success","total_cost_usd":3}' '{"type":"result","subtype":"error_max_budget_usd","is_error":true,"total_cost_usd":4.8}'
+exit 1
+`
+
+// A builder that ends with committed work, no PR and most of its cap spent,
+// stopped by the cap or not, gets one run told only to check and ship the
+// branch, capped at $2 or --dollars and counted under --total-dollars. A
+// builder its cap stopped has its changes committed and its bead noted
+// first, and the sweep goes on (sdlc-ug22).
+func TestScenarioSweepShipsWhatACappedBuilderLeft(t *testing.T) {
+	const (
+		commits = "echo x >> main.go; git commit -qam built\n"
+		done    = `echo '{"type":"result","subtype":"success","total_cost_usd":4.74}'` + "\n"
+		ships   = `cp "$WORLD/gh/pr-list-built" "$WORLD/gh/pr-list-open"; cp "$WORLD/gh/pr-list-built" "$WORLD/gh/pr-list-all"
+echo '{"type":"result","subtype":"success","total_cost_usd":1.5}'
+`
+		noPR = `echo half >> main.go
+printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"A clause is not met."}]}}' '{"type":"result","subtype":"success","total_cost_usd":1.5}'
+`
+		noted  = "stopped at its cost cap, 1 of 2: it changed main.go, kept on "
+		failed = "its ship run failed: it changed main.go, kept on "
+	)
+	for name, tt := range map[string]struct {
+		builder, ship string
+		args          []string
+		cap           string   // the ship run's --max-budget-usd, "" for no run
+		says          []string // in the sweep's output
+		notes         []string // on the bead
+	}{
+		"stopped by its cap": {"echo x >> main.go\n" + capped, ships, nil, "2.00",
+			[]string{": opus: shipped as #8 (", "$1.50)"}, []string{noted}},
+		"near its cap, --dollars under 2": {commits + strings.Replace(done, "4.74", "1.4", 1), ships, []string{"--dollars", "1.5"}, "1.50",
+			[]string{": opus: shipped as #8 ("}, nil},
+		"stopped by its cap, not shipped": {"echo x >> main.go\n" + capped, noPR, nil, "2.00",
+			[]string{": opus: stopped at its cost cap ($5.00), see ", "; its ship run failed: it opened no PR, see ", "A clause is not met."}, []string{noted, failed}},
+		"the ship run stopped by its cap": {commits + done, "echo half >> main.go\n" + capped, nil, "2.00",
+			[]string{"; its ship run failed: stopped at its cost cap ($2.00), see "}, []string{failed}},
+		"the ship run stopped by its cap once its PR opened": {commits + done, strings.SplitAfter(ships, "pr-list-all\"\n")[0] + capped, nil, "2.00",
+			[]string{": opus: shipped as #8; its ship run stopped at its cost cap ($2.00), see "}, nil},
+		"its cost counts under --total-dollars": {commits + done, ships, []string{"--total-dollars", "11"}, "2.00",
+			[]string{"shipped as #8", "no bead built: $4.76 left under --total-dollars, less than one builder's $5.00 cap"}, nil},
+		"too little left under --total-dollars": {commits + done, ships, []string{"--total-dollars", "6"}, "",
+			[]string{"; no ship run: $1.26 left under --total-dollars, less than one builder's $2.00 cap"}, nil},
+		"little of its cap spent": {commits + strings.Replace(done, "4.74", "2.5", 1), ships, nil, "",
+			[]string{": opus: no PR opened, see "}, nil},
+		"nothing committed": {done, ships, nil, "", []string{": opus: no PR opened, see "}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			branch := bead + "-build-it"
+			w.write("gh/pr-list-built", `[{"number":8,"state":"OPEN","headRefName":"`+branch+`"}]`)
+			w.write("gh/pr-view-8", pull(8, ""))
+			w.script("claude", noPlugins+`cat > "$WORLD/said"
+if grep -q "^Check and ship the branch of bead `+bead+`" "$WORLD/said" && grep -q "sdlc ship --closes `+bead+` " "$WORLD/said"; then
+echo "$*" | sed 's/.*--max-budget-usd //' >> "$WORLD/ship-runs"
+`+tt.ship+`exit; fi
+echo x >> "$WORLD/builders"
+git switch -q `+branch+` 2>/dev/null || git switch -q -c `+branch+"\n"+tt.builder)
+			got, err := w.sdlc("", append([]string{"sweep"}, tt.args...)...)
+			if err != nil || strings.Contains(got, errLeft.Error()) {
+				t.Fatalf("the sweep did not go on: %v\n%s", err, got)
+			}
+			want := ""
+			if tt.cap != "" {
+				want = tt.cap + "\n"
+			}
+			if runs, _ := os.ReadFile(w.dir + "/ship-runs"); string(runs) != want {
+				t.Errorf("ship runs were capped at %q, want %q\n%s", runs, want, got)
+			}
+			for _, s := range tt.says {
+				if !strings.Contains(got, s) {
+					t.Errorf("the sweep did not say %q:\n%s", s, got)
+				}
+			}
+			notes := w.bd("comments", bead, "--json")
+			for _, n := range tt.notes {
+				if !strings.Contains(notes, n+branch) {
+					t.Errorf("no note %q on the bead: %s", n, notes)
+				}
+			}
+			if !slices.Contains(tt.notes, failed) {
+				return
+			}
+			if files := w.git("log", "-1", "--format=%s", "--name-only", branch); files != "wip: "+bead+" its ship run failed\n\nmain.go" {
+				t.Errorf("the ship run's changes are not on the branch, whose last commit is %q", files)
+			}
+			if out, err := w.sdlc("", "--outcomes"); tt.builder != commits+done && (err != nil || !strings.Contains(out, "builder runs stopped at the limit: 1 of 2, $4.80, ")) {
+				t.Errorf("--outcomes does not count the cost-cap stop: %v\n%s", err, out)
+			}
+			if !slices.Contains(tt.notes, noted) {
+				return // one case's second sweep is enough
+			}
+			// the next sweep builds the bead again, and gives it no second ship run
+			if got, err = w.sdlc("", append([]string{"sweep"}, tt.args...)...); err != nil {
+				t.Fatalf("second sweep: %v\n%s", err, got)
+			}
+			runs, _ := os.ReadFile(w.dir + "/ship-runs")
+			if builders, _ := os.ReadFile(w.dir + "/builders"); string(runs) != want || strings.Count(string(builders), "x") != 2 {
+				t.Errorf("after two sweeps, builders %q and ship runs %q:\n%s", builders, runs, got)
+			}
+		})
+	}
+	// a sweep stopped during the ship run commits what that run changed, as
+	// the bead goes back open and no later sweep would take it up
+	t.Run("the sweep stopped", func(t *testing.T) {
+		w := newWorld(t)
+		_, bead := w.epic()
+		w.script("claude", noPlugins+`if grep -q "^Check and ship the branch"; then echo half >> main.go; kill -TERM $PPID; sleep 10; exit; fi
+git switch -q -c `+bead+"-build-it\necho x >> main.go\n"+capped)
+		got, _ := w.sdlc("", "sweep") // a stopped sweep ends in error
+		if !strings.Contains(got, "its ship run ended with the sweep; it changed main.go, kept on ") || strings.Contains(got, errLeft.Error()) {
+			t.Fatalf("the ship run's changes were not kept:\n%s", got)
+		}
+		if msg := w.git("log", "-1", "--format=%s", bead+"-build-it"); msg != "wip: "+bead+" "+sweepEnded {
+			t.Errorf("the branch's last commit is %q", msg)
+		}
+		if notes := w.bd("comments", bead, "--json"); strings.Contains(notes, shipFailed) {
+			t.Errorf("the bead was denied another ship run:\n%s", notes)
+		}
+	})
+	// a read of GitHub that fails is named: before the ship run, none starts;
+	// after it, the bead is not said to have no PR, and stays claimed
+	for name, tt := range map[string]struct{ builder, ship, says, status string }{
+		"other repos unread":        {`touch "$WORLD/gh/elsewhere-fails"; `, "", "; no ship run: PRs in other repos unavailable: HTTP 502", "open"},
+		"GitHub unread once it ran": {"", `touch "$WORLD/gh/lookups-fail"`, shipUnread + "its PR on GitHub not read: HTTP 502", statusInProgress},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.script("gh", `[ -e "$WORLD/gh/lookups-fail" ] && case "$*" in "pr list --state all --"*) echo 'HTTP 502' >&2; exit 1;; esac
+[ -e "$WORLD/gh/elsewhere-fails" ] && case "$*" in "api graphql"*is:open*-repo:*) echo 'HTTP 502' >&2; exit 1;; esac
+`+fakes["gh"])
+			w.script("claude", noPlugins+`if grep -q "^Check and ship the branch"; then `+tt.ship+`
+exit; fi
+git switch -q -c `+bead+"-build-it\necho x >> main.go\n"+tt.builder+capped)
+			got, _ := w.sdlc("", "sweep")
+			if !strings.Contains(got, tt.says) {
+				t.Errorf("the sweep did not say %q:\n%s", tt.says, got)
+			}
+			if notes := w.bd("comments", bead, "--json"); strings.Contains(notes, shipFailed) {
+				t.Errorf("the bead was denied another ship run:\n%s", notes)
+			}
+			if b := w.bd("show", bead, "--json"); !strings.Contains(b, `"status": "`+tt.status+`"`) {
+				t.Errorf("the bead is not %s:\n%s", tt.status, b)
+			}
+		})
+	}
+	// no ship run starts after the sweep says it starts no more builders
+	t.Run("another builder left changes", func(t *testing.T) {
+		w := newWorld(t)
+		ids := w.epics([]string{"Dirty", "Capped"}, 1, 1)
+		w.script("claude", noPlugins+`case "$(cat)" in *"(Capped)"*)
+  i=0; while [ ! -e "$WORLD/dirty" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+  i=0; while "`+sdlcBin+`" status 2>&1 | grep -q "building `+ids[0]+`" && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+  `+commits+done+`;;
+*) i=0; while ! "`+sdlcBin+`" status 2>&1 | grep -q "building `+ids[1]+`" && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+  echo x >> main.go; touch "$WORLD/dirty";;
+esac`)
+		got, _ := w.sdlc("", "sweep", "--builders", "2")
+		if !strings.Contains(got, "the sweep starts no more builders") || !strings.Contains(got, "; no ship run: another builder left uncommitted changes") || strings.Contains(got, "checking and shipping") {
+			t.Fatalf("a ship run started, or was not named as left out:\n%s", got)
+		}
+	})
+	t.Run("fixing a PR", func(t *testing.T) { // its PR is open, so it gets no ship run
+		w := newWorld(t)
+		w.epic()
+		w.branch()
+		w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+		w.write("gh/pr-view-5", strings.Replace(pull(5, ""), "SUCCESS", "FAILURE", 1))
+		w.script("claude", noPlugins+"cat > /dev/null; echo '// unsaved' >> main.go\n"+capped)
+		got, err := w.sdlc("", "sweep", "-t", "0")
+		if err != nil || !strings.Contains(got, "a wip commit on feat marks where it stopped") || strings.Contains(got, "ship run") {
+			t.Fatalf("got %v\n%s", err, got)
+		}
+		if msg := w.git("log", "-1", "--format=%s", "feat"); msg != "wip: PR #5 stopped at its cost cap" {
+			t.Errorf("the branch's last commit is %q", msg)
+		}
+	})
+}
+
 // A bead with no code left that waits only on a vault action is deferred by
 // its first builder, which the builder's prompt tells it to do: the sweep
 // says so, not that no PR opened, and the next sweep launches no builder on
@@ -588,7 +773,9 @@ other=$(git rev-parse HEAD)
 git switch -q `+branch+`
 git rebase "$other" > /dev/null 2>&1
 exec sleep 1000`)
-	got, err := w.sdlc("", "sweep", "--minutes", "0.01")
+	// long enough for a loaded machine to reach the sleep: a git killed as it
+	// writes leaves its index.lock
+	got, err := w.sdlc("", "sweep", "--minutes", "0.08")
 	if err != nil || !strings.Contains(got, "it changed main.go, kept on "+branch) || strings.Contains(got, "not kept") || strings.Contains(got, "uncommitted") {
 		t.Fatalf("got %v\n%s", err, got)
 	}

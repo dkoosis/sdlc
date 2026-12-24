@@ -56,6 +56,7 @@ func claudeArgv(settings, model string, dollars float64, flags ...string) []stri
 type ran struct {
 	took, result string
 	cost         float64
+	capped       bool // it reached its cost cap
 	err          error
 }
 
@@ -78,6 +79,7 @@ func runLogged(ctx context.Context, dir, log string, argv []string, prompt strin
 	}
 	var r ran
 	r.took, r.result, r.cost, r.err = headless(ctx, dir, argv, prompt, into, out)
+	r.capped = hitCostCap(log)
 	if r.cost == 0 { // a run that was stopped printed no result; price what it used
 		r.cost = usageCost(log)
 	}
@@ -116,6 +118,7 @@ var triageTools = []string{"Read", "Grep", "Glob", "Bash(bd:*)", "Bash(sdlc stat
 // what it cost (field names read from a run on 2026-10-03).
 type event struct {
 	Type    string `json:"type"`
+	Subtype string `json:"subtype"` // how it ended, in the result event
 	Message struct {
 		Content []part `json:"content"`
 	} `json:"message"`
@@ -216,6 +219,17 @@ func shipStep(id string) string {
 const shipGate = "sdlc ship runs make check and a pre-push review first, and pushes nothing while make check fails, the review prints a P1 or P2, or it judges an acceptance clause not met: " +
 	"fix each in a commit, or ship again with --despite '<finding title or the clause>: <why it stands>' for each you decline."
 
+// shipPrompt is what a ship run is told (Sweep.shipRun): check and ship the
+// work on b's branch, and build no more of it. limits and tests are as
+// buildPrompt takes them.
+func shipPrompt(b bead, limits string, tests ...statedTest) string {
+	return "Check and ship the branch of bead " + b.ID + " (" + b.Title + "). Its builder spent most of its money and opened no PR; its work is committed on the branch checked out here. No one is watching, so ask no questions.\n" + limits +
+		"1. Read the bead and its comments, bd show " + b.ID + ", and the work, git diff origin/main...HEAD. Build nothing new. If the work does not meet the acceptance criteria, or waits on a decision from dk, ship nothing: say in your last message what is missing, and stop.\n" +
+		"2. Write the PR's title and body with /sdlc:ship, and open the PR with the body on stdin: sdlc ship --closes " + b.ID + " --title '<title>'. The work is committed, so --commit is only for a fix you stage. Run no test but those of a fix (" + testRun(tests) + "). Do not merge the PR. " + shipGate + "\n" +
+		faultStep(b.ID) +
+		"Leave no uncommitted changes."
+}
+
 // fixPrompt is what the sweep says it is doing on the branch of a PR merge
 // refuses, and what the builder is told: rebase it onto main when it
 // conflicts, fix CI when it fails, else answer every finding; then push.
@@ -243,19 +257,20 @@ func fixPrompt(p pr, limits string, tests ...statedTest) (doing, prompt string) 
 
 // runBuilder runs the builder in dir with prompt, narrating it to out and
 // logging it to sweepLog(name) as it arrives, so tail -f shows progress, and
-// returns why it failed and its time and cost. One past s.Minutes, or silent
-// for s.Silence, is stopped with what it started; past s.Dollars claude
-// itself exits non-zero, a failed builder.
-func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt string) (fail, took string) {
+// returns why it failed, its time and cost as a line gives them, and its
+// cost, its reviews' included. One past s.Minutes, or silent
+// for s.Silence, is stopped with what it started; at s.Dollars claude stops
+// itself.
+func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt string) (fail, took string, cost float64) {
 	if why := s.status.limited(); why != "" {
-		return why, ""
+		return why, "", 0
 	}
-	if why := s.overTotal(); why != "" { // a fix starts a builder too; it is not a run
-		return "not started: " + why, ""
+	if why := s.overTotal(s.Dollars); why != "" { // a fix starts a builder too; it is not a run
+		return "not started: " + why, "", 0
 	}
 	fail, took, r := s.headlessRun(ctx, out, dir, name, prompt)
 	record(r)
-	return fail, took
+	return fail, took, r.Cost
 }
 
 // headlessRun is runBuilder but for its record, which it returns for the
@@ -268,7 +283,7 @@ func (s Sweep) headlessRun(ctx context.Context, out io.Writer, dir, name, prompt
 	defer cancel()
 	argv, err := s.builder(ctx)
 	if err != nil {
-		return "not built: " + err.Error(), "", r
+		return notBuilt + err.Error(), "", r
 	}
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
@@ -284,7 +299,7 @@ func (s Sweep) headlessRun(ctx context.Context, out io.Writer, dir, name, prompt
 	}
 	run, err := runLogged(ctx, dir, log, argv, prompt, out, wrap)
 	if err != nil {
-		return "not built: " + err.Error(), "", r
+		return notBuilt + err.Error(), "", r
 	}
 	took, cost, err := run.took, run.cost, run.err
 	if r := reviewCost(log); r > 0 {
@@ -303,6 +318,8 @@ func (s Sweep) headlessRun(ctx context.Context, out io.Writer, dir, name, prompt
 		s.status.set(func() { s.status.usage = fail })
 		r.Outcome = "usage"
 		return fail, "", r // it holds the builder's last words
+	case run.capped:
+		r.Outcome, fail = "cap", fmt.Sprintf("%s ($%.2f), see %s%s", atCap, s.Dollars, log, took)
 	case err != nil:
 		r.Outcome, fail = "failed", "the builder failed ("+err.Error()+"), see "+log+took
 	}
@@ -413,6 +430,29 @@ func wallDeadline(ctx context.Context) (context.Context, func()) {
 // note keep leaves on its bead.
 const atLimit = "stopped at the time limit"
 
+// notBuilt starts what runBuilder says when claude could not be started.
+const notBuilt = "not built: "
+
+// atCap starts what runBuilder says of a builder that reached s.Dollars, and
+// the note keep leaves on its bead.
+const atCap = "stopped at its cost cap"
+
+// hitCostCap says whether the claude that logged to log ended at its
+// --max-budget-usd: its last result event has this subtype. It may give
+// earlier ones, one for each turn a background task started (read from
+// sdlc-nryk's log of 2026-12-22, claude's exit then not 0).
+func hitCostCap(log string) bool {
+	data, _ := os.ReadFile(log)
+	capped := false
+	for line := range strings.Lines(string(data)) {
+		var e event
+		if json.Unmarshal([]byte(line), &e) == nil && e.Type == "result" {
+			capped = e.Subtype == "error_max_budget_usd"
+		}
+	}
+	return capped
+}
+
 // limitText is a time limit as the sweep's lines print it, to the second;
 // one under a second prints as is, so it never reads 0s.
 func limitText(d time.Duration) string {
@@ -447,9 +487,9 @@ func hitUsageLimit(log string) string {
 }
 
 // stopOf is the limit that stopped a builder whose runBuilder said fail, or
-// "" for none.
+// what the note fail on a bead says ended its last run; "" for neither.
 func stopOf(fail string) string {
-	for _, why := range []string{atLimit, wentSilent, usageLimit, sweepEnded} {
+	for _, why := range []string{atLimit, wentSilent, atCap, usageLimit, sweepEnded, shipFailed} {
 		if strings.HasPrefix(fail, why) {
 			return why
 		}
@@ -481,8 +521,7 @@ func stopNotes(ctx context.Context, id string) (last string, counted int) {
 // keep saves the work of b's builder, which the limit why stopped in dir,
 // for the next one: a wip commit on b's branch, and a note on b of the
 // files the branch changes and what the builder last said, which
-// buildPrompt passes on. b goes back to open; the second counted stop
-// labels it stoppedTwice. It returns what the sweep's line says of it;
+// buildPrompt passes on. It returns what the sweep's line says of it;
 // changed files it leaves stop the sweep.
 func keep(ctx context.Context, dir string, b bead, why string, stops int) string {
 	ctx = context.WithoutCancel(ctx)                          // a sweep stopped at its own end still keeps the work
@@ -493,16 +532,23 @@ func keep(ctx context.Context, dir string, b bead, why string, stops int) string
 	if said := lastSaid(sweepLog(b.ID)); said != "" {
 		note += " It last said: " + said
 	}
-	open, line := []string{pluginUpdate, b.ID, "--status", "open", "--assignee", ""}, did
+	if _, err := command(ctx, "bd", "comments", "add", b.ID, note); err != nil {
+		return did + "; not noted: " + err.Error()
+	}
+	return did
+}
+
+// reopen gives back b, whose builder a limit stopped after stops counted
+// ones: the second labels it stoppedTwice. It returns what the sweep's line
+// adds.
+func reopen(ctx context.Context, b bead, stops int) string {
+	open, line := []string{pluginUpdate, b.ID, "--status", "open", "--assignee", ""}, ""
 	if stops > 0 {
 		open = append(open, "--add-label", stoppedTwice)
-		line += "; stopped twice, so a session builds it"
+		line = "; stopped twice, so a session builds it"
 		rescued(b.ID)
 	}
-	if _, err := command(ctx, "bd", "comments", "add", b.ID, note); err != nil {
-		return line + "; not noted: " + err.Error()
-	}
-	if _, err := command(ctx, "bd", open...); err != nil {
+	if _, err := command(context.WithoutCancel(ctx), "bd", open...); err != nil {
 		return line + "; not reopened: " + err.Error()
 	}
 	return line
@@ -563,19 +609,19 @@ func noteUncounted(ctx context.Context, b bead, why, did string) error {
 	return err
 }
 
-// keepLimited saves the work of b's builder, which the usage limit ended in
-// dir, as keep does, but counts no stop: b is noted only when there is work
-// for its next builder to go on from, and runOne gives it back. It returns
+// keepUncounted saves the work of b's builder, which why, the usage limit or
+// the sweep's own end, ended in dir, as keep does, but counts no stop: b is
+// noted only when there is work for its next builder to go on from. It returns
 // what the sweep's line adds of it.
-func keepLimited(ctx context.Context, dir string, b bead) string {
+func keepUncounted(ctx context.Context, dir string, b bead, why string) string {
 	ctx = context.WithoutCancel(ctx)
 	named, cancel := context.WithTimeout(ctx, 30*time.Second) // as keep's
 	defer cancel()
-	did, _ := kept(ctx, dir, startName(named, b), b, usageLimit)
+	did, _ := kept(ctx, dir, startName(named, b), b, why)
 	if did == changedNothing {
 		return ""
 	}
-	if err := noteUncounted(ctx, b, usageLimit, did); err != nil {
+	if err := noteUncounted(ctx, b, why, did); err != nil {
 		did += "; not noted: " + err.Error()
 	}
 	return "; " + did
