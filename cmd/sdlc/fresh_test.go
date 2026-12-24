@@ -24,6 +24,9 @@ func TestFindings(t *testing.T) {
 	}{
 		{"one", p1, 1, true, 0},
 		{"prose around it", "Here is what I found:\n```\n" + p1 + "\n```", 1, true, 0},
+		{"two on one line", p1 + "," + p1, 2, true, 0},
+		{"none beside a value that is no object", `{"findings":0},null`, 0, false, 0},
+		{"two on one line, one broken", p1 + `,{"path":"a.go",`, 0, false, 0},
 		{"none", `{"findings":0}`, 0, true, 0},
 		{"count after the findings", p1 + "\n" + p1 + "\n" + `{"findings":2}`, 2, true, 0},
 		{"count that does not match", p1 + "\n" + `{"findings":3}`, 1, true, 0},
