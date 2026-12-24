@@ -1019,6 +1019,9 @@ func (s Sweep) keepLease(ctx context.Context, b bead) func() {
 type builderEnd struct {
 	b    bead
 	said string
+	// n is the PR it opened, 0 for none in this repo; -n when it failed after,
+	// so may hold a commit it never pushed: the closing line names that PR, and
+	// this round gives it no step
 	n    int
 	ok   bool
 	left bool
@@ -1107,7 +1110,7 @@ func (s Sweep) runOne(ctx context.Context, out io.Writer, b bead, dir string) bu
 func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map[string]bool, shipped map[int]bool, rounds map[int]int) (string, error) {
 	b := r.b
 	line := s.endLine(r)
-	d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "shipped", PR: r.n}
+	d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "shipped", PR: max(r.n, -r.n)}
 	switch {
 	case !r.ok && strings.HasPrefix(r.said, usageLimit): // the account's limit, not the bead's failure
 		d.Outcome, d.Why = "waiting", "waiting: "+r.said
@@ -1131,7 +1134,7 @@ func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map
 	if r.err != nil {
 		return "", r.err
 	}
-	if r.n != 0 {
+	if r.n > 0 {
 		shipped[r.n] = true
 	}
 	if len(shipped) > 0 {
@@ -1535,7 +1538,7 @@ func (s Sweep) leftOpen(ctx context.Context, said string) []string {
 	for _, d := range open {
 		n := strconv.Itoa(d.PR)
 		head := strings.TrimSpace("#"+n+" "+d.Title) + ": "
-		if strings.Contains(said, head) || strings.Contains(said, "#"+n+": not read: ") { // as awaitPRs names them
+		if strings.Contains(said, head) || strings.Contains(said, "#"+n+": not read: ") || d.Title == "" && strings.Contains(said, "#"+n+" ") { // as awaitPRs names them
 			continue
 		}
 		// someone may have merged or closed it since its last step; one
@@ -1700,10 +1703,10 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 		}
 		return said + took, 0, true
 	}
-	seen := ""
+	seen, opened := "", 0
 	switch {
 	case p != nil:
-		seen = "; " + p.ref() + " is open on GitHub"
+		seen, opened = "; "+p.ref()+" is open on GitHub", p.Number
 	case unread != "":
 		seen = "; " + unread
 	}
@@ -1714,12 +1717,12 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 		}
 	}
 	if why := stopOf(fail); why == usageLimit {
-		return fail + keepLimited(ctx, dir, b) + seen, 0, false
+		return fail + keepLimited(ctx, dir, b) + seen, -opened, false
 	} else if why != "" {
-		return fail + "; " + keep(ctx, dir, b, why, counted) + seen, 0, false
+		return fail + "; " + keep(ctx, dir, b, why, counted) + seen, -opened, false
 	}
 	if fail != "" {
-		return fail + seen, 0, false
+		return fail + seen, -opened, false
 	}
 	prs, note := openPRs(ctx)
 	if p := prFor(prs, b.ID); p != nil {
@@ -1792,23 +1795,22 @@ func (s Sweep) checked(ctx context.Context, out io.Writer, dir string, e bead) (
 	}
 	began := time.Now().Truncate(time.Second)
 	fail, took := s.runBuilder(ctx, out, dir, e.ID+"-check", checkPrompt(e))
+	n, opened := 0, ""
+	prs, _ := openPRs(ctx)
+	if ep := prFor(prs, e.ID); ep != nil {
+		n, opened = ep.Number, fmt.Sprintf("; its Spec opened as #%d", ep.Number)
+	}
 	if fail != "" {
-		return fail, 0, false
+		return fail + opened, -n, false
 	}
 	all, err = allBeads(ctx)
 	if err != nil {
-		return "checked, but not read back: " + err.Error(), 0, false
+		return "checked, but not read back: " + err.Error() + opened, n, false
 	}
 	var cs []comment
 	_ = bdJSON(ctx, &cs, "comments", e.ID) // none read is no epic kept open
 	said, ok := checkSaid(e.ID, all, keptOpen(cs, began))
-	n := 0
-	prs, _ := openPRs(ctx)
-	if ep := prFor(prs, e.ID); ep != nil {
-		n = ep.Number
-		said += fmt.Sprintf("; its Spec opened as #%d", n)
-	}
-	return said + took, n, ok
+	return said + opened + took, n, ok
 }
 
 // keptPrefix opens the comment a checker leaves on an epic whose work has

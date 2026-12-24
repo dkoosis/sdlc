@@ -123,6 +123,7 @@ func (p *progress) shippedOpen() (open, elsewhere []item) {
 	defer p.hold()()
 	last := map[int]item{}
 	var shipped []int
+	unseen := map[int]string{} // why each is open, if no step says
 	for _, d := range p.Done {
 		switch {
 		case d.Kind == "pr":
@@ -132,6 +133,10 @@ func (p *progress) shippedOpen() (open, elsewhere []item) {
 		case d.Outcome == outcomeLeft: // skipped, for a PR it did not ship
 		case d.PR != 0 && !slices.Contains(shipped, d.PR):
 			shipped = append(shipped, d.PR)
+			unseen[d.PR] = "open, and not seen to since it shipped"
+			if d.Outcome != "shipped" && d.Outcome != "checked" {
+				unseen[d.PR] = "open when the builder of " + d.ID + " ended: " + strings.TrimSuffix(d.Why, "; #"+strconv.Itoa(d.PR)+" is open on GitHub")
+			}
 		case d.PR == 0 && strings.Contains(d.Why, shippedAs):
 			elsewhere = append(elsewhere, d)
 		}
@@ -139,7 +144,7 @@ func (p *progress) shippedOpen() (open, elsewhere []item) {
 	for _, n := range shipped {
 		d, ok := last[n]
 		if !ok {
-			d = item{PR: n, Why: "open, and not seen to since it shipped"}
+			d = item{PR: n, Why: unseen[n]}
 		}
 		if d.Outcome != "merged" {
 			open = append(open, d)

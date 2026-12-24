@@ -1712,12 +1712,14 @@ func TestScenarioSweepNamesWhatItShippedAndLeftOpen(t *testing.T) {
 		args                  []string
 		failed, late, outside bool
 		spec                  bool   // #8 is the Spec PR of an epic's check
+		fails                 bool   // its builder fails once #8 is open
 		want                  string // how its last line starts
 	}{
 		"its CI runs on":                   {want: "no bead left to build: " + running},
 		"its CI runs on past -t":           {args: []string{"-t", "5s"}, late: true, want: "time's up: " + running},
 		"a sweep of one id":                {args: []string{"@BEAD@"}, want: "no bead left to build: " + running},
 		"an epic check's Spec PR":          {spec: true, want: "no bead left to build: " + running},
+		"a failed check's Spec PR":         {spec: true, fails: true, want: "no bead left to build: #8: open when the builder of "},
 		"its fixes are used up":            {failed: true, want: "no bead left to build: #8 feat: x: left for dk after 2 rounds of fixes: CI is failing"},
 		"it is merged outside, by the end": {outside: true, want: "no bead left to build"},
 	} {
@@ -1738,7 +1740,10 @@ func TestScenarioSweepNamesWhatItShippedAndLeftOpen(t *testing.T) {
 				check, bucket = `{"status":"COMPLETED","conclusion":"FAILURE"}`, "fail"
 			}
 			w.write("gh/pr-view-built", strings.Replace(view, `{"status":"COMPLETED","conclusion":"SUCCESS"}`, check, 1))
-			nap := ""
+			nap, end := "", ""
+			if tc.fails {
+				end = "exit 1\n"
+			}
 			if tc.late {
 				nap = "sleep 5\n"
 			}
@@ -1747,7 +1752,7 @@ func TestScenarioSweepNamesWhatItShippedAndLeftOpen(t *testing.T) {
 git commit -q --allow-empty -m built
 git push -q -u origin `+bead+`-it
 cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8
-`)
+`+end)
 			state := ""
 			if tc.outside {
 				state = `"pr view 8 --json state") echo '{"state":"MERGED"}'; exit 0;;
