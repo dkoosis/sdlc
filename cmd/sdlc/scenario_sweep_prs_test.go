@@ -502,35 +502,107 @@ bd close `+epic+` >/dev/null`)
 	}
 }
 
-// A merged PR whose bead bd cannot close stops the sweep before it picks a
-// bead: it would build that bead again.
-func TestScenarioSweepStopsWhenMergedBeadStaysOpen(t *testing.T) {
-	w := newWorld(t)
-	_, bead := w.epic()
+// A merged PR whose bead bd does not close holds back only that bead: the
+// sweep says once what settles it, builds the others, those of the same epic
+// included, never builds that bead again and never closes it with --force
+// (sdlc-651u, sdlc-u00m).
+func TestScenarioSweepBuildsBesideUnclosedMergedBead(t *testing.T) {
 	bd, err := exec.LookPath("bd")
 	must(t, err)
-	w.script("bd", `[ "$1" = close ] && { echo 'database is locked' >&2; exit 1; }
+	for _, tc := range []struct {
+		name string
+		// setUp makes the merged bead and gives its id, the line the sweep
+		// says of it and the beads it builds
+		setUp func(w *world, epic, bead string) (merged, line string, built []string)
+	}{
+		{"an epic over an open question", func(w *world, epic, bead string) (string, string, []string) {
+			q := w.bd("create", "Which one?", "--parent", epic, "-l", "needs-dk", "--silent")
+			return epic, "#180 merged, but " + epic + " is not closed: 2 open child issue(s); finish or close " + bead + ", " + q + ", and sdlc then closes " + epic, []string{bead}
+		}},
+		{"a bead over its open child", func(w *world, epic, bead string) (string, string, []string) {
+			q := w.bd("create", "Which one?", "--parent", bead, "-l", "needs-dk", "--silent")
+			next := w.bd("create", "The next one", "--parent", epic, "--silent")
+			return bead, "#180 merged, but " + bead + " is not closed: 1 open child issue(s); finish or close " + q + ", and sdlc then closes " + bead, []string{next}
+		}},
+		{"a bead an ended sweep left, behind an open blocker", func(w *world, epic, bead string) (string, string, []string) {
+			on := w.bd("create", "First this", "--defer", "2099-01-01", "--silent")
+			next := w.bd("create", "The next one", "--parent", epic, "--silent")
+			w.bd("dep", "add", bead, on)
+			w.bd("update", bead, "--status", "in_progress", "--assignee", "sweep-999999")
+			return bead, "#180 merged, but " + bead + " is not closed: blocked by " + on + "; finish or close " + on + ", and sdlc then closes " + bead, []string{next}
+		}},
+		{"a close that fails", func(w *world, epic, bead string) (string, string, []string) {
+			next := w.bd("create", "The next one", "--parent", epic, "--silent")
+			w.write("close-fails", "")
+			return bead, "database is locked; close it once bd's refusal is fixed: bd close " + bead, []string{next}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			epic, bead := w.epic()
+			merged, line, want := tc.setUp(w, epic, bead)
+			w.script("bd", `[ "$1" = close ] && echo "$*" >> "$WORLD/closes"
+[ "$1" = close ] && [ -e "$WORLD/close-fails" ] && { echo 'database is locked' >&2; exit 1; }
 exec `+bd+` "$@"`)
-	w.write("gh/pr-list-merged", `[{"number":180,"title":"fix: x","baseRefName":"main","body":"Closes: `+bead+`\n"}]`)
-	w.script("claude", noPlugins+`touch "$WORLD/built"`)
-	got, _ := w.sdlc("", "sweep")
-	if !strings.HasSuffix(got, "no bead built: a merged PR's bead is still open") || !strings.Contains(got, "#180 merged, but "+bead+" is not closed") {
-		t.Fatalf("got\n%s", got)
+			w.write("gh/pr-list-merged", `[{"number":180,"title":"fix: x","baseRefName":"main","body":"Closes: `+merged+`\n"}]`)
+			w.script("claude", noPlugins+`sed -n 's/^Build bead \([^ ]*\).*/\1/p' >> "$WORLD/built"`)
+			read := func(name string) string {
+				b, _ := os.ReadFile(filepath.Join(w.dir, name)) // none yet reads as empty
+				return string(b)
+			}
+			got, _ := w.sdlc("", "sweep")
+			if strings.Count(got, line+"\n") != 1 {
+				t.Errorf("got\n%s\nwant once\n%s", got, line)
+			}
+			if built := strings.Fields(read("built")); !slices.Equal(built, want) {
+				t.Errorf("built %q, want %q:\n%s", built, want, got)
+			}
+			if closes := read("closes"); closes == "" || strings.Contains(closes, "--force") {
+				t.Errorf("bd close ran as\n%s", closes)
+			}
+			if s := w.bd("show", merged, "--json"); strings.Contains(s, `"status": "closed"`) {
+				t.Errorf("%s is closed:\n%s", merged, s)
+			}
+		})
 	}
-	if _, err := os.Stat(w.dir + "/built"); err == nil {
-		t.Error("the sweep built a bead whose PR has merged")
+}
+
+// When the merged PRs or the beads cannot be read, the sweep builds nothing:
+// it cannot tell which bead's PR merged, and would build that bead again.
+func TestScenarioSweepStopsWhenMergedUnread(t *testing.T) {
+	bd, err := exec.LookPath("bd")
+	must(t, err)
+	for _, tc := range []struct{ name, fails, want string }{
+		{"the merged PRs", "gh/merged-fails", "no bead built: merged PRs unavailable"},
+		{"a merged PR", "gh/pr-view-180", "no bead built: a merged PR's bead is still open"},
+		{"the beads", "list-fails", "no bead built: bd list"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.script("bd", `[ "$*" = "list --limit 0 --json" ] && [ -e "$WORLD/list-fails" ] && { echo 'database is locked' >&2; exit 1; }
+exec `+bd+` "$@"`)
+			w.write("gh/pr-list-merged", `[{"number":180,"title":"fix: x","baseRefName":"main","body":"Closes: `+bead+`\n"}]`)
+			w.write(tc.fails, "not JSON")
+			w.script("claude", noPlugins+`touch "$WORLD/built"`)
+			got, _ := w.sdlc("", "sweep")
+			if !strings.Contains(got, tc.want) || exists(w.dir+"/built") {
+				t.Errorf("built %v, got\n%s\nwant %s", exists(w.dir+"/built"), got, tc.want)
+			}
+		})
 	}
 }
 
 // A merged PR does not close a parent over its open children, and the refusal
-// leaves its holder's claim (sdlc-4ojl). The refusal names the close in the
-// holder's name, since bd refuses one in any other (sdlc-jwvd).
+// leaves its holder's claim (sdlc-4ojl). The sweep names the open child, not a
+// close to run: once the child closes, sdlc closes the parent in the holder's
+// name, since bd refuses one in any other (sdlc-jwvd).
 func TestScenarioMergedParentStaysOpen(t *testing.T) {
 	w := newWorld(t)
-	epic, _ := w.epic()
+	epic, bead := w.epic()
 	w.bd("update", epic, "--assignee", "sweep-1")
 	w.write("gh/pr-list-merged", `[{"number":181,"title":"fix: y","baseRefName":"main","body":"Closes: `+epic+`\n"}]`)
-	if got, _ := w.sdlc("", "sweep"); !strings.Contains(got, "#181 merged, but "+epic+" is not closed") || !strings.Contains(got, "still assigned to sweep-1, so close it in that name once bd's refusal is fixed: bd --actor sweep-1 close "+epic) {
+	if got, _ := w.sdlc("", "sweep"); !strings.Contains(got, "#181 merged, but "+epic+" is not closed: 1 open child issue(s); finish or close "+bead+", and sdlc then closes "+epic+"\n") {
 		t.Fatalf("got\n%s", got)
 	}
 	if s := w.bd("show", epic, "--json"); strings.Contains(s, `"status": "closed"`) || !strings.Contains(s, `"assignee": "sweep-1"`) {

@@ -725,14 +725,14 @@ func (p pr) dkWent() bool {
 // heldStep names the close that clears a refused close of id while another
 // actor, most often a finished sweep, still holds it: bd refuses a close in
 // any other name, so a plain bd close after the refusal's own fix fails again
-// (sdlc-jwvd). It is "" for a close no claim stood in.
+// (sdlc-jwvd). For a close no claim stood in, it is that plain close.
 func heldStep(holder, dir, id string) string {
-	if holder == "" {
-		return ""
-	}
 	args := []string{"bd"}
 	if dir != "" {
 		args = append(args, "-C", dir)
+	}
+	if holder == "" {
+		return "; close it once bd's refusal is fixed: " + shellWords(append(args, "close", id))
 	}
 	args = append(args, "--actor", holder, "close", id)
 	return "; it is still assigned to " + holder + ", so close it in that name once bd's refusal is fixed: " + shellWords(args)

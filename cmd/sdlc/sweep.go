@@ -634,6 +634,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 		return s.stop(out, "", "time's up")
 	}
+	told := map[string]bool{}                                   // the lines on merged beads already printed: one bd will not close is tried again each pass
 	waitedRun := 0                                              // the newer run on main the sweep said it waits for
 	for rest := time.Until(s.end); ; rest = time.Until(s.end) { // the PR pass used some
 		if why := s.status.limited(); why != "" { // it would end every builder
@@ -652,7 +653,11 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				return err
 			}
 		}
-		closed, err := closeMergedBeads(ctx, s.ID)
+		closed, unclosed, err := closeMergedBeads(ctx, s.ID)
+		closed = slices.DeleteFunc(closed, func(l string) bool { return told[l] })
+		for _, l := range closed {
+			told[l] = true
+		}
 		if err := write(out, strings.Join(append(closed, ""), "\n")); err != nil {
 			fail(err)
 			continue
@@ -694,7 +699,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			stop("no bead built: " + why)
 			continue
 		}
-		if b, ok := s.toTriage(ctx); ok {
+		if b, ok := s.toTriage(ctx, unclosed); ok {
 			slot, err := take() // its headless run is one of the machine's builders
 			if err != nil {
 				noSlot(err)
@@ -717,7 +722,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			}
 			continue
 		}
-		b, ok, skipped, err := sweepBead(ctx, out, tried, building, s.status.leftDK(), s.ID)
+		b, ok, skipped, err := sweepBead(ctx, out, tried, unclosed, building, s.status.leftDK(), s.ID)
 		if err != nil {
 			stop("build stopped: " + err.Error())
 			continue
@@ -2287,12 +2292,12 @@ func conflictFiles(ctx context.Context, branch string) string {
 const triaged = "triaged"
 
 // toTriage is, in a sweep of one id, its first open bead stopped twice and
-// not yet triaged.
-func (s Sweep) toTriage(ctx context.Context) (bead, bool) {
+// not yet triaged, but for those unclosed though their PR merged.
+func (s Sweep) toTriage(ctx context.Context, unclosed map[string]bool) (bead, bool) {
 	all, in := s.scoped(ctx)
 	for k := range all {
 		b := &all[k]
-		if in[b.ID] && b.Status != statusClosed && slices.Contains(b.Labels, stoppedTwice) && !slices.Contains(b.Labels, triaged) {
+		if in[b.ID] && !unclosed[b.ID] && b.Status != statusClosed && slices.Contains(b.Labels, stoppedTwice) && !slices.Contains(b.Labels, triaged) {
 			return *b, true
 		}
 	}

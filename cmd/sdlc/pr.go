@@ -513,7 +513,9 @@ func unansweredMerged(prs []mergedPR, now time.Time) []string {
 }
 
 // closeMerged closes each bead a merged PR closes and bd still holds open,
-// naming the PR, one line each, and is false when one stays open. sdlc
+// naming the PR, one line each. unclosed is the beads bd did not close,
+// each said with what settles it (staysOpen); ok is false when a PR could
+// not be read or noted, so which beads it closes is not settled. sdlc
 // merge closes a PR's beads, but dk merges on GitHub, where nothing does,
 // so the report does it. A bead closed since its PR merged and open
 // again, reopened for another round, stays open (reopened). Such a PR whose rating called for a bot, with no
@@ -522,8 +524,8 @@ func unansweredMerged(prs []mergedPR, now time.Time) []string {
 // other than main shipped nothing (R2), so it is passed over; one in
 // another repo, whose default branch may not be main, leaves its beads
 // open and says so, unless a PR merged into main closes them too.
-func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, ok bool) {
-	ok = true
+func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, unclosed map[string]bool, ok bool) {
+	unclosed, ok = map[string]bool{}, true
 	merged = slices.DeleteFunc(slices.Clone(merged), func(p pr) bool { return p.Base != branchMain && !p.Elsewhere })
 	type viewed struct {
 		p      pr
@@ -590,13 +592,56 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 				said = append(said, "closed "+q+": dk said go on "+p.ref())
 			}
 			if err != nil {
-				said, ok = append(said, err.Error()), false
+				said = append(said, staysOpen(ctx, p, id, err))
+				unclosed[id] = true
 				continue
 			}
 			said = append(said, "closed "+id+": "+p.ref()+" merged")
 		}
 	}
-	return said, ok
+	return said, unclosed, ok
+}
+
+// openChild and openBlocker find bd's refusal to close a bead over its open
+// children, whose number it gives, or its open blockers, whose ids it gives.
+// The refusal ends the error, which starts with the PR's title in --reason.
+var (
+	openChild   = regexp.MustCompile(`cannot close \S+: (\d+ open child issue\(s\)); [^;]*\s*$`)
+	openBlocker = regexp.MustCompile(`cannot close blocked issue: \S+ is blocked by \[([^\]]+)\] \([^)]*\)\s*$`)
+)
+
+// staysOpen is the line for bead id, which the merged p closes and bd did
+// not, err being closeBead's: bd's reason and the one step that settles it.
+// It leaves out bd's own advice to use --force, which would close the bead
+// over open work.
+func staysOpen(ctx context.Context, p pr, id string, err error) string {
+	refusal := err.Error()
+	if cause := errors.Unwrap(err); cause != nil { // without the step closeBead adds after it
+		refusal = cause.Error()
+	}
+	var reason, on string
+	if m := openBlocker.FindStringSubmatch(refusal); m != nil {
+		on = strings.Join(strings.Fields(m[1]), ", ")
+		reason = "blocked by " + on
+	} else if m := openChild.FindStringSubmatch(refusal); m != nil {
+		reason, on = m[1], "each bead bd list --parent "+id+" shows"
+		var under []bead
+		if bdJSON(ctx, &under, "list", "--parent", id, "--limit", "0") == nil {
+			var ids []string
+			for i := range under {
+				if under[i].Status != statusClosed {
+					ids = append(ids, under[i].ID)
+				}
+			}
+			if len(ids) > 0 {
+				slices.Sort(ids)
+				on = strings.Join(ids, ", ")
+			}
+		}
+	} else {
+		return err.Error()
+	}
+	return fmt.Sprintf("%s merged, but %s is not closed: %s; finish or close %s, and sdlc then closes %s", p.ref(), id, reason, on, id)
 }
 
 // reopened is whether bead id was closed at or after at, its PR's merge,

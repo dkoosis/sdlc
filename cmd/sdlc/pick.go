@@ -43,42 +43,45 @@ func slow(note string) bool {
 
 // closeMergedBeads closes each bead a merged PR closes, as the report does,
 // so a PR dk merged on GitHub since the last banner is not built again
-// (sdlc-sow.21). When gh or bd cannot say, or bd cannot close one, it says
-// why and nothing is built: the bead would be built again. Given an id, it
+// (sdlc-sow.21). unclosed is those bd did not close, as over an open child
+// or blocker: the sweep must not build them again, and builds the others
+// (sdlc-651u). When gh or bd cannot say which beads merged, it says why and
+// nothing is built: one of them would be built again. Given an id, it
 // reads only the merged PRs of inScope's beads, and closes only those.
-func closeMergedBeads(ctx context.Context, id string) ([]string, error) {
+func closeMergedBeads(ctx context.Context, id string) (said []string, unclosed map[string]bool, err error) {
 	merged, note := mergedPRs(ctx)
 	if note = retrySlow(ctx, note, func() (n string) { merged, n = mergedPRs(ctx); return n }); note != "" {
-		return nil, errors.New(note)
+		return nil, nil, errors.New(note)
 	}
 	var open []bead
 	if err := bdJSON(ctx, &open, "list", "--limit", "0"); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if id != "" { // another epic's PRs and beads are its own sweep's
 		// scope walks closed beads too: an open bead under a closed one, as
 		// triage's split leaves, is still the epic's
 		_, in, err := scope(ctx, id)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		open = slices.DeleteFunc(open, func(b bead) bool { return !in[b.ID] })
 		merged = slices.DeleteFunc(merged, func(p pr) bool {
 			return !slices.ContainsFunc(closes(p.Body), func(c string) bool { return in[c] })
 		})
 	}
-	said, ok := closeMerged(ctx, merged, open)
+	said, unclosed, ok := closeMerged(ctx, merged, open)
 	if !ok {
-		return said, errors.New("a merged PR's bead is still open")
+		return said, unclosed, errors.New("a merged PR's bead is still open")
 	}
-	return said, nil
+	return said, unclosed, nil
 }
 
 // sweepBead is the bead to build next: the one the banner would name on
 // the epic, else any ready bead in the repo (sdlc-ta5: a bead with no epic
 // is work too), else an epic whose beads have all closed, to check against
 // its goal (sdlc-2o8). Left out: other epics, needs-dk beads, those tried
-// this sweep, those already in an open PR and those whose epic has
+// this sweep, those unclosed though their PR merged, which hold no epic,
+// those already in an open PR and those whose epic has
 // another bead in progress or in an open PR. When nothing is left,
 // skipped says why each open bead not built this sweep was passed over,
 // one each. Given an id, it picks only from inScope's beads, and an epic's
@@ -87,7 +90,7 @@ func closeMergedBeads(ctx context.Context, id string) ([]string, error) {
 // PRs in other repos still get no answer, it says so on out and picks
 // from the PRs it could read, since few beads ship from another repo; any
 // other failure of that read stops it.
-func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bool, leftDK map[int]bool, id string) (b bead, ok bool, skipped []item, err error) {
+func sweepBead(ctx context.Context, out io.Writer, tried, unclosed, building map[string]bool, leftDK map[int]bool, id string) (b bead, ok bool, skipped []item, err error) {
 	var bs beads
 	var rerr error
 	read := make(chan struct{})
@@ -142,6 +145,12 @@ func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bo
 	if found {
 		st = epicState(st.me, epic, bs)
 	}
+	// a merged bead bd will not close is passed over as a tried one is
+	tried = maps.Clone(tried)
+	if tried == nil {
+		tried = map[string]bool{}
+	}
+	maps.Copy(tried, unclosed)
 	// an epic its checker kept open until a date is checked again on it;
 	// a sweep of one id keeps only its own
 	cands := bs.all
@@ -149,7 +158,7 @@ func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bo
 		cands = slices.DeleteFunc(slices.Clone(bs.all), func(b bead) bool { return !in[b.ID] })
 	}
 	tried, kept := keptEpics(ctx, bs.all, cands, prs, tried, time.Now().Format(time.DateOnly))
-	st.building, st.all, st.leftDK = building, bs.all, leftDK
+	st.building, st.unclosed, st.all, st.leftDK = building, unclosed, bs.all, leftDK
 	// a due bet or stalled bead goes first, as the banner's step names it
 	// (R102, sdlc-jg91.5); a stalled bead is one with no PR, so only once every PR was read
 	st.due = slices.DeleteFunc(dueOf(ctx, bs.all, note == ""), func(o owed) bool { return id != "" && !in[o.b.ID] })
@@ -492,6 +501,8 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 		switch bp := prFor(prs, b.ID); {
 		case bp != nil:
 			return "in PR " + bp.ref(), localPR(bp)
+		case st.unclosed[b.ID]:
+			return "merged, not closed", 0
 		case needsDK(b):
 			return "waits on dk", 0
 		case strings.HasPrefix(parked, "held"):
