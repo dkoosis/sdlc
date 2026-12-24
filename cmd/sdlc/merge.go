@@ -699,7 +699,7 @@ var heldBy = regexp.MustCompile(`assignee is "([^"]+)", actor is "[^"]*"; reclai
 // prefix it has, as a cc-plugins PR closes a mnemd bead (sdlc-qzd0). When dk
 // said go on p (dkWent), the open needs-dk questions under id are closed
 // first, as his go answered them (sdlc-7flv); qs is those closed. A bead
-// with a clause p leaves unticked stays open, and err is an unmet.
+// with a clause p leaves unticked stays open, and err is or wraps an unmet.
 func closeBead(ctx context.Context, p pr, id string) (qs []string, err error) {
 	var holder string
 	qs, holder, err = closeIn(ctx, "", p, id)
@@ -715,9 +715,6 @@ func closeBead(ctx context.Context, p pr, id string) (qs []string, err error) {
 			return qs, fmt.Errorf("#%d merged, but %s is not closed: no repo beside this one holds it: %w", p.Number, id, err)
 		}
 		if qs, holder, err = closeIn(ctx, dir, p, id); err != nil {
-			if _, ok := errors.AsType[unmet](err); ok {
-				return qs, err
-			}
 			return qs, fmt.Errorf("#%d merged, but %s is not closed in %s: %w%s", p.Number, id, dir, err, heldStep(holder, dir, id))
 		}
 	}
