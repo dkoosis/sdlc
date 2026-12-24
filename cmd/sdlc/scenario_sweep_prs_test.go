@@ -32,6 +32,10 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	if err != nil || !strings.Contains(got, bead+" Build it: opus: shipped as plugins#12") {
 		t.Fatalf("the sweep does not name the PR in the other repo: %v\n%s", err, got)
 	}
+	// it shipped that PR, so its closing line names it and why it is open (sdlc-cnj4)
+	if !strings.HasSuffix(got, "\nno bead left to build: plugins#12 fix: x: not merged: no checkout of its repo beside this one") {
+		t.Errorf("the closing line does not say why the PR it shipped to another repo is open:\n%s", got)
+	}
 	w.script("claude", noPlugins+"touch \"$WORLD/built\"\n")
 	if got, _ := w.sdlc("", "sweep"); !strings.HasSuffix(got, "no bead left to build") || exists(w.dir+"/built") {
 		t.Errorf("the next sweep built a bead whose PR is open in another repo:\n%s", got)
@@ -172,6 +176,10 @@ func TestScenarioBeadPRUnderAnotherOwner(t *testing.T) {
 	if err != nil || !strings.Contains(got, bead+" Build it: opus: shipped as "+url+", which waits to be merged there") || strings.Contains(got, "no PR opened") {
 		t.Fatalf("the sweep does not name the PR under another owner: %v\n%s", err, got)
 	}
+	closing := regexp.MustCompile(`\n[^\n]*: ` + regexp.QuoteMeta(url) + ` fix: x: [^\n]+$`) // the last line names it (sdlc-cnj4)
+	if !closing.MatchString(got) || !strings.HasSuffix(got, "under another GitHub owner") {
+		t.Errorf("the closing line does not say why the PR it shipped is open:\n%s", got)
+	}
 	w.script("claude", noPlugins+"touch \"$WORLD/built\"\n")
 	got, err = w.sdlc("", "sweep")
 	if err != nil || exists(w.dir+"/built") || !strings.Contains(got, url+" fix: x: not merged: it waits to be merged there, under another GitHub owner\n") {
@@ -189,6 +197,8 @@ func TestScenarioBeadPRUnderAnotherOwner(t *testing.T) {
 	w.script("claude", noPlugins+"cat > /dev/null\ncp \"$WORLD/shipped\" \"$WORLD/gh/foreign\"\nexec sleep 1000\n")
 	if got, err := w.sdlc("", "sweep", "--minutes", "0.01"); err != nil || !regexp.MustCompile(bead+` Build it: opus: stopped at the time limit.*; shipped as `+url+`, which waits to be merged there`).MatchString(got) {
 		t.Errorf("a stopped builder's line does not name its PR: %v\n%s", err, got)
+	} else if !closing.MatchString(got) {
+		t.Errorf("the closing line does not name a stopped builder's PR:\n%s", got)
 	}
 	if calls := w.calls(); strings.Contains(calls, "pr merge") || strings.Contains(calls, "pr view 12") {
 		t.Errorf("the sweep saw to a PR under another owner:\n%s", calls)
@@ -1764,6 +1774,86 @@ cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8
 	}
 }
 
+// A sweep with no id whose shipped PR is still open as it ends names that PR
+// and why on its last line: its CI outlasts the wait, or its fixes are used
+// up; one merged by hand since its last step it does not name. A sweep of
+// one id names it once (sdlc-cnj4).
+func TestScenarioSweepNamesWhatItShippedAndLeftOpen(t *testing.T) {
+	running := "#8 feat: x: waiting: CI is running"
+	for name, tc := range map[string]struct {
+		args                  []string
+		failed, late, outside bool
+		spec                  bool   // #8 is the Spec PR of an epic's check
+		fails                 bool   // its builder fails once #8 is open
+		dirty                 bool   // the builder fixing #8 leaves changes, an error the sweep stops on
+		want                  string // how its last line starts
+	}{
+		"its CI runs on":                   {want: "no bead left to build: " + running},
+		"its CI runs on past -t":           {args: []string{"-t", "5s"}, late: true, want: "time's up: " + running},
+		"a sweep of one id":                {args: []string{"@BEAD@"}, want: "no bead left to build: " + running},
+		"an epic check's Spec PR":          {spec: true, want: "no bead left to build: " + running},
+		"a failed check's Spec PR":         {spec: true, fails: true, want: "no bead left to build: #8: open when the builder of "},
+		"the sweep stops on an error":      {failed: true, dirty: true, want: "stopped: the builder left uncommitted changes; #8 feat: x: "},
+		"its fixes are used up":            {failed: true, want: "no bead left to build: #8 feat: x: left for dk after 2 rounds of fixes: CI is failing"},
+		"it is merged outside, by the end": {outside: true, want: "no bead left to build"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			epic, bead := w.epic()
+			prompt, keeps := "Build bead", ""
+			if tc.spec {
+				w.bd("close", bead)
+				bead, prompt = epic, ""
+				keeps = "bd comments add " + epic + " 'kept open until 2999-01-01: its learn pass has not run.' > /dev/null\n"
+			}
+			w.write("gh/pr-list-open", `[]`)
+			w.write("gh/pr-list-built", `[{"number":8,"isDraft":false,"headRefName":"`+bead+`-it"}]`)
+			view := strings.Replace(pull(8, ""), `"feat"`, `"`+bead+`-it"`, 1)
+			check, bucket := `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, "pending"
+			if tc.failed {
+				check, bucket = `{"status":"COMPLETED","conclusion":"FAILURE"}`, "fail"
+			}
+			w.write("gh/pr-view-built", strings.Replace(view, `{"status":"COMPLETED","conclusion":"SUCCESS"}`, check, 1))
+			nap, end, fix := "", "", ""
+			if tc.dirty {
+				fix = "echo '// unsaved' >> main.go; "
+			}
+			if tc.fails {
+				end = "exit 1\n"
+			}
+			if tc.late {
+				nap = "sleep 5\n"
+			}
+			w.script("claude", noPlugins+`case "$(cat)" in "`+prompt+`"*) ;; *) `+fix+`exit;; esac
+`+nap+keeps+`git switch -q -c `+bead+`-it
+git commit -q --allow-empty -m built
+git push -q -u origin `+bead+`-it
+cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8
+`+end)
+			state := ""
+			if tc.outside {
+				state = `"pr view 8 --json state") echo '{"state":"MERGED"}'; exit 0;;
+`
+			}
+			w.script("gh", `case "$*" in `+state+`"pr checks 8 --json name,bucket") echo '[{"name":"check","bucket":"`+bucket+`"}]'; exit 0;; esac
+`+fakes["gh"])
+			args := []string{"sweep", "--replay", "1s"}
+			for _, a := range tc.args {
+				args = append(args, strings.Replace(a, "@BEAD@", bead, 1))
+			}
+			got, err := w.sdlc("", args...)
+			all := strings.Split(strings.TrimSpace(got), "\n")
+			if tc.dirty && err != nil { // the error prints last, after the closing line
+				all, err = all[:len(all)-1], nil
+			}
+			last := all[len(all)-1]
+			if err != nil || !strings.HasPrefix(last, tc.want) || tc.outside && last != tc.want || strings.Count(last, "#8 feat") > 1 {
+				t.Fatalf("want a last line that starts %q; got %v\n%s", tc.want, err, got)
+			}
+		})
+	}
+}
+
 // A sweep that waited for the CI of a PR it shipped, then asked a bot for a
 // review, waits for that bot too: past its limit unanswered, the same run
 // asks the next bot free, or merges the PR when none is left (sdlc-9uri).
@@ -1829,7 +1919,7 @@ git push -q -u origin `+bead+`-it
 cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 && cp threads-built threads
 `)
 	got, err := w.sdlc("", "sweep")
-	if left := strings.Count(got, "#8 feat: x: left for dk after 2 rounds"); err != nil || left != 2 {
+	if left := strings.Count(got, "\n#8 feat: x: left for dk after 2 rounds"); err != nil || left != 2 {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if a, _ := os.ReadFile(w.dir + "/answered"); len(a) != 2 {
@@ -1854,6 +1944,8 @@ func TestScenarioSweepSeesPRMergedOutside(t *testing.T) {
 		"an earlier merge":  {"2020-01-02T03:04:05Z", "exit 0", "shipped as #8"},
 		"GitHub unread":     {"", `echo '[]' > "$WORLD/gh/pr-list-all"; touch "$WORLD/gh/open-list-fails"; exit 0`, "not known if a PR opened: GitHub unavailable: HTTP 502"},
 		"both lookups fail": {"", `touch "$WORLD/gh/lookups-fail"; exit 0`, "not known if a PR opened: its PR on GitHub not read: HTTP 502; HTTP 504;"},
+		// GitHub lists its PR only after the build's reads, so the closing line names it (sdlc-cnj4)
+		"found by the end": {"", `echo '[]' > "$WORLD/gh/pr-list-all"; touch "$WORLD/gh/lookups-fail" "$WORLD/gh/late"; exit 0`, "not known if a PR opened: "},
 		// #503 dropped this search's error and said no PR opened (sdlc-v2y3.42)
 		"other repos unread": {"", `echo '[]' > "$WORLD/gh/pr-list-all"; touch "$WORLD/gh/elsewhere-fails"; exit 0`, "not known if a PR opened: PRs in other repos unavailable: HTTP 502"},
 	} {
@@ -1873,11 +1965,15 @@ func TestScenarioSweepSeesPRMergedOutside(t *testing.T) {
 			// of other repos fails
 			w.script("gh", `[ -e "$WORLD/gh/open-list-fails" ] && case "$*" in "pr list --state open"*) echo 'HTTP 502' >&2; exit 1;; esac
 [ -e "$WORLD/gh/lookups-fail" ] && case "$*" in "pr list --state all --head"*) echo 'HTTP 502' >&2; exit 1;; "pr list --state all --search"*) echo 'HTTP 504' >&2; exit 1;; esac
+[ -e "$WORLD/gh/late" ] && case "$*" in "api graphql"*is:open*-repo:*) rm "$WORLD/gh/late"; echo '[{"number":8,"state":"OPEN","headRefName":"`+bead+`-it"}]' > "$WORLD/gh/pr-list-open";; esac
 [ -e "$WORLD/gh/elsewhere-fails" ] && case "$*" in "api graphql"*is:open*-repo:*) echo 'HTTP 502' >&2; exit 1;; esac
 `+fakes["gh"])
 			got, err := w.sdlc("", "sweep", "--minutes", "0.01")
 			if err != nil || !strings.Contains(got, bead+" Build it: opus: "+tt.want) || strings.Contains(got, "kept on") || strings.Contains(got, "no PR opened") {
 				t.Errorf("got %v\n%s\nwant %q", err, got, tt.want)
+			}
+			if last := got[strings.LastIndex(got, "\n")+1:]; name == "found by the end" && !strings.HasPrefix(last, "no bead left to build: #8") {
+				t.Errorf("the closing line does not name #8:\n%s", got)
 			}
 			if subject := w.git("log", "-1", "--format=%s", bead+"-it"); subject != "built" {
 				t.Errorf("the branch's last commit is %q, want the builder's", subject)

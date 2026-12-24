@@ -16,8 +16,9 @@ description, written for Claude (README, Two readers). The template is
    conversation and the repo. A choice you make that is easy to
    change goes in Implementation Decisions, marked as yours. One that is
    hard to undo or spends money stays out of the body: after step 7, file
-   it as a child question (`/mnemd:decision`, step 3), as is each of the
-   charter's open questions.
+   it as a child question, a needs-dk bead (`bd create "<question>" --parent
+   <epic> --labels needs-dk --description "<options; I recommend …>"`), as
+   is each of the charter's open questions.
 3. Choose the seam the tests will stand on before writing anything else: an
    existing seam before a new one, the highest one possible, one if it can
    be one. It is the first Implementation Decision.
@@ -43,9 +44,14 @@ description, written for Claude (README, Two readers). The template is
      (`../task/SKILL.md`, Good acceptance criteria). The why is the Goal's.
    - Givens hold each fact a child's builder would need that the repo
      does not state. An epic that changes a contract (schema, relations,
-     SPEC, rules) searches the decisions on its topic and cites `Follows:
-     <id>` or `Reopens: <id>` there; a Reopens waits for dk's ruling on
-     the substance.
+     SPEC, rules) searches for earlier choices on its topic, one short
+     word at a time: `bd search "<word>" --status closed` (titles),
+     `bd list --status closed --desc-contains "<word>"` (descriptions),
+     `gh pr list --state merged --search "<word>"`, and `mnemd recall
+     --kind reference/decision <word>` for the decision nugs that exist.
+     It cites `Follows: <id>` or `Reopens: <id>` there, the id a nug's, a
+     bead id or a PR number; a Reopens is a needs-dk bead, and the work
+     waits for dk's ruling on the substance.
    - Each child task names the requirements it meets, so a part of the
      plan no requirement covers is a missing requirement. Run
      `assets/checklist-nfr.md` once and put each answer that applies in

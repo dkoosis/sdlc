@@ -177,7 +177,7 @@ func draftBead(open []bead) *bead {
 func draftStep(s state) (step, bool) {
 	switch {
 	case s.draft != nil:
-		return step{stage: stagePlan, do: "North Star is a DRAFT awaiting dk: ask dk " + s.draft.ID + ": " + s.draft.Title, why: "the North Star is a draft", skill: "mnemd:decision"}, true
+		return step{stage: stagePlan, do: "North Star is a DRAFT awaiting dk: ask dk " + s.draft.ID + ": " + s.draft.Title, why: "the North Star is a draft"}, true
 	case s.noStar:
 		return step{stage: stagePlan, do: "North Star is missing: draft one with /sdlc:north-star (draft mode: from the README, code, commits and beads), then file the needs-dk bead " + `"` + draftTitle + `"`, why: "the repo has no North Star", skill: "sdlc:north-star"}, true
 	}
@@ -224,7 +224,7 @@ func (s state) next() step {
 	for i := range asked {
 		b := asked[i]
 		if needsDK(b) && b.Status != statusClosed && (slices.ContainsFunc(s.open, func(o bead) bool { return o.ID == b.ID || o.ID == b.Parent })) {
-			return step{stage: stagePlan, do: "ask dk " + b.ID + ": " + b.Title, why: b.ID + " needs dk, no other bead can start", skill: "mnemd:decision"}
+			return step{stage: stagePlan, do: "ask dk " + b.ID + ": " + b.Title, why: b.ID + " needs dk, no other bead can start"}
 		}
 	}
 	if b, ok := s.wakesFirst(); ok {

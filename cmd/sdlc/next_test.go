@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -226,6 +227,10 @@ func TestStepSkillsExist(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// it only refuses: a question for dk is a needs-dk bead
+		if strings.Contains(string(data), "mnemd:decision") {
+			t.Errorf("%s sends an agent to mnemd:decision", f)
+		}
 		for _, m := range named.FindAllStringSubmatch(string(data), -1) {
 			n++
 			plugin, name, ok := strings.Cut(m[1], ":")
@@ -241,6 +246,16 @@ func TestStepSkillsExist(t *testing.T) {
 			}
 		}
 	}
+	must(t, filepath.WalkDir(filepath.Join("..", "..", "skills"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err == nil && strings.Contains(string(data), "mnemd:decision") {
+			t.Errorf("%s sends an agent to mnemd:decision", path)
+		}
+		return err
+	}))
 	if n == 0 {
 		t.Error("no step names a skill")
 	}

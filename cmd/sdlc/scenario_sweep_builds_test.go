@@ -422,6 +422,10 @@ func TestScenarioSweepShippedThenHung(t *testing.T) {
 	if err != nil || !strings.Contains(got, "stopped at the time limit") || strings.Contains(got, "shipped as #8") || !strings.Contains(got, "#8 is open on GitHub") {
 		t.Errorf("got %v\n%s", err, got)
 	}
+	// its closing line names the PR, open though no step said why (sdlc-cnj4)
+	if last := got[strings.LastIndex(got, "\n")+1:]; !strings.HasPrefix(last, "no bead left to build: #8") || !strings.Contains(last, "stopped at the time limit") || strings.Count(last, "#8") != 1 {
+		t.Errorf("the closing line does not name #8 once, and why it is open:\n%s", got)
+	}
 }
 
 // A builder stopped at the time limit leaves its work as a wip commit on the
