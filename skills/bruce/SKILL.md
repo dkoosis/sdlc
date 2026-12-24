@@ -75,6 +75,11 @@ happening" runs Status alone.
    To build a bead on a model other than the sweep's, label it
    `model:haiku`, `model:sonnet`, `model:opus` or `model:fable`
    (`bd label add <bead> model:sonnet`); one sweep then mixes them.
+   When dk has said he wants to read a bead's change before it merges,
+   label that bead `dk-reads` before the sweep builds it
+   (`bd label add <bead> dk-reads`): it builds as any other, its PR opens
+   with a line that holds it for him, and the sweep leaves that PR open
+   until his go. Add the label only on his word.
    Then start `sdlc sweep <epic>` in the background and watch it with a
    Monitor, as `${CLAUDE_PLUGIN_ROOT}/skills/sweep/SKILL.md` runs it. In a
    session, relay each milestone and each status line the watch prints to
