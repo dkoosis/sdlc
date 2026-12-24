@@ -617,6 +617,37 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 	return said, unclosed, ok
 }
 
+// mergedOpen is the open beads of all that a PR of merged closes on main, but
+// one reopened since: closeMerged closes them, or says bd will not, before
+// the sweep picks a bead, so none is built. A bead whose history bd did not
+// give is left out, and unread says so.
+func mergedOpen(ctx context.Context, merged []pr, all []bead) (out map[string]bool, unread string) {
+	byID := indexBeads(all)
+	var late []string
+	out = map[string]bool{}
+	for i := range merged {
+		p := &merged[i]
+		if p.Base != branchMain {
+			continue
+		}
+		for _, id := range closes(p.Body) {
+			if b, ok := byID[id]; !ok || b.Status == statusClosed || out[id] {
+				continue
+			}
+			again, unread := false, ""
+			if !p.MergedAt.IsZero() {
+				again, unread = reopenedSince(ctx, id, p.MergedAt)
+			}
+			if unread != "" {
+				late = append(late, "whether "+id+" was reopened since "+p.ref()+" merged: not read: bd history: "+unread)
+			} else if !again {
+				out[id] = true
+			}
+		}
+	}
+	return out, strings.Join(late, "\n")
+}
+
 // openChild and openBlocker find bd's refusal to close a bead over its open
 // children, whose number it gives, or its open blockers, whose ids it gives.
 // The refusal ends the error, which starts with the PR's title in --reason.
@@ -664,16 +695,22 @@ func staysOpen(ctx context.Context, p pr, id string, err error) string {
 // earlier round's, as beadPR passes it over. bd's history says; an edit
 // alone is no reopening. When bd cannot say, it is not reopened.
 func reopened(ctx context.Context, id string, at time.Time) bool {
+	again, _ := reopenedSince(ctx, id, at)
+	return again
+}
+
+// reopenedSince is reopened, with why bd could not say, "" when it could.
+func reopenedSince(ctx context.Context, id string, at time.Time) (again bool, unread string) {
 	bd, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	var snaps []struct{ Issue bead }
-	if bdJSON(bd, &snaps, "history", id) != nil {
-		return false
+	if err := bdJSON(bd, &snaps, "history", id); err != nil {
+		return false, why(bd, err)
 	}
 	return slices.ContainsFunc(snaps, func(s struct{ Issue bead }) bool {
 		closed, err := time.Parse(time.RFC3339, s.Issue.ClosedAt)
 		return err == nil && !closed.Before(at) // bd and GitHub give whole seconds
-	})
+	}), ""
 }
 
 // mergedFields is what closeMerged reads of a merged PR that closes a bead:

@@ -120,9 +120,9 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	}
 	w.write("gh/pr-list-merged", string(before))
 	// with no id, the repo: the sweep's bead, step and time in one line, the
-	// ready beads with no PR and not waiting on dk, nor on a question under
-	// them, and the open PRs
-	if got, err := w.sdlc("", "status"); err != nil || got != "sweep: none running\nto build: ex-e.4 note body keeps line breaks\nto build: ox-1 another epic's bead\nex-e waits on dk: review the words it shows the client's user (7 lines)\nopen PR: #12 feat: notes list shows newest first" {
+	// ready beads the next sweep builds, those it skips with why, and the
+	// open PRs
+	if got, err := w.sdlc("", "status"); err != nil || got != "sweep: none running\nto build: ox-1 another epic's bead\nskipped: ex-e.2 notes list shows newest first: in PR #12\nskipped: ex-e.4 note body keeps line breaks: its epic has ex-e.2 in PR #12\nskipped: ox-2 a bead whose question waits: waits on dk\nex-e waits on dk: review the words it shows the client's user (7 lines)\nopen PR: #12 feat: notes list shows newest first" {
 		t.Errorf("sdlc status with no sweep: %v\n%s", err, got)
 	}
 	// a PR whose merge gate fails shows the gate's own words beside it, in
@@ -230,11 +230,11 @@ func TestScenarioStatusAnswersWhileACallHangs(t *testing.T) {
 	for i := range 80 {
 		fmt.Fprintf(&many, `{"id":"ex-m.%d","title":"old note","status":"closed","issue_type":"task","parent":"ex-m","close_reason":"Closed"},`, i)
 	}
-	claim := exec.Command("sleep", "1200") // the sweep whose claim ends while status reads
+	claim := exec.Command("sleep", "1200") // the sweep whose claim ends while status reads; its bead is labelled so no other case lists it to build
 	must(t, claim.Start())
 	go func() { _ = claim.Wait() }()
 	t.Cleanup(func() { _ = claim.Process.Kill() })
-	fmt.Fprintf(&many, `{"id":"ex-c","title":"claims","status":"open","issue_type":"epic"},{"id":"ex-c.1","title":"note moves","status":"in_progress","issue_type":"task","parent":"ex-c","assignee":"sweep-%d"},{"id":"ex-c.2","title":"note shuts","status":"closed","issue_type":"task","parent":"ex-c","close_reason":"Closed"},`, claim.Process.Pid)
+	fmt.Fprintf(&many, `{"id":"ex-c","title":"claims","status":"open","issue_type":"epic"},{"id":"ex-c.1","title":"note moves","status":"in_progress","issue_type":"task","parent":"ex-c","labels":["stopped-twice"],"assignee":"sweep-%d"},{"id":"ex-c.2","title":"note shuts","status":"closed","issue_type":"task","parent":"ex-c","close_reason":"Closed"},`, claim.Process.Pid)
 	w.write("bd/all", `[{"id":"ex-m","title":"old notes","status":"open","issue_type":"epic"},`+many.String()+`{"id":"ex-e","title":"notes app","status":"open","issue_type":"epic"},
 {"id":"ex-e.0","title":"note opens","status":"in_progress","issue_type":"task","parent":"ex-e","assignee":"another"},
 {"id":"ex-e.1","title":"note saves","status":"open","issue_type":"task","parent":"ex-e"},
@@ -266,14 +266,14 @@ case "$*" in *"$HANG"*) exec sleep 60;; *"--state all"*) [ "$HANG" = slow-prs ] 
 		fails     string // what gh fails with at once, "" when it answers
 	}{
 		"bd list":                       {"list --all", []string{"status"}, "\nbeads: not read: bd list: no answer in 8s\nopen PR: #12 feat: notes sync", "proposal for Bruce", "", ""},
-		"bd ready":                      {"ready --limit", []string{"status"}, "\nto build: not read: bd ready: no answer in 8s\nopen PR: #12 feat: notes sync\nopen PR: #13 feat: notes sort; sdlc/gate fails: waits for dk\nproposal for Bruce: nug aaa111aaa111", "to build: ex-e.1", "", ""},
-		"a PR's gate":                   {"/statuses", []string{"status"}, "\nto build: ex-e.1 note saves\nopen PR: #12 feat: notes sync\nopen PR: #13 feat: notes sort; sdlc/gate fails, its reason not read: gh api: no answer in 8s\nproposal for Bruce: nug aaa111aaa111", "sdlc/gate fails: ", "", ""},
-		"gh pr list":                    {"--state open", []string{"status"}, "\nto build: ex-e.1 note saves\nopen PRs: not read: gh pr list: no answer in 8s, so a bead to build may have one", "open PR: ", "", ""},
+		"bd ready":                      {"ready --limit", []string{"status"}, "\nto build: not read: bd ready: no answer in 8s\nopen PR: #12 feat: notes sync\nopen PR: #13 feat: notes sort; sdlc/gate fails: waits for dk\nproposal for Bruce: nug aaa111aaa111", ": ex-e.1 note saves", "", ""},
+		"a PR's gate":                   {"/statuses", []string{"status"}, "\nskipped: ex-e.1 note saves: its epic has ex-e.0 in progress, claimed by another\nopen PR: #12 feat: notes sync\nopen PR: #13 feat: notes sort; sdlc/gate fails, its reason not read: gh api: no answer in 8s\nproposal for Bruce: nug aaa111aaa111", "sdlc/gate fails: ", "", ""},
+		"gh pr list":                    {"--state open", []string{"status"}, "\nskipped: ex-e.1 note saves: its epic has ex-e.0 in progress, claimed by another\nopen PRs: not read: gh pr list: no answer in 8s, so a bead to build may have one", "open PR: ", "", ""},
 		"an epic's beads":               {"list --all", []string{"status", "ex-e"}, "\nex-e: not read: bd list: no answer in 20s", "landed", "", ""},
 		"an epic's blockers":            {"blocked --json", []string{"status", "ex-e"}, "\nex-e: not read: bd blocked: no answer in 20s", "landed", "", ""},
 		"an epic's notes":               {"comments ex-e", []string{"status", "ex-e"}, "ex-e.2 note loads: not read: bd comments: no answer in 20s", "ex-e.1 note saves: ready", "", ""},
 		"a closed bead's PR":            {"--state all", []string{"status", "ex-e"}, "ex-e.3 note prints: closed, its PR on GitHub not read: no answer in 12s", "no merged PR names it", "", ""},
-		"bd list and bd ready":          {"*--limit 0", []string{"status"}, "\nbeads: not read: bd list: no answer in 8s\nto build: not read: bd ready: no answer in 8s", "to build: ex-e.1", "", ""},
+		"bd list and bd ready":          {"*--limit 0", []string{"status"}, "\nbeads: not read: bd list: no answer in 8s\nto build: not read: bd ready: no answer in 8s", ": ex-e.1 note saves", "", ""},
 		"an epic's slow PRs":            {"slow-prs", []string{"status", "ex-e"}, "ex-e.6 note links: unknown: closed, but no merged PR names it", "not read", "", ""},
 		"an epic's many closed beads":   {"many", []string{"status", "ex-m"}, "\nex-m.79 old note: unknown: closed, but no merged PR names it", "not read", "", ""},
 		"a claimed bead's notes":        {"comments ex-e.0", []string{"status", "ex-e"}, "\nex-e.0 note opens: building\nex-e.1 note saves: ready", "not read", "", ""},
@@ -283,8 +283,8 @@ case "$*" in *"$HANG"*) exec sleep 60;; *"--state all"*) [ "$HANG" = slow-prs ] 
 		"an epic's merged PRs":          {"--state merged", []string{"status", "ex-e"}, "\nnot read: merged PRs unavailable", "no merged PR names it", "", ""},
 		"an epic's branches":            {"for-each-ref", []string{"status", "ex-e"}, "\nex-e.1 note saves: ready\nex-e.2 note loads: unknown: open, but neither ready nor blocked\nex-e.3 note prints: unknown: closed, but no merged PR names it\nex-e.4 note tags: in progress, its branch not read: git for-each-ref: no answer in 20s", "no claim, branch or worktree", "", ""},
 		"an epic's worktrees":           {"worktree list", []string{"status", "ex-e"}, "\nwork not on GitHub: not read: git: no answer in 20s", "none running", "", ""},
-		"the sweep's folder":            {"rev-parse --path-format", []string{"status"}, "\nto build: ex-e.1 note saves", "none running", "sweep: not read: git: no answer in 2s\n", ""},
-		"the sweep's output":            {"-p ", []string{"status"}, ", output file not read: lsof: no answer in 2s)\nto build: ex-e.1", "none running", "", ""},
+		"the sweep's folder":            {"rev-parse --path-format", []string{"status"}, "\nskipped: ex-e.1 note saves: its epic has ex-e.0 in progress, claimed by another", "none running", "sweep: not read: git: no answer in 2s\n", ""},
+		"the sweep's output":            {"-p ", []string{"status"}, ", output file not read: lsof: no answer in 2s)\nskipped: ex-e.1", "none running", "", ""},
 		"bd list, and gh fails":         {"list --all", []string{"status"}, "\nstatus: not read: bd list: no answer in 8s", "open PR", "", "not signed in"},
 		"an epic's beads, and gh fails": {"list --all", []string{"status", "ex-e"}, "\nex-e: not read: bd list: no answer in 20s", "landed", "", "not signed in"},
 	} {
@@ -313,6 +313,120 @@ case "$*" in *"$HANG"*) exec sleep 60;; *"--state all"*) [ "$HANG" = slow-prs ] 
 			}
 			if got := first + string(rest); !strings.Contains(got, tt.want) || strings.Contains(got, tt.not) {
 				t.Errorf("got\n%s\nwant %q and no %q", got, tt.want, tt.not)
+			}
+		})
+	}
+}
+
+// sdlc status names to build the beads the next sweep builds, and no other,
+// and says of each other ready bead why it is skipped, in the sweep's own
+// words: a sibling's claim, once its lease has run out, comes with the
+// command that releases it, which neither runs (sdlc-x2oz). A hold's
+// recorded reason stands in for the advice to lift it.
+func TestScenarioStatusNamesWhatTheSweepBuilds(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	add := func(title string, args ...string) string {
+		return strings.TrimSpace(w.bd(append([]string{"create", title, "--silent"}, args...)...))
+	}
+	claim := func(id, by string) { w.must(w.work, "env", "BEADS_ACTOR="+by, "bd", "update", id, "--claim") }
+	why, bare := add("Vendor access", "--labels", "hold"), add("Org settings", "--labels", "hold")
+	w.bd("comments", "add", why, "Held: an older reason") // first, as bd dates comments to the second
+	left := add("Left by an ended sweep")
+	claim(left, "sweep-999999")
+	add("Alone")
+	merged, away, twice := add("Merged"), add("In review elsewhere"), add("Stopped", "--labels", "stopped-twice")
+	w.write("gh/pr-list-merged", `[{"number":7,"title":"feat: c","baseRefName":"main","body":"Closes: `+merged+`\n"}]`)
+	w.write("gh/elsewhere", `[{"data":{"search":{"nodes":[{"number":3,"title":"feat: x","headRefName":"x","body":"Closes: `+away+`"}]}}}]`)
+	stale, live := add("Stale", "-t", "epic"), add("Live", "-t", "epic")
+	gone, waits := add("Its session left", "--parent", stale), add("Waits on it", "--parent", stale)
+	busy, behind := add("Its session works", "--parent", live), add("Waits behind it", "--parent", live)
+	claim(gone, "Other One")
+	claim(busy, "someone")
+	shut := add("Shut", "-t", "epic")
+	orphan := add("Under a closed hold", "--parent", shut)
+	w.bd("label", "add", shut, "hold")
+	w.bd("close", shut, "--force") // no held line names a closed epic
+	w.bd("comments", "add", why, "Held: the vendor signs in January\nmore of it")
+	// bd gives a lease no test can shorten, so its answer is dated back here
+	realBd, err := exec.LookPath("bd")
+	must(t, err)
+	past := time.Now().Add(-15*time.Hour - time.Minute).UTC().Format(time.RFC3339)
+	w.script("bd", `[ "$1" = list ] || exec `+realBd+` "$@"
+`+realBd+` "$@" | jq 'map(if .id == "`+gone+`" and .lease_expires_at then .lease_expires_at = "`+past+`" else . end)'`)
+	w.script("claude", noPlugins+`sed -n 's/^Build bead \([^ ]*\).*/\1/p' >> "$WORLD/built"`)
+
+	st, err := w.sdlc("", "status")
+	must(t, err)
+	var toBuild []string
+	for l := range strings.Lines(st) {
+		if rest, ok := strings.CutPrefix(l, "to build: "); ok {
+			id, _, _ := strings.Cut(rest, " ")
+			toBuild = append(toBuild, id)
+		}
+	}
+	lapsed := waits + " Waits on it: %sits epic has " + gone + ` in progress, claimed by Other One (lease expired 15h ago; release it: bd unclaim ` + gone + ` --if-assignee "Other One")` + "\n"
+	held := behind + " Waits behind it: %sits epic has " + busy + " in progress, claimed by someone (lease expires in "
+	for _, want := range []string{
+		"skipped: " + fmt.Sprintf(lapsed, ""), "skipped: " + fmt.Sprintf(held, ""),
+		"skipped: " + merged + " Merged: merged, not closed\n",
+		"skipped: " + away + " In review elsewhere: in PR ",
+		"skipped: " + twice + " Stopped: stopped twice; build it in a session\n",
+		"skipped: " + orphan + " Under a closed hold: held: " + shut + " is labelled hold\n",
+		"held: " + why + " Vendor access: the vendor signs in January\n",
+		"held: " + bare + " Org settings: labelled hold, with no open question for dk under it; remove the label: bd label remove " + bare + " hold",
+	} {
+		if !strings.Contains(st+"\n", want) {
+			t.Errorf("status does not say %q:\n%s", want, st)
+		}
+	}
+	got, err := w.sdlc("", "sweep")
+	must(t, err)
+	for _, want := range []string{fmt.Sprintf(lapsed, "skipped, "), fmt.Sprintf(held, "skipped, ")} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the sweep does not say %q:\n%s", want, got)
+		}
+	}
+	b, _ := os.ReadFile(w.dir + "/built")
+	built := strings.Fields(string(b))
+	slices.Sort(built)
+	slices.Sort(toBuild)
+	if len(built) != 3 || !slices.Equal(built, toBuild) {
+		t.Errorf("status names %q to build, the sweep built %q:\n%s\n%s", toBuild, built, st, got)
+	}
+	for id, by := range map[string]string{gone: "Other One", busy: "someone"} {
+		if shown := w.bd("show", id, "--json"); !strings.Contains(shown, `"assignee": "`+by+`"`) {
+			t.Errorf("%s's claim on %s was released:\n%s", by, id, shown)
+		}
+	}
+	// the command it gives releases the claim, and then the sibling is to build
+	w.must(w.work, "bd", "unclaim", gone, "--if-assignee", "Other One")
+	if st, err := w.sdlc("", "status"); err != nil || !strings.Contains(st, "to build: "+waits+" ") {
+		t.Errorf("after the release status does not name %s to build: %v\n%s", waits, err, st)
+	}
+}
+
+// A bead reopened after its PR merged is still to build when another read
+// uses up status's time, as its history is read beside the others; when its
+// history is what does not answer, status says so and calls it not merged.
+// So is a stalled bead's merged PR, whose search not answering is said.
+func TestScenarioStatusReopenedBeadWhileACallHangs(t *testing.T) {
+	for hang, want := range map[string]string{
+		"gh":      "\nopen PRs: not read: ",
+		"stalled": "\nstalled beads, which the sweep builds first: not read: ",
+		"":        "to build: ex-s note stalls\n",
+		"bd":      "\nwhether ex-r was reopened since #7 merged: not read: bd history: ",
+	} {
+		t.Run(hang, func(t *testing.T) {
+			w := newWorld(t)
+			now := time.Now().UTC()
+			w.write("gh/pr-list-merged", `[{"number":7,"baseRefName":"main","body":"Closes: ex-r\n","mergedAt":"`+now.Add(-2*time.Hour).Format(time.RFC3339)+`"}]`)
+			w.script("bd", `case "$1" in list|ready) echo '[{"id":"ex-r","title":"note again","status":"open","issue_type":"task"},{"id":"ex-s","title":"note stalls","status":"in_progress","assignee":"dk","issue_type":"task","updated_at":"2026-11-01T00:00:00Z"}]';;
+history) [ "$HANG" = bd ] && exec sleep 60; echo '[{"Issue":{"id":"ex-r","closed_at":"`+now.Add(-time.Hour).Format(time.RFC3339)+`"}}]';; *) echo '[]';; esac`)
+			w.script("gh", `case "$HANG $*" in "gh "*"--state open"*|"stalled "*"is:pr is:merged "*ex-s*) exec sleep 60;; esac`+"\n"+fakes["gh"])
+			w.env = append(w.env, "SDLC_SOURCE_WAIT=2s", "HANG="+hang)
+			if got, err := w.sdlc("", "status"); err != nil || !strings.Contains(got+"\n", "\nto build: ex-r note again\n") || !strings.Contains(got, want) {
+				t.Errorf("want ex-r to build and %q: %v\n%s", want, err, got)
 			}
 		})
 	}

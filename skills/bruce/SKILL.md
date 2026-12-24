@@ -47,8 +47,9 @@ happening" runs Status alone.
    bd refuses to block a parent on its own child.
    When one question holds several beads, such as work on org settings or
    another's repo, ask it once, under their epic, and hold the epic, or each
-   bead, out of the sweep: `bd label add <epic> hold`. Remove the label once
-   dk answers.
+   bead, out of the sweep: `bd label add <epic> hold`, then record why, which
+   `sdlc status` shows: `bd comments add <epic> "Held: <why, in one short line>"`.
+   Remove the label once dk answers.
    Before a needs-dk bead or a message recommends stopping, cutting or
    removing something, or closing it as not worth it, test the cut. Give a
    fresh agent only the claim and where its evidence lives (the bead, the
@@ -122,8 +123,8 @@ happening" runs Status alone.
    are.
 3. Close. For the backlog: each epic whose beads all landed closes as
    below; the backlog is done when `sdlc status` names no bead to build,
-   no open PR, and no `beads:`, `to build:` or `open PRs:` line that says
-   "not read". The epic closes only when every bead is merged, its acceptance
+   no `skipped:` bead but those that wait on dk, no open PR, and no line that
+   says "not read" or "unavailable" but the health line's. The epic closes only when every bead is merged, its acceptance
    holds on main, with proof from CI and the merged PRs (SPEC.md R40),
    what it built has run for real at least once since its merge, shown
    in its own record (a log or ledger row, a file it wrote, a report

@@ -29,7 +29,7 @@ func TestHeldLinesQuestionUnderHeldChild(t *testing.T) {
 		{ID: "c", Title: "Child", Status: "open", Parent: "e", Labels: []string{hold}},
 		{ID: "q", Title: "Which one?", Status: "open", Parent: "c", Labels: []string{"needs-dk"}},
 	}
-	got := heldLines(all)
+	got := heldLines(all, nil, "")
 	want := []string{"held: e Epic: labelled hold until dk closes q Which one?"}
 	if !slices.Equal(got, want) {
 		t.Errorf("heldLines = %q, want %q", got, want)
