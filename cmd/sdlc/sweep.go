@@ -1352,6 +1352,15 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 			return acted, stuck, errLeft
 		}
 		seen[key], acted = d.Why, true
+		// a fix stopped once gets its second try here, at the same head: else
+		// its PR, no longer left for dk, would hold its epic to the sweep's
+		// end. Once a PR, as a builder may drop the wip commit that counts it
+		if again := "again #" + strconv.Itoa(n); strings.HasSuffix(d.Why, tryAgain) {
+			if _, had := seen[again]; !had {
+				seen[again] = ""
+				delete(seen, key)
+			}
+		}
 	}
 	return acted, stuck, nil
 }
@@ -1632,6 +1641,14 @@ func (s Sweep) leftOpen(ctx context.Context, said string) []string {
 	return left
 }
 
+// maxFixStops is how many stopped fixes a PR's branch holds before the sweep
+// runs no builder on it and leaves it for dk.
+const maxFixStops = 2
+
+// tryAgain ends what fix says of a stopped builder when another may still
+// take the PR up, in this sweep or a later one (sdlc-0wdm).
+const tryAgain = "; a builder will try once more"
+
 // fix runs the builder on p's branch, in its worktree, to take fixPrompt's
 // task, but for a conflict in generated files alone, which regenerate takes,
 // and waits for CI on what was pushed; it prints doing once the builder has
@@ -1695,7 +1712,7 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) strin
 		_, _ = command(ctx, "git", "-C", dir, "merge", "-q", "--ff-only", "FETCH_HEAD")
 	}
 	stops, onTop := fixStops(ctx, dir)
-	if stops >= 2 {
+	if stops >= maxFixStops {
 		return "stopped twice; fix it in a session"
 	}
 	if p.Mergeable == conflicting {
@@ -1738,8 +1755,11 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) strin
 	if leftChanges(back, dir) {
 		return errLeft.Error()
 	}
-	if _, onTop := fixStops(back, dir); why != "" && onTop {
+	if stops, onTop := fixStops(back, dir); why != "" && onTop {
 		fail += "; a wip commit on " + p.Branch + " marks where it stopped"
+		if why != usageLimit && stops < maxFixStops {
+			fail += tryAgain
+		}
 	}
 	if marked(back, dir, "pr-"+n) { // a person's sdlc start there took it away
 		markBuilder(back, dir, "pr-"+n, true)
@@ -2245,7 +2265,7 @@ step:
 				return said("waiting", "waiting: "+fail+", until the sweep's time was up; its next pass answers it")
 			} else if fail == errOldHead.Error() { // its new head's CI is a later pass's
 				return said("waiting", "waiting: "+fail)
-			} else if stopOf(fail) == usageLimit { // nor is this
+			} else if stopOf(fail) == usageLimit || strings.HasSuffix(fail, tryAgain) { // nor is this
 				return said("waiting", "waiting: "+fail)
 			} else if fail != "" {
 				return said(outcomeLeft, "left for dk: "+fail)

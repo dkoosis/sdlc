@@ -678,7 +678,8 @@ bd -C "`+w.work+`" defer `+bead+` --until 2099-01-02 --reason "waits on the gard
 // A builder fixing a PR, stopped at the time limit, leaves its work as a wip
 // commit on the PR's branch, so the sweep goes on, and the next builder of
 // that PR is told of it. After two, the sweep runs no builder on that PR and
-// names it for a session (sdlc-4w9t).
+// names it for a session (sdlc-4w9t). The first stop's line says a builder
+// will try once more; only the second leaves the PR for dk (sdlc-0wdm).
 func TestScenarioSweepKeepsStoppedFix(t *testing.T) {
 	for name, leaves := range map[string]string{"changes": "echo '// unsaved' >> main.go\n", "a commit of its own": "git commit -q --allow-empty -m mine\n"} {
 		t.Run(name, func(t *testing.T) {
@@ -695,6 +696,9 @@ printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"
 			if err != nil || !strings.Contains(got, "stopped at the time limit") || !strings.Contains(got, "a wip commit on feat marks where it stopped") || strings.Contains(got, "uncommitted") {
 				t.Fatalf("first sweep: %v\n%s", err, got)
 			}
+			if !strings.HasSuffix(strings.TrimSpace(got), "marks where it stopped; a builder will try once more") || strings.Contains(got, "left for dk") {
+				t.Errorf("the first stop does not say a builder will try once more:\n%s", got)
+			}
 			if msg := w.git("log", "-1", "--format=%B", "feat"); !strings.Contains(msg, "wip: PR #5 stopped at the time limit\n\nIt last said: Writing the fix.") {
 				t.Errorf("the branch's last commit is %q", msg)
 			}
@@ -704,6 +708,9 @@ printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"
 			if got, err = w.sdlc("", "sweep", "-t", "0", "--minutes", "0.01"); err != nil {
 				t.Fatalf("second sweep: %v\n%s", err, got)
 			}
+			if !strings.Contains(got, "left for dk: stopped at the time limit") || strings.Contains(got, "try once more") {
+				t.Errorf("the second stop does not leave the PR for dk:\n%s", got)
+			}
 			if prompts, _ := os.ReadFile(w.dir + "/prompts"); !strings.Contains(string(prompts), "up to the wip commit on top") {
 				t.Errorf("the second builder was not told of the wip commit:\n%s", prompts)
 			}
@@ -711,6 +718,43 @@ printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"
 			got, err = w.sdlc("", "sweep", "-t", "0", "--minutes", "0.01")
 			if _, ran := os.Stat(w.dir + "/prompts"); err != nil || ran == nil || !strings.Contains(got, "stopped twice; fix it in a session") {
 				t.Errorf("third sweep: %v\n%s", err, got)
+			}
+		})
+	}
+}
+
+// A fix stopped once, in the opening pass or a later one, is tried again in
+// the same sweep, and its second stop frees its epic, so the epic's other
+// bead still builds (sdlc-0wdm).
+func TestScenarioSweepTriesStoppedFixAgain(t *testing.T) {
+	failing := `[{"status":"COMPLETED","conclusion":"FAILURE"}]`
+	for name, first := range map[string]string{"opening pass": failing, "later pass": `[{"status":"IN_PROGRESS","conclusion":""}]`} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.branch()
+			epic := w.bd("create", "Notes", "-t", "epic", "--description", "Goal: y.\nNorth Star measure: m", "--silent")
+			a := w.bd("create", "Note lists", "--parent", epic, "--silent")
+			b := w.bd("create", "Note saves", "--parent", epic, "--silent")
+			w.git("branch", "-m", "feat", a+"-lists")
+			w.git("push", "-q", "origin", a+"-lists")
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false,"title":"feat: x","headRefName":"`+a+`-lists"}]`)
+			p := strings.Replace(pull(5, ""), `"feat"`, `"`+a+`-lists"`, 1)
+			w.write("gh/pr-view-5", strings.Replace(p, green, first, 1))
+			if first != failing {
+				w.write("gh/pr-view-5.next", strings.Replace(p, green, failing, 1))
+			}
+			w.script("claude", noPlugins+`p=$(cat); id=$(echo "$p" | sed -n 's/^Build bead \([^ ]*\).*/\1/p' | head -1)
+[ -n "$id" ] && { echo "$id" >> "$WORLD/built"; bd close "$id" >/dev/null; exit 0; }
+echo x >> "$WORLD/fixes"
+`+capped)
+			got, _ := w.sdlc("", "sweep", epic, "-t", "60s", "--replay", "1s")
+			fixes, _ := os.ReadFile(w.dir + "/fixes")
+			again, left := strings.Index(got, "; a builder will try once more\n"), strings.Index(got, "#5 feat: x: left for dk: stopped at its cost cap")
+			if strings.Count(string(fixes), "x") != 2 || again < 0 || left < again {
+				t.Errorf("want two fixes, the first tried again and the second left for dk; got %q:\n%s", fixes, got)
+			}
+			if built, _ := os.ReadFile(w.dir + "/built"); !strings.Contains(string(built), b+"\n") {
+				t.Errorf("built %q, want %s once #5 is left for dk:\n%s", built, b, got)
 			}
 		})
 	}
