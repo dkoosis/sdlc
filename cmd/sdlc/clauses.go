@@ -50,6 +50,31 @@ func unticked(boxes []string, b bead) []string {
 // sweep reads (mergedPRs).
 const waitsKey = "waits_for"
 
+// waitsSince is the bead metadata that dates waitsKey: a bead closed since
+// and open again is in another round (freeReopened).
+const waitsSince = "waits_since"
+
+// freeReopened ends the wait of each bead of open that was closed after the
+// wait began and is open again, so its next round can be built, and says
+// whether it ended one. bd keeps metadata through a close and a reopening.
+// A wait it cannot end stands until the next call.
+func freeReopened(ctx context.Context, open []bead) bool {
+	freed := false
+	for i := range open {
+		b := &open[i]
+		since, _ := b.Metadata[waitsSince].(string)
+		at, err := time.Parse(time.RFC3339, since)
+		if waitsFor(*b) == "" || err != nil || !reopened(ctx, b.ID, at) {
+			continue
+		}
+		if _, err := command(ctx, "bd", "update", b.ID, "--unset-metadata", waitsKey, "--unset-metadata", waitsSince); err == nil {
+			delete(b.Metadata, waitsKey)
+			freed = true
+		}
+	}
+	return freed
+}
+
 // waitsFor is those clauses of b, "" for none.
 func waitsFor(b bead) string {
 	s, _ := b.Metadata[waitsKey].(string)

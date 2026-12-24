@@ -206,6 +206,17 @@ func TestScenarioMergeKeepsBeadOverUntickedClause(t *testing.T) {
 	if got, _ := w.sdlc("", "sweep"); !strings.Contains(got, "closed "+bead+": #8 merged\n") || strings.Contains(got, "stays open") || !closed() {
 		t.Errorf("a newer PR with every clause ticked did not close %s:\n%s", bead, got)
 	}
+
+	// reopened for another round, it waits for that clause no more
+	w.bd("reopen", bead)
+	w.write("gh/pr-list-merged", "[]")
+	w.write("built", "")
+	got, _ := w.sdlc("", "sweep")
+	built, err := os.ReadFile(filepath.Join(w.dir, "built"))
+	must(t, err)
+	if string(built) != bead+"\n" || strings.Contains(got, "stays open") {
+		t.Errorf("the sweep built %q, want %s, reopened:\n%s", built, bead, got)
+	}
 }
 
 // sdlc merge runs no replay, so it lands a PR whose bead names one only

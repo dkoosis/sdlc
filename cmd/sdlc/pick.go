@@ -69,6 +69,7 @@ func closeMergedBeads(ctx context.Context, id string) (said []string, unclosed m
 			return !slices.ContainsFunc(closes(p.Body), func(c string) bool { return in[c] })
 		})
 	}
+	freeReopened(ctx, open)
 	said, kept, ok := closeMerged(ctx, merged, open)
 	unclosed = map[string]bool{}
 	maps.Copy(unclosed, kept)

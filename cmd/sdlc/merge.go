@@ -807,12 +807,11 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 		}
 	}
 	if waits != "" {
-		note := p.name() + " merged with this unticked, so the bead stays open: " + waits + "\n\nClose the bead once that is true. No sweep builds it meanwhile; to have one build it again, close and reopen it, then: " +
-			"bd update " + id + " --unset-metadata " + waitsKey
+		note := p.name() + " merged with this unticked, so the bead stays open: " + waits + "\n\nClose the bead once that is true. No sweep builds it meanwhile; to have one build it again, close it and reopen it."
 		if _, err := bd("comments", "add", id, note); err != nil {
 			return qs, "", err
 		}
-		end := []string{"update", id, "--set-metadata", waitsKey + "=" + waits}
+		end := []string{"update", id, "--set-metadata", waitsKey + "=" + waits, "--set-metadata", waitsSince + "=" + time.Now().UTC().Format(time.RFC3339)}
 		if claimant != "" { // bd takes a claim's end only in the claimant's name
 			end = append([]string{"--actor", claimant}, append(end, "--assignee", "")...)
 		}
