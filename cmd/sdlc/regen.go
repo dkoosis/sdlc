@@ -44,6 +44,11 @@ func (s Sweep) regenerate(ctx context.Context, out io.Writer, p pr, dir string) 
 	if err != nil || err2 != nil || old != pushed || p.Head != "" && p.Head != old {
 		return false, nil // commits not pushed, or pushed since GitHub was read, are a builder's to judge
 	}
+	// a rebase leaves merge commits out: one that holds more than git's own
+	// clean merge, as update-branch makes, would lose that edit
+	if edits, err := command(ctx, "git", "-C", dir, "log", "--merges", "--remerge-diff", "--format=", "refs/remotes/origin/"+branchMain+"..HEAD"); err != nil || edits != "" {
+		return false, nil
+	}
 	tmp, remove, err := lockedWorktree(ctx, "sdlc-regen-", old)
 	if err != nil {
 		return false, nil // a builder needs no second worktree
@@ -84,8 +89,9 @@ func (s Sweep) regenerate(ctx context.Context, out io.Writer, p pr, dir string) 
 // it runs the make targets of the files in conflict, their output to log, and
 // goes on. It returns the files it rebuilt, or why it stopped for good.
 func (s Sweep) rebaseGenerated(ctx context.Context, dir, log string) (rebuilt []string, err error) {
+	// GIT_EDITOR, as the sweep's own may be set, comes before core.editor
 	git := func(args ...string) (string, error) {
-		return command(ctx, "git", append([]string{"-C", dir, "-c", "core.editor=true"}, args...)...)
+		return command(ctx, "env", append([]string{"GIT_EDITOR=true", "git", "-C", dir}, args...)...)
 	}
 	_ = os.MkdirAll(filepath.Dir(log), 0o755) // Create says why if it failed
 	f, err := os.Create(log)

@@ -746,10 +746,13 @@ func TestScenarioSweepRebuildsGeneratedFiles(t *testing.T) {
 	const attrs, regen = "gen.lock sdlc-regen=lock\nnew.lock sdlc-regen=lock\n", "cat src/* > gen.lock; cp gen.lock new.lock"
 	for name, c := range map[string]struct {
 		attrs, target, ci string
-		source            bool // main changes a source feat changes too
+		source            bool   // main changes a source feat changes too
+		merge             string // feat holds a merge of main: clean, or edited by hand
 		want              string
 	}{
 		"regenerated":      {attrs: attrs, target: regen, ci: "SUCCESS", want: "#5 feat: x: rebasing it onto main\n#5: rebased and pushed with no builder; rebuilt gen.lock\n#5 feat: x: merged\n"},
+		"clean merge":      {attrs: attrs, target: regen, ci: "SUCCESS", merge: "clean", want: "#5 feat: x: rebasing it onto main\n#5: rebased and pushed with no builder; rebuilt gen.lock\n#5 feat: x: merged\n"},
+		"edited merge":     {attrs: attrs, target: regen, merge: "edited"},
 		"CI then fails":    {attrs: attrs, target: regen, ci: "FAILURE", want: "#5 feat: x: rebasing it onto main\n#5: rebased and pushed with no builder; rebuilt gen.lock\n#5 feat: x: fixing its CI\n"},
 		"not marked":       {attrs: "gen.lock sdlc-regen\n", target: regen},
 		"another file":     {attrs: attrs, target: regen, source: true},
@@ -760,6 +763,7 @@ func TestScenarioSweepRebuildsGeneratedFiles(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
+			w.env = append(w.env, "GIT_EDITOR=false") // dk's editor may be set where the sweep runs
 			w.epic()
 			commit := func(files ...string) {
 				for i := 0; i < len(files); i += 2 {
@@ -773,6 +777,17 @@ func TestScenarioSweepRebuildsGeneratedFiles(t *testing.T) {
 			w.git("switch", "-q", "-c", "feat")
 			commit("src/b", "b\n", "gen.lock", "a\nb\n") // each of the two conflicts
 			commit("src/c", "c\n", "gen.lock", "a\nb\nc\n")
+			if c.merge != "" {
+				w.git("switch", "-q", "main")
+				commit("notes", "main\n")
+				w.git("switch", "-q", "feat")
+				w.git("merge", "-q", "--no-ff", "--no-commit", "main")
+				if c.merge == "edited" {
+					w.write("work/src/kept", "k\n")
+				}
+				w.git("add", "-A")
+				w.git("commit", "-q", "-m", "merge main")
+			}
 			w.git("push", "-q", "-u", "origin", "feat")
 			old := w.git("rev-parse", "HEAD")
 			w.git("switch", "-q", "main")
