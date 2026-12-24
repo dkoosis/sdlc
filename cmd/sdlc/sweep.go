@@ -1239,7 +1239,7 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 			// a PR that came to wait on dk since the opening pass is left
 			// for him here, so it frees its epic's other beads (busyEpics)
 			// and the next pass builds them; once a head, as seen says
-			left := "left for dk: " + why
+			left := "left for dk: " + why + p.onceDKSays(threads)
 			seen[key] = left
 			rescued(closes(p.Body)...)
 			if err := write(out, head+left+"\n"); err != nil {
@@ -1372,6 +1372,12 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 			}
 			if strings.HasPrefix(line, "#"+n+" ") {
 				said = strings.TrimSpace(strings.TrimPrefix(line, "#"+n+" "+p.Title+": "))
+				// sdlc merge takes a bare number, so run here it would act on this repo's #n
+				// the last one is the command's: a reason may hold the same words
+				if at := strings.LastIndex(said, onceHeSays); at >= 0 {
+					at += len(onceHeSays)
+					said = said[:at] + "cd '" + strings.ReplaceAll(dir, "'", `'\''`) + "' && " + said[at:]
+				}
 			}
 		}
 		// its merge may fail after GitHub merged it, when a later step of
@@ -2251,9 +2257,13 @@ func heldLocally(ctx context.Context, p pr) string {
 // sweepStep is what a sweep does with what p waits on (waitsOn), as
 // waitRules says: merge it, ask bot b, wait, bring it up to main, fix it,
 // skip a draft, or leave it for dk. A builder rebases a conflict, fixes
-// failing CI and answers a bot's findings.
+// failing CI and answers a bot's findings. The why of a PR that waits for
+// dk ends with the command that releases it.
 func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bot, why string) {
 	w, b, why := waitsOn(p, threads, benched)
+	if w == onDK {
+		why += p.onceDKSays(threads)
+	}
 	return waitRules[w].sweep, b, why
 }
 
