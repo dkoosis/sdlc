@@ -19,8 +19,8 @@ func actionsUsage(net float64) string {
 	return fmt.Sprintf(`{"usageItems":[{"product":"actions","grossAmount":90,"netAmount":30},{"product":"actions","netAmount":%g},{"product":"copilot","netAmount":45}]}`, net-30)
 }
 
-// With a fifth of an organization's hard-stop Actions budget left, the sweep
-// builds a bead; once less is left it starts no other, prints the spend and
+// With any of an organization's hard-stop Actions budget left, the sweep
+// builds a bead; once it is spent it starts no other, prints the spend and
 // the limit, and still waits for its open PR's CI and merges it, and a later
 // read of the budget that fails starts none either (sdlc-s44y).
 // Every other scenario's sweep builds with a budget it cannot read.
@@ -29,8 +29,8 @@ func TestScenarioSweepActionsBudget(t *testing.T) {
 	w.epic()
 	w.bd("create", "Two", "--silent")
 	w.write("gh/budgets", hardBudget)
-	w.write("gh/usage", actionsUsage(40))
-	w.write("gh/usage-after", actionsUsage(40.5))
+	w.write("gh/usage", actionsUsage(49.5))
+	w.write("gh/usage-after", actionsUsage(50))
 	w.script("claude", noPlugins+`echo x >> "$WORLD/built"; mv "$WORLD/gh/usage-after" "$WORLD/gh/usage"`)
 	// an open PR no bead waits on, its CI still running until the sweep has stopped building
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
@@ -43,7 +43,7 @@ func TestScenarioSweepActionsBudget(t *testing.T) {
 	if built, _ := os.ReadFile(w.dir + "/built"); err != nil || string(built) != "x\n" {
 		t.Errorf("want one builder run, got %q: %v\n%s", built, err, got)
 	}
-	why := "$40.50 spent of the organization's $50.00 GitHub Actions budget this month: "
+	why := "$50.00 spent of the organization's $50.00 GitHub Actions budget this month: "
 	said, merged, last := strings.Index(got, "next bead: not started: "+why), strings.Index(got, "#5 feat: x: merged"), strings.LastIndex(got, "\nno bead built: "+why)
 	if said < 0 || merged < said || last < merged {
 		t.Errorf("want the spend and limit, then #5 merged, then the spend as its last line:\n%s", got)
@@ -55,7 +55,7 @@ func TestScenarioSweepActionsBudgetTimesUp(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
 	w.write("gh/budgets", hardBudget)
-	w.write("gh/usage", actionsUsage(40.5))
+	w.write("gh/usage", actionsUsage(50))
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", strings.Replace(pull(5, ""), `{"status":"COMPLETED","conclusion":"SUCCESS"}`, `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, 1))
 	// its CI's first read hangs until -t has passed
@@ -63,15 +63,15 @@ func TestScenarioSweepActionsBudgetTimesUp(t *testing.T) {
 echo '[{"name":"check","bucket":"pass"}]'; exit 0;; esac
 `+fakes["gh"])
 	got, err := w.sdlc("", "sweep", "-t", "15s", "--replay", "15s")
-	if err != nil || !strings.Contains(got, "#5 feat: x: waiting for its CI") || !strings.Contains(got[strings.LastIndex(got, "\n")+1:], "time's up: no bead built: $40.50 spent of the organization's $50.00") {
+	if err != nil || !strings.Contains(got, "#5 feat: x: waiting for its CI") || !strings.Contains(got[strings.LastIndex(got, "\n")+1:], "time's up: no bead built: $50.00 spent of the organization's $50.00") {
 		t.Errorf("want the spend as the last line: %v\n%s", err, got)
 	}
 }
 
-// Only GitHub's answer for an organization's hard-stop Actions budget with
-// under a fifth left stops a bead. It parses GitHub's JSON, so it is tested
+// Only GitHub's answer for an organization's hard-stop Actions budget, all of
+// it spent, stops a bead. It parses GitHub's JSON, so it is tested
 // here, not by a sweep for each answer.
-func TestActionsNearlySpent(t *testing.T) {
+func TestActionsSpent(t *testing.T) {
 	dir := t.TempDir()
 	fakeBins(t, dir+"/bin", map[string]string{"gh": fakes["gh"]})
 	t.Setenv("WORLD", dir)
@@ -81,14 +81,14 @@ func TestActionsNearlySpent(t *testing.T) {
 		name, budgets, usage string
 		stops                bool
 	}{
-		{"under a fifth left", hardBudget, actionsUsage(40.5), true},
-		{"all of it spent", hardBudget, actionsUsage(51), true},
-		{"a fifth left", hardBudget, actionsUsage(40), false},
-		{"not a hard stop", with(`"prevent_further_usage":true`, `"prevent_further_usage":false`), actionsUsage(45), false},
-		{"one repo's budget", with(`"organization"`, `"repository"`), actionsUsage(45), false},
-		{"no Actions budget", with(`"actions"`, `"codespaces"`), actionsUsage(45), false},
-		{"a budget of $0", with(`"budget_amount":50`, `"budget_amount":0`), actionsUsage(45), false},
-		{"a person's repo, or no right to read it", "", actionsUsage(45), false},
+		{"all of it spent", hardBudget, actionsUsage(50), true},
+		{"overspent", hardBudget, actionsUsage(51), true},
+		{"a little left", hardBudget, actionsUsage(49.5), false},
+		{"not a hard stop", with(`"prevent_further_usage":true`, `"prevent_further_usage":false`), actionsUsage(55), false},
+		{"one repo's budget", with(`"organization"`, `"repository"`), actionsUsage(55), false},
+		{"no Actions budget", with(`"actions"`, `"codespaces"`), actionsUsage(55), false},
+		{"a budget of $0", with(`"budget_amount":50`, `"budget_amount":0`), actionsUsage(55), false},
+		{"a person's repo, or no right to read it", "", actionsUsage(55), false},
 		{"spend not readable", hardBudget, "", false},
 	} {
 		for f, s := range map[string]string{"/gh/budgets": tc.budgets, "/gh/usage": tc.usage} {
@@ -97,13 +97,13 @@ func TestActionsNearlySpent(t *testing.T) {
 				must(t, os.WriteFile(dir+f, []byte(s), 0o644))
 			}
 		}
-		if why := actionsNearlySpent(t.Context(), ""); (why != "") != tc.stops {
+		if why := actionsSpent(t.Context(), ""); (why != "") != tc.stops {
 			t.Errorf("%s: got %q, want it to stop a bead: %v", tc.name, why, tc.stops)
 		}
 		// a failed read keeps an earlier read's stop; a budget raised, removed or made soft lifts it
 		unread := tc.budgets == "" || tc.usage == ""
-		if why := actionsNearlySpent(t.Context(), "was"); (why != "") != (tc.stops || unread) {
-			t.Errorf("%s, once nearly spent: got %q", tc.name, why)
+		if why := actionsSpent(t.Context(), "was"); (why != "") != (tc.stops || unread) {
+			t.Errorf("%s, once spent: got %q", tc.name, why)
 		}
 	}
 }

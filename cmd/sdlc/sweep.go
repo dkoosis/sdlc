@@ -735,7 +735,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		overBudget := ""
 		if ok {
 			said := s.status.Budget != ""
-			overBudget = actionsNearlySpent(ctx, s.status.Budget)
+			overBudget = actionsSpent(ctx, s.status.Budget)
 			s.status.set(func() { s.status.Budget = overBudget; s.status.save() })
 			if overBudget != "" && !said { // now, as the open PRs may take an hour yet
 				if err := write(out, "next bead: not started: "+overBudget+"\n"); err != nil {
