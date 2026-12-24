@@ -1153,7 +1153,8 @@ func (l *syncWriter) Write(p []byte) (int, error) {
 // awaitPRs sees to each open PR a skipped bead waits on, or the sweep
 // shipped, so it merges and the bead is built in this sweep. It waits, up to --replay and what -t has
 // left, for CI that runs (sdlc-8cc3), once for each head, so a hung check is
-// not waited on again; it gives a PR the sweep can act on (failing CI, a
+// not waited on again, and for each bot asked, until it is overdue
+// (sdlc-9uri); it gives a PR the sweep can act on (failing CI, a
 // finding, a conflict, a merge) its step, once for each head and step
 // (sdlc-1ilk), when the PR is the sweep's own. PRs it would merge anyway it
 // lands on one CI run first (batch), as a batch the opening pass left to its
@@ -1223,7 +1224,9 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 				w, do, ci = onRunning, sweepWait, true
 			}
 		}
-		key := p.Head + "#" + strconv.Itoa(n) + " " + do
+		// b is the bot asked or waited on, so neither the CI's wait nor
+		// another bot's passes for this one's (sdlc-9uri)
+		key := p.Head + "#" + strconv.Itoa(n) + " " + do + " " + b.name
 		// a fix past its rounds goes to sweepPR, which triages it once (R48)
 		switch said, ok := seen[key]; {
 		case ok:
@@ -1253,7 +1256,7 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 		if ci {
 			limit := s.ciLimit()
 			if limit <= 0 {
-				stuck = append(stuck, head+"no time left to wait for its CI: "+why)
+				stuck = append(stuck, head+"no time left to wait: "+why)
 				continue
 			}
 			if w == onBot {

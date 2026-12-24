@@ -1530,6 +1530,51 @@ cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8
 	}
 }
 
+// A sweep that waited for the CI of a PR it shipped, then asked a bot for a
+// review, waits for that bot too: past its limit unanswered, the same run
+// asks the next bot free, or merges the PR when none is left (sdlc-9uri).
+func TestScenarioSweepWaitsOutSilentBotAfterCI(t *testing.T) {
+	for name, tc := range map[string]struct{ benched, want string }{
+		"no other bot is free": {"copilot\t2999-10-21\n", "^cubic\n$"},
+		"the next bot is free": {"", "^(cubic\ncopilot|copilot\ncubic)\n$"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.write("state/sdlc/benched.tsv", tc.benched)
+			w.write("gh/rating", "medium: it changes 1160 lines of code\n")
+			w.write("gh/pr-list-open", `[]`)
+			w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
+			passed := strings.Replace(pullMedium(8, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), `"feat"`, `"`+bead+`-it"`, 1)
+			passed = strings.Replace(passed, green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+			w.write("gh/pr-view-green", passed)
+			w.write("gh/pr-view-built", strings.Replace(passed, `{"status":"COMPLETED","conclusion":"SUCCESS"}`, `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, 1))
+			w.script("claude", noPlugins+`git switch -q -c `+bead+`-it
+git commit -q --allow-empty -m built
+git push -q -u origin `+bead+`-it
+cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8
+`)
+			// each ask is dated 15s short of overdue, so the wait for the bot is short
+			w.script("gh", fmt.Sprintf(`v="$WORLD/gh/pr-view-8"; at() { jq -rn 'now - %d | floor | todate'; }
+case "$*" in "pr checks 8 --json name,bucket") cp "$WORLD/gh/pr-view-green" "$v";;
+"pr comment 8 --body %s"*) echo cubic >> "$WORLD/asked"; jq -c --arg at "$(at)" '.comments=[{body:"%[2]s",createdAt:$at}]' "$v" > "$v.n" && mv "$v.n" "$v";;
+"pr edit 8 --add-reviewer"*) echo copilot >> "$WORLD/asked"; at > "$WORLD/gh/requested"; jq -c '.reviewRequests=[{login:"%s"}]' "$v" > "$v.n" && mv "$v.n" "$v";;
+"pr merge 8"*) echo '[]' > "$WORLD/gh/pr-list-open";; esac
+`, int((overdue-15*time.Second).Seconds()), cubic.ask, copilot.login)+fakes["gh"])
+			got, err := w.sdlc("", "sweep")
+			raw, _ := os.ReadFile(w.dir + "/asked")
+			if err != nil || !regexp.MustCompile(tc.want).Match(raw) {
+				t.Fatalf("asked %q, want %s; got %v\n%s", raw, tc.want, err, got)
+			}
+			asks := regexp.MustCompile(`(\w+)\n`).ReplaceAllString(string(raw), `#8 feat: x: asked $1: [^\n]*\n#8 feat: x: waiting for $1's review, limit [\d.]+m?s\n`)
+			want := `#8 feat: x: waiting for its CI, limit 1h0m0s\n` + asks + `#8 feat: x: merged\nno bead left to build`
+			if !regexp.MustCompile(want).MatchString(got) {
+				t.Errorf("got\n%s\nwant\n%s", got, want)
+			}
+		})
+	}
+}
+
 // A finding on a PR the sweep shipped that two rounds leave unanswered is
 // left for dk for the rest of the sweep: the next bead built does not give
 // the builder two more rounds on it.
