@@ -514,8 +514,7 @@ func workLines(r statusReads) []string {
 	if e, ok := bs.epic(); ok {
 		st = epicState("", e, bs)
 	}
-	st.all, st.unclosed = bs.all, r.unclosed
-	st.due = r.due
+	st.all, st.unclosed, st.due = bs.all, r.unclosed, r.due
 	p := newPicks(st, bs.ready, slices.Concat(r.open, r.elsewhere), st.unclosed, bs.all)
 	var lines []string
 	named := map[string]bool{}
