@@ -295,7 +295,7 @@ case "$1 $2" in
 "run view") f=run-view-$3;;
 "run rerun") [ ! -e "$WORLD/gh/rerun-fails" ]; exit;;
 "api --method") cat >> "$WORLD/gh/posted"; echo >> "$WORLD/gh/posted"; n=${4#*/pulls/}; n=${n%%/*}; [ -e "$WORLD/gh/pr-view-$n.posted" ] && mv "$WORLD/gh/pr-view-$n.posted" "$WORLD/gh/pr-view-$n"; exit 0;;
-"api graphql") f=threads; case "$*" in *authoredDate*) n="[:1]"; case "$*" in *"commits(last: 1)"*) n="[-1:]";; esac; jq -c '[{data:{search:{nodes:[.[]|select(.mergedAt)|{mergedAt,commits:{nodes:[(.commits // [.mergedAt])'"$n"'[]|{commit:{authoredDate:.}}]}}]}}}]' "$WORLD/gh/pr-list-merged" 2>/dev/null || echo '[]'; exit 0;; *ReviewRequestedEvent*) f=requested;; *is:merged*-repo:*) f=elsewhere-merged;; *-repo:*) f=elsewhere;; *user:*is:merged*) f=merged-named;; *"search("*) f=merged-threads;; esac
+"api graphql") f=threads; case "$*" in *authoredDate*) n="[:1]"; case "$*" in *"commits(last: 1)"*) n="[-1:]";; esac; jq -c '[{data:{search:{nodes:[.[]|select(.mergedAt)|{mergedAt,commits:{nodes:[(.commits // [.mergedAt])'"$n"'[]|{commit:{authoredDate:.}}]}}]}}}]' "$WORLD/gh/pr-list-merged" 2>/dev/null || echo '[]'; exit 0;; *ReviewRequestedEvent*) f=requested;; *is:merged*"author:@me -user:{owner}"*) f=foreign-merged;; *"author:@me -user:{owner}"*) f=foreign;; *is:merged*-repo:*) f=elsewhere-merged;; *-repo:*) f=elsewhere;; *user:*is:merged*) f=merged-named;; *"search("*) f=merged-threads;; esac
   [ $f = elsewhere ] && [ -e "$WORLD/gh/elsewhere-2s" ] && sleep 2
   [ $f = elsewhere ] && [ -e "$WORLD/gh/elsewhere-slow" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; }
   [ $f = threads ] && [ -e "$WORLD/gh/threads-hang" ] && sleep 30; [ $f = threads ] && [ -e "$WORLD/gh/threads-fails" ] && { echo 'HTTP 502' >&2; exit 1; };;
@@ -422,6 +422,8 @@ func newWorld(t *testing.T) *world {
 	w.write("gh/merged-threads", `[]`)
 	w.write("gh/elsewhere", `[]`)
 	w.write("gh/elsewhere-merged", `[]`)
+	w.write("gh/foreign", `[]`)
+	w.write("gh/foreign-merged", `[]`)
 	w.write("north-star.md", "---\nkind: project/north-star\nproject: work\n---\n★ **the work ships**\n")
 	w.write("state/sdlc/rotation", "cubic\ncopilot\n") // the bots take turns, so the rules for turns stay tested
 	w.must(dir, "git", "init", "-q", "--bare", "origin.git")
