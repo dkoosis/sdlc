@@ -49,8 +49,10 @@ func TestScenarioStatus(t *testing.T) {
 		`{"id":"ex-e.16","title":"notes variant B","status":"closed","parent":"ex-e","issue_type":"task","created_at":"2026-11-01T00:00:16Z","close_reason":"sdlc health closed ex-e.16: no variant moved the measure"}`,
 		`{"id":"ex-e.17","title":"which notes store?","status":"closed","parent":"ex-e","issue_type":"task","created_at":"2026-11-01T00:00:17Z","close_reason":"hold ended: PR #9 merged"}`,
 		`{"id":"ox-1","title":"another epic's bead","status":"open","issue_type":"task"}`,
-		`{"id":"ox-2","title":"a bead whose question waits","status":"open","issue_type":"task"}`,
+		`{"id":"ox-2","title":"a bead whose question waits","status":"open","issue_type":"feature"}`,
 		`{"id":"ox-2.1","title":"which store?","status":"open","parent":"ox-2","issue_type":"task","labels":["needs-dk"]}`,
+		`{"id":"ox-2.1.1","title":"the stores are compared","status":"closed","parent":"ox-2.1","issue_type":"task","close_reason":"posted the comparison"}`,
+		`{"id":"ox-2.2","title":"which format?","status":"closed","parent":"ox-2","issue_type":"task","labels":["needs-dk"],"close_reason":"dk: JSON"}`,
 	}, ",")+"]")
 	w.write("bd/ready", `[{"id":"ex-e.2"},{"id":"ex-e.4"},{"id":"ox-1"},{"id":"ox-2"}]`)
 	w.write("bd/blocked", `[{"id":"ex-e.7","blocked_by":["ex-e.6"]}]`)
@@ -101,10 +103,22 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 			t.Errorf("sdlc status asked %s to write (%q):\n%s", name, m, c.log)
 		}
 	}
-	// a bead's id is refused; a bead's branch in the main checkout counts
-	if got, err := w.sdlc("", "status", "ex-e.6"); err == nil || !strings.Contains(got, "not an epic") {
-		t.Errorf("sdlc status ex-e.6: %v\n%s", err, got)
+	// a task's or feature's id prints its own line in an epic's words, then
+	// each bead beneath it, its work not on GitHub and its runs (sdlc-rn7a)
+	for id, want := range map[string]string{
+		"ex-e.1": "ex-e.1 note saves to disk: landed as #11\n1 run, $1.00 so far",
+		"ex-e.3": "ex-e.3 note title is trimmed: building\nnot on GitHub: " + branch + ": 2 commits, 1 uncommitted file\n0 runs, $0.00 so far",
+		"ex-e.4": "ex-e.4 note body keeps line breaks: stopped at the time limit, 1 of 2\n2 runs, $1.00 so far",
+		"ox-2":   "ox-2 a bead whose question waits: waiting on dk\nox-2.1 which store?: waiting on dk\nox-2.1.1 the stores are compared: landed with no PR: posted the comparison\nox-2.2 which format?: landed with no PR: dk: JSON\n0 runs, $0.00 so far",
+	} {
+		if got, err := w.sdlc("", "status", id); err != nil || got != want {
+			t.Errorf("sdlc status %s: %v\n%s\nwant\n%s", id, err, got, want)
+		}
 	}
+	if got, err := w.sdlc("", "status", "--help"); err != nil || !strings.Contains(strings.Join(strings.Fields(got), " "), "Any bead's id") {
+		t.Errorf("the help does not say the id may be any bead's: %v\n%s", err, got)
+	}
+	// a bead's branch in the main checkout counts
 	w.git("switch", "-q", "-c", "ex-e.8-note-tags-show")
 	w.git("commit", "-q", "--allow-empty", "-m", "tags")
 	if got, err := w.sdlc("", "status", "ex-e"); err != nil || !strings.Contains(got, "\nnot on GitHub: ex-e.8-note-tags-show: 1 commit") {
@@ -159,9 +173,9 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	// a needs-dk bead that recommends a cut is flagged until a skeptic has
 	// read its evidence: a Skeptic line in its description
 	all, _ = os.ReadFile(w.dir + "/bd/all")
-	cut := `,{"id":"ox-2.2","title":"keep the garden phases?","status":"open","parent":"ox-2","issue_type":"task","labels":["needs-dk"],"description":"keep or stop; I recommend we disable them: they fail most nights"}]`
+	cut := `,{"id":"ox-2.3","title":"keep the garden phases?","status":"open","parent":"ox-2","issue_type":"task","labels":["needs-dk"],"description":"keep or stop; I recommend we disable them: they fail most nights"}]`
 	w.write("bd/all", strings.TrimSuffix(string(all), "]")+cut)
-	if got, err := w.sdlc("", "status"); err != nil || !strings.Contains(got, "\nunchecked cut: ox-2.2 keep the garden phases?: no Skeptic line, so no skeptic has read its evidence at the source") || strings.Contains(got, "unchecked cut: ox-2.1") {
+	if got, err := w.sdlc("", "status"); err != nil || !strings.Contains(got, "\nunchecked cut: ox-2.3 keep the garden phases?: no Skeptic line, so no skeptic has read its evidence at the source") || strings.Contains(got, "unchecked cut: ox-2.1") {
 		t.Errorf("sdlc status with a cut no skeptic read: %v\n%s", err, got)
 	}
 	w.write("bd/all", strings.TrimSuffix(string(all), "]")+strings.Replace(cut, `most nights"`, `most nights\nSkeptic: stood, read garden.jsonl, confidence 80%"`, 1))
@@ -169,7 +183,7 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 		t.Errorf("sdlc status flags a cut whose skeptic let it stand: %v\n%s", err, got)
 	}
 	w.write("bd/all", strings.TrimSuffix(string(all), "]")+strings.Replace(cut, `most nights"`, `most nights\nSkeptic: stood, read the bead, confidence 60%\nSkeptic: Fell, read garden.jsonl: every failure is one expired login, confidence 90%"`, 1))
-	if got, err := w.sdlc("", "status"); err != nil || !strings.Contains(got, "\nunchecked cut: ox-2.2 keep the garden phases?: its skeptic says it fell, so it is not sent") {
+	if got, err := w.sdlc("", "status"); err != nil || !strings.Contains(got, "\nunchecked cut: ox-2.3 keep the garden phases?: its skeptic says it fell, so it is not sent") {
 		t.Errorf("sdlc status with a cut whose skeptic says it fell: %v\n%s", err, got)
 	}
 	w.write("bd/all", string(all))

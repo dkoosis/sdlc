@@ -18,12 +18,13 @@ import (
 	"time"
 )
 
-// Status says where an epic stands, in plain words, and changes nothing
-// (R47): each of its beads, its work not on GitHub and what its runs cost.
+// Status says where a bead stands, in plain words, and changes nothing
+// (R47): an epic's beads, or any other bead's own state and its children's,
+// then its work not on GitHub and what its runs cost.
 // With no id it says where the repo stands (repoStatus). It reads open PRs
 // itself, not with openPRs, whose rating posts a status.
 type Status struct {
-	ID      string `arg:"" optional:"" help:"The epic's id; with none, the repo: the running sweep's bead and step, its pid and output file, the beads the next sweep builds, those it skips or that are held, each with why, and the open PRs."`
+	ID      string `arg:"" optional:"" help:"Any bead's id, an epic's or not; with none, the repo: the running sweep's bead and step, its pid and output file, the beads the next sweep builds, those it skips or that are held, each with why, and the open PRs."`
 	Verbose bool   `short:"v" help:"With no id, the last health run's every line, with its ids and measure names, after the plain health note."`
 	Due     bool   `help:"Only what open work is owed, across every repo under ~/Projects/*/*, oldest first: each bet whose reading is due within 2 days, and each stalled bead."`
 	Count   bool   `help:"With --due, one number: the bets past their date and the stalled beads."`
@@ -91,9 +92,9 @@ func lateLines(what string, lates ...string) string {
 	return lines.String()
 }
 
-// readStatus reads them for epic, or for the repo when it is "". What needs
+// readStatus reads them for the bead id, or for the repo when it is "". What needs
 // one read's answer follows it at once, so another that hangs costs it no time.
-func readStatus(ctx context.Context, epic string) (r statusReads, err error) {
+func readStatus(ctx context.Context, id string) (r statusReads, err error) {
 	var wg sync.WaitGroup
 	var allErr, readyErr, openErr error
 	allRead := make(chan struct{})
@@ -104,7 +105,7 @@ func readStatus(ctx context.Context, epic string) (r statusReads, err error) {
 			return err
 		})
 	})
-	if epic == "" {
+	if id == "" {
 		wg.Go(func() {
 			if <-allRead; allErr == nil && r.allLate == "" { // else a proposal a bead cites would read as new
 				r.proposals = proposals(ctx, r.bs.all)
@@ -147,7 +148,7 @@ func readStatus(ctx context.Context, epic string) (r statusReads, err error) {
 		r.openLate, openErr = inTime(ctx, "gh pr list", func(ctx context.Context) error {
 			return ghJSON(ctx, &r.open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body,headRefOid,statusCheckRollup")
 		})
-		if epic == "" {
+		if id == "" {
 			r.gates = gateReasons(ctx, r.open)
 		}
 	})
@@ -179,11 +180,12 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 	if s.ID == "" {
 		return repoStatus(ctx, common, out, s.Verbose)
 	}
-	return s.epic(ctx, out)
+	return s.bead(ctx, out)
 }
 
-// epic says where the epic s.ID stands.
-func (s Status) epic(ctx context.Context, out io.Writer) error {
+// bead says where the bead s.ID stands: an epic by a count of its beads
+// landed and a line for each, any other by its own line, then its children's.
+func (s Status) bead(ctx context.Context, out io.Writer) error {
 	f := facts{ready: map[string]bool{}, blocked: map[string][]string{}, alone: map[string]beadRead{}, notes: map[string]string{}}
 	var blocked []struct {
 		ID string   `json:"id"`
@@ -209,9 +211,6 @@ func (s Status) epic(ctx context.Context, out io.Writer) error {
 		late, err := inTime(ctx, "bd show", func(ctx context.Context) error { return bdJSON(ctx, &[]bead{}, "show", s.ID) })
 		return errors.Join(write(out, lateLines(s.ID, late)), err)
 	}
-	if e := indexBeads(bs.all)[s.ID]; e.Type != typeEpic {
-		return fmt.Errorf("%s is a %s, not an epic: bd show %s says where it stands", s.ID, e.Type, s.ID)
-	}
 	f.byID, f.open, f.dkChild = indexBeads(bs.all), r.open, dkChildren(bs.all)
 	for _, b := range blocked {
 		f.blocked[b.ID] = b.By
@@ -219,10 +218,15 @@ func (s Status) epic(ctx context.Context, out io.Writer) error {
 	for i := range bs.ready {
 		f.ready[bs.ready[i].ID] = true
 	}
-	var mine []bead
+	e := f.byID[s.ID]
+	isEpic := e.Type == typeEpic
+	if !isEpic {
+		in = withChildren(bs.all, s.ID)
+	}
+	var mine []bead // an epic's beads but dk's answered questions; any other bead and all beneath it
 	for i := range bs.all {
 		b := bs.all[i]
-		if in[b.ID] && b.ID != s.ID && (!needsDK(b) || b.Status != statusClosed) {
+		if in[b.ID] && (!isEpic || b.ID != s.ID && (!needsDK(b) || b.Status != statusClosed)) {
 			mine = append(mine, b)
 		}
 	}
@@ -250,7 +254,7 @@ func (s Status) epic(ctx context.Context, out io.Writer) error {
 	})
 	wg.Go(func() { f.gates = gateReasons(ctx, f.open) })
 	wg.Wait()
-	lines, landed := []string{}, 0
+	head, lines, landed := "", []string{}, 0
 	if f.refsLate != "" {
 		lines = append(lines, "branches: "+f.refsLate)
 	}
@@ -263,16 +267,38 @@ func (s Status) epic(ctx context.Context, out io.Writer) error {
 		if strings.HasPrefix(st, "landed") {
 			landed++
 		}
-		lines = append(lines, b.ID+" "+b.Title+": "+st)
+		line := b.ID + " " + b.Title + ": " + st
+		if b.ID == s.ID {
+			head = line
+			continue
+		}
+		lines = append(lines, line)
 	}
 	lines = append(lines, stranded...)
 	n, cost := runsOf(in, s.ID)
-	e := indexBeads(bs.all)[s.ID]
-	head := fmt.Sprintf("%s %s: %d of %d landed, %d runs, $%.2f so far", e.ID, e.Title, landed, len(mine), n, cost)
+	if isEpic {
+		head = fmt.Sprintf("%s %s: %d of %d landed, %d runs, $%.2f so far", e.ID, e.Title, landed, len(mine), n, cost)
+	} else {
+		lines = append(lines, fmt.Sprintf("%s, $%.2f so far", plural(n, "run"), cost))
+	}
 	if w := wordsWait(s.ID, bs.all); w != "" {
 		lines = append([]string{w}, lines...)
 	}
 	return write(out, strings.Join(append([]string{head}, lines...), "\n")+"\n")
+}
+
+// withChildren is id and every bead beneath it, at any depth.
+func withChildren(all []bead, id string) map[string]bool {
+	in := map[string]bool{id: true}
+	for grew := true; grew; {
+		grew = false
+		for i := range all {
+			if b := &all[i]; in[b.Parent] && !in[b.ID] {
+				in[b.ID], grew = true, true
+			}
+		}
+	}
+	return in
 }
 
 // dropped is a close reason that says the work was not done: won't do, a
@@ -1018,7 +1044,7 @@ func proposals(ctx context.Context, all []bead) []string {
 }
 
 // sdlc status is one of the commands; its place orders --help.
-var _ = addCommand(70, "status", "Say where an epic stands, changing nothing: each bead's state and why, its work not on GitHub, and what its runs cost. With no id, where the repo stands: the running sweep's bead and step, its pid and output file, the beads the next sweep builds, those it skips or that are held, each with why, and the open PRs.", func() cmd { return &Status{} })
+var _ = addCommand(70, "status", "Say where any bead stands, changing nothing: an epic's beads, or another bead and its children, each with its state and why; its work not on GitHub; and what its runs cost. With no id, where the repo stands: the running sweep's bead and step, its pid and output file, the beads the next sweep builds, those it skips or that are held, each with why, and the open PRs.", func() cmd { return &Status{} })
 
 func (s Status) do(ctx context.Context, e env) int {
 	return fail(e, s.run(ctx, e.out))
