@@ -71,7 +71,8 @@ type statusReads struct {
 	allLate, readyLate, openLate string
 	gates                        map[int]string
 	proposals                    []string
-	elsewhere, merged            []pr              // open PRs in other repos, and PRs merged lately, both only for the repo's form
+	elsewhere                    []pr              // open PRs in other repos, only for the repo's form
+	unclosed                     map[string]bool   // the open beads a merged PR closes (mergedOpen), only for the repo's form
 	elsewhereLate, mergedLate    string            // why they were not read
 	held                         map[string]string // each held bead's recorded reason (heldReasons)
 	heldLate                     string
@@ -93,24 +94,40 @@ func lateLines(what string, lates ...string) string {
 func readStatus(ctx context.Context, epic string) (r statusReads, err error) {
 	var wg sync.WaitGroup
 	var allErr, readyErr, openErr error
+	allRead := make(chan struct{})
 	wg.Go(func() {
+		defer close(allRead)
 		r.allLate, allErr = inTime(ctx, "bd list", func(ctx context.Context) (err error) {
 			r.bs.all, err = allBeads(ctx)
 			return err
 		})
-		if epic == "" && allErr == nil && r.allLate == "" { // else a proposal a bead cites would read as new
-			r.held, r.heldLate = heldReasons(ctx, r.bs.all)
-			r.proposals = proposals(ctx, r.bs.all)
-		}
 	})
-	if epic == "" { // the sweep passes over a bead in either
+	if epic == "" {
+		wg.Go(func() {
+			if <-allRead; allErr == nil && r.allLate == "" { // else a proposal a bead cites would read as new
+				r.proposals = proposals(ctx, r.bs.all)
+			}
+		})
+		wg.Go(func() {
+			<-allRead
+			r.held, r.heldLate = heldReasons(ctx, r.bs.all)
+		})
+		// the sweep passes over a bead in a PR elsewhere or in a merged one
 		wg.Go(func() {
 			var err error
 			if r.elsewhere, err = elsewherePRs(ctx, mergedWait); err != nil {
 				r.elsewhereLate = err.Error()
 			}
 		})
-		wg.Go(func() { r.merged, r.mergedLate = mergedPRs(ctx) })
+		wg.Go(func() {
+			var merged []pr
+			merged, r.mergedLate = mergedPRs(ctx)
+			<-allRead
+			r.unclosed = mergedOpen(ctx, merged, r.bs.open())
+			if len(r.unclosed) > 0 && ctx.Err() != nil { // a bead reopened since its merge would read as merged
+				r.unclosed, r.mergedLate = nil, "beads merged PRs close: not read: bd history: "+why(ctx, ctx.Err())+", so a bead to build may have merged"
+			}
+		})
 	}
 	wg.Go(func() {
 		r.readyLate, readyErr = inTime(ctx, "bd ready", func(ctx context.Context) error {
@@ -468,7 +485,8 @@ func repoStatus(ctx context.Context, common string, out io.Writer, verbose bool)
 
 // workLines is a line for each bead the next sweep would build, as the sweep
 // itself picks (picks), then one for each other ready bead with why it would
-// be skipped. A held bead gets none here: heldLines names what holds it.
+// be skipped. A bead an open hold keeps gets none here: heldLines names the
+// hold, though not one on a closed epic.
 func workLines(ctx context.Context, r statusReads) []string {
 	bs, byID := r.bs, indexBeads(r.bs.all)
 	bs.ready = slices.Clone(bs.ready)
@@ -482,7 +500,7 @@ func workLines(ctx context.Context, r statusReads) []string {
 	if e, ok := bs.epic(); ok {
 		st = epicState("", e, bs)
 	}
-	st.all, st.unclosed = bs.all, mergedOpen(ctx, r.merged, bs.open())
+	st.all, st.unclosed = bs.all, r.unclosed
 	st.due = dueOf(ctx, bs.all, r.openLate == "" && r.elsewhereLate == "")
 	p := newPicks(st, bs.ready, slices.Concat(r.open, r.elsewhere), st.unclosed, bs.all)
 	var lines []string
@@ -496,7 +514,7 @@ func workLines(ctx context.Context, r statusReads) []string {
 	}
 	for i := range bs.ready {
 		b := bs.ready[i]
-		if b.Type == typeEpic || named[b.ID] || holdOf(byID, b) != "" {
+		if b.Type == typeEpic || named[b.ID] || isHeld(byID[holdOf(byID, b)]) {
 			continue
 		}
 		why, _ := p.why(b, false)

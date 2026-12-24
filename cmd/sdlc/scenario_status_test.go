@@ -343,6 +343,10 @@ func TestScenarioStatusNamesWhatTheSweepBuilds(t *testing.T) {
 	busy, behind := add("Its session works", "--parent", live), add("Waits behind it", "--parent", live)
 	claim(gone, "Other One")
 	claim(busy, "someone")
+	shut := add("Shut", "-t", "epic")
+	orphan := add("Under a closed hold", "--parent", shut)
+	w.bd("label", "add", shut, "hold")
+	w.bd("close", shut, "--force") // no held line names a closed epic
 	w.bd("comments", "add", why, "Held: the vendor signs in January\nmore of it")
 	// bd gives a lease no test can shorten, so its answer is dated back here
 	realBd, err := exec.LookPath("bd")
@@ -368,6 +372,7 @@ func TestScenarioStatusNamesWhatTheSweepBuilds(t *testing.T) {
 		"skipped: " + merged + " Merged: merged, not closed\n",
 		"skipped: " + away + " In review elsewhere: in PR ",
 		"skipped: " + twice + " Stopped: stopped twice; build it in a session\n",
+		"skipped: " + orphan + " Under a closed hold: held: " + shut + " is labelled hold\n",
 		"held: " + why + " Vendor access: the vendor signs in January\n",
 		"held: " + bare + " Org settings: labelled hold, with no open question for dk under it; remove the label: bd label remove " + bare + " hold",
 	} {
@@ -398,5 +403,20 @@ func TestScenarioStatusNamesWhatTheSweepBuilds(t *testing.T) {
 	w.must(w.work, "bd", "unclaim", gone, "--if-assignee", "Other One")
 	if st, err := w.sdlc("", "status"); err != nil || !strings.Contains(st, "to build: "+waits+" ") {
 		t.Errorf("after the release status does not name %s to build: %v\n%s", waits, err, st)
+	}
+}
+
+// A bead reopened after its PR merged is still to build when another read
+// uses up status's time: its history is read beside the others.
+func TestScenarioStatusReopenedBeadWhileACallHangs(t *testing.T) {
+	w := newWorld(t)
+	now := time.Now().UTC()
+	w.write("gh/pr-list-merged", `[{"number":7,"baseRefName":"main","body":"Closes: ex-r\n","mergedAt":"`+now.Add(-2*time.Hour).Format(time.RFC3339)+`"}]`)
+	w.script("bd", `case "$1" in list|ready) echo '[{"id":"ex-r","title":"note again","status":"open","issue_type":"task"}]';;
+history) echo '[{"Issue":{"id":"ex-r","closed_at":"`+now.Add(-time.Hour).Format(time.RFC3339)+`"}}]';; *) echo '[]';; esac`)
+	w.script("gh", `case "$*" in *"--state open"*) exec sleep 60;; esac`+"\n"+fakes["gh"])
+	w.env = append(w.env, "SDLC_SOURCE_WAIT=2s")
+	if got, err := w.sdlc("", "status"); err != nil || !strings.Contains(got, "\nto build: ex-r note again\nopen PRs: not read: ") {
+		t.Errorf("status with a reopened bead and gh hanging: %v\n%s", err, got)
 	}
 }
