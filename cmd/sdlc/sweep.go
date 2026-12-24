@@ -432,7 +432,8 @@ func (s Sweep) awaitSlot(ctx context.Context) (*os.File, error) {
 // lands a batch left to its CI once that CI ends (batchDue). Between builders it hands
 // on to a newer sdlc (handOn). It starts none while main's CI is red or
 // once a builder leaves its worktree dirty or hits the usage limit, and stops once those running
-// have ended.
+// have ended. With the organization's Actions budget nearly spent it starts
+// none, and sees to the open PRs as it does with no bead left.
 func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
 	out = &syncWriter{w: out} // builders narrate side by side
 	tried, shipped, waited := s.status.Tried, s.shipped, map[string]string{}
@@ -630,6 +631,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 		return s.stop(out, "", "time's up")
 	}
+	budgetSaid := false                                         // the sweep said the Actions budget is nearly spent
 	waitedRun := 0                                              // the newer run on main the sweep said it waits for
 	for rest := time.Until(s.end); ; rest = time.Until(s.end) { // the PR pass used some
 		if why := s.status.limited(); why != "" { // it would end every builder
@@ -718,7 +720,18 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			stop("build stopped: " + err.Error())
 			continue
 		}
-		if !ok {
+		overBudget := ""
+		if ok {
+			overBudget = actionsNearlySpent(ctx)
+		}
+		if overBudget != "" && !budgetSaid {
+			budgetSaid = true // now, as the open PRs may take an hour yet
+			if err := write(out, "next bead: not started: "+overBudget+"\n"); err != nil {
+				fail(err)
+				continue
+			}
+		}
+		if !ok || overBudget != "" {
 			release() // it waits on PRs, not on a builder
 			waitSaid = false
 			if len(building) > 0 { // an ending builder may free its epic's next bead
@@ -733,6 +746,20 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			for n := range shipped {
 				if rounds[n] < fixRounds {
 					wait = append(wait, item{PR: n})
+				}
+			}
+			if overBudget != "" { // no bead was skipped to name the PRs still open
+				nums, err := s.lastPRs(ctx)
+				if err != nil {
+					if err := write(out, "open PRs not read: "+err.Error()+"; only those it shipped are seen to\n"); err != nil {
+						return err
+					}
+				}
+				leftDK := s.status.leftDK()
+				for _, n := range nums {
+					if rounds[n] < fixRounds && !leftDK[n] {
+						wait = append(wait, item{PR: n})
+					}
 				}
 			}
 			acted, stuck, err := s.awaitPRs(ctx, out, wait, waited, rounds)
@@ -760,11 +787,17 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			if s.ID != "" && len(stuck) > 0 {
 				why = strings.Join(stuck, "; ")
 			}
+			if overBudget != "" {
+				why = strings.TrimSuffix("no bead built: "+overBudget+"; "+why, "; ")
+			}
 			if s.late() { // its time ran out while it read them
 				return timesUp(why)
 			}
 			if err := s.reread(ctx, out, rounds); err != nil {
 				return err
+			}
+			if overBudget != "" {
+				return s.stop(out, "", why)
 			}
 			if why != "" {
 				return s.stop(out, "", "no bead left to build: "+why)
