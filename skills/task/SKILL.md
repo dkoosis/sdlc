@@ -58,6 +58,10 @@ covers the behaviour it changes, as "TestLastRecap passes unchanged". The
 builder runs it by name, in seconds. A run of every test takes ten minutes
 and holds up each bead behind it.
 
+A condition that can only come true after the merge, such as a deploy or a
+sign-in, goes on the epic, not in a task's acceptance: `sdlc ship` judges
+each criterion before the merge, and refuses one that cannot be met yet.
+
 A few lines keep a fixed form, because a tool reads them or because
 leaving them out has gone wrong before:
 
@@ -131,10 +135,16 @@ the words review the sweep files before an epic closes in a repo with
    does not state is a bullet under `## Givens`: where the code to change
    is, what dk decided and when, what a sibling bead leaves to this one.
    None, no heading. A bead that changes a contract (schema, relations,
-   SPEC, rules) searches the decisions on its topic (`mnemd recall --kind
-   reference/decision`) and cites `Follows: <id>` or `Reopens: <id>` here,
-   so it cannot undo a decision unseen; a Reopens waits for dk's ruling on
-   the substance, not only the words.
+   SPEC, rules) searches for earlier choices on its topic, one short word
+   at a time, since each search matches a substring:
+   `bd search "<word>" --status closed` (titles),
+   `bd list --status closed --desc-contains "<word>"` (descriptions),
+   `gh pr list --state merged --search "<word>"`, and `mnemd recall --kind
+   reference/decision <word>` for the decision nugs that exist. It cites
+   `Follows: <id>` or `Reopens: <id>` here, the id a nug's, a bead id or a
+   PR number (`#123`), so it cannot undo a decision unseen; a Reopens is a
+   needs-dk bead, and the work waits for dk's ruling on the substance, not
+   only the words.
 5. Write the acceptance criteria and, when there are any, the Lines dk
    reads with their cold read, as the sections above describe.
 6. Read it back once as the builder and once as dk. What did the epic or
@@ -156,7 +166,8 @@ the words review the sweep files before an epic closes in a repo with
 
 8. If it must wait for another bead: `bd dep add <this> <the one it waits for>`.
    A piece with an unanswered question is not a task yet: file the question
-   (`/mnemd:decision`, step 3).
+   as a needs-dk bead, `bd create "<question>" --parent <epic> --labels
+   needs-dk --description "<options; I recommend …>"`.
 
 ## Tests, then code
 
