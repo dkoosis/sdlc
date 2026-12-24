@@ -1299,7 +1299,8 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 // which waits for its CI, fixes it, answers its findings and merges it,
 // closing the bead here. Without it the bead held its
 // epic's other beads until someone merged the PR by hand and started the
-// sweep again (sdlc-paeb). It tries each PR once a head, and says whether
+// sweep again (sdlc-paeb). A PR under another owner it only names
+// (sdlc-aeyw). It tries each PR once a head, and says whether
 // it merged any and why each other one is not merged. A failed read of the
 // other repos merges none, and is named.
 func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string]string) (landed bool, stuck []string, err error) {
@@ -1341,9 +1342,12 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 			stuck = append(stuck, head+said)
 			continue
 		}
-		dir := repoBeside(ctx, *p)
+		dir, left := "", "not merged: it waits to be merged there, under another GitHub owner"
+		if !p.Foreign {
+			dir, left = repoBeside(ctx, *p), "not merged: no checkout of its repo beside this one"
+		}
 		if dir == "" {
-			seen[key] = "not merged: no checkout of its repo beside this one"
+			seen[key] = left
 			stuck = append(stuck, head+seen[key])
 			if err := write(out, head+seen[key]+"\n"); err != nil {
 				return landed, stuck, err
@@ -1651,7 +1655,11 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	// left to build here (landElsewhere)
 	elsewhere, err := elsewherePRs(ctx, mergedWait)
 	if p := prFor(elsewhere, b.ID); p != nil {
-		return "shipped as " + p.ref() + took, 0, true
+		said := "shipped as " + p.ref()
+		if p.Foreign {
+			said += ", which waits to be merged there"
+		}
+		return said + took, 0, true
 	}
 	if p != nil { // open on GitHub, though the list of open PRs missed it
 		return "shipped as " + p.ref() + took, p.Number, true

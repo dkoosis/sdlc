@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -68,9 +69,12 @@ type pr struct {
 	// Threads is the PR's review threads: the banner reads them only for
 	// the PR it would merge (readThreads).
 	Threads []thread `json:"-"`
-	// Elsewhere is whether the PR is in another of the owner's repos
-	// (elsewherePRs), where this checkout's number would name another PR.
+	// Elsewhere is whether the PR is in another repo
+	// (searchElsewhereIn), where this checkout's number would name another PR.
 	Elsewhere bool `json:"-"`
+	// Foreign is whether that repo is another owner's, where the sweep
+	// merges nothing (sdlc-aeyw).
+	Foreign bool `json:"-"`
 }
 
 type file struct {
@@ -250,7 +254,7 @@ func searchPRsIn[T any](ctx context.Context, dir, q, fields string) ([]T, error)
 	return nodes, err
 }
 
-// elsewherePRs reads the open PRs in the owner's other repos whose body has
+// elsewherePRs reads the open PRs in other repos whose body has
 // a Closes line: a bead of this repo can ship from another, as a mnemd bead
 // ships in cc-plugins, and prFor finds it by that line (sdlc-qzd0). It
 // waits up to wait: the banner's sourceWait, or the sweep's mergedWait,
@@ -298,22 +302,33 @@ func configPrefix(dir string) string {
 }
 
 // searchElsewhereIn is the PRs in the owner's repos other than the one at
-// dir, "" for this one, that match state, GitHub search qualifiers, and
+// dir, "" for this one, and the signed-in author's in other owners' repos
+// (sdlc-aeyw), that match state, GitHub search qualifiers, and
 // close a bead of that repo's prefix, every page: the owner's repos merge
 // hundreds of PRs in 14 days, and few close the repo's beads. With no
-// prefix read, it is those closing any bead.
+// prefix read, it is those closing any bead. GitHub's search has no "or"
+// across the two, so they are two searches, run side by side.
 func searchElsewhereIn(ctx context.Context, dir, state string) ([]pr, error) {
 	closing := `"Closes:"`
 	if prefix := issuePrefix(ctx, dir); prefix != "" {
 		closing = `"Closes: ` + prefix + `-"`
 	}
-	q := `user:{owner} is:pr ` + state + ` -repo:{owner}/{repo} ` + closing
-	// the fields a Closes line and prFor read
-	prs, err := searchPRsIn[pr](ctx, dir, q, "number title body url headRefName headRefOid baseRefName mergedAt")
-	for i := range prs {
-		prs[i].Elsewhere = true
+	search := func(where string) ([]pr, error) {
+		// the fields a Closes line and prFor read
+		return searchPRsIn[pr](ctx, dir, `is:pr `+state+` `+where+` `+closing, "number title body url headRefName headRefOid baseRefName mergedAt")
 	}
-	return prs, err
+	var foreign []pr
+	var ferr error
+	var wg sync.WaitGroup
+	wg.Go(func() { foreign, ferr = search(`author:@me -user:{owner}`) })
+	prs, err := search(`user:{owner} -repo:{owner}/{repo}`)
+	wg.Wait()
+	own := len(prs)
+	prs = append(prs, foreign...)
+	for i := range prs {
+		prs[i].Elsewhere, prs[i].Foreign = true, i >= own
+	}
+	return prs, cmp.Or(err, ferr)
 }
 
 // readThreads reads the review threads of the PR the banner would name to
@@ -626,8 +641,11 @@ func why(ctx context.Context, err error) string {
 }
 
 // ref is how a line in this repo names p: "#205", or "cc-plugins#205" for a
-// PR in another repo.
+// PR in another repo, and its URL for one under another owner.
 func (p pr) ref() string {
+	if p.Foreign {
+		return p.URL
+	}
 	if p.Elsewhere {
 		return p.name()
 	}
