@@ -140,7 +140,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	var only map[int]bool // every PR, for a sweep with no id
 	if s.ID != "" {
 		if only, err = s.scopePRs(ctx); err != nil {
-			return s.stop(out, "", "build stopped: "+err.Error())
+			return s.stop(ctx, out, "", "build stopped: "+err.Error())
 		}
 	}
 	// one PR whose CI keeps failing holds up the beads by one round of
@@ -154,7 +154,12 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	}
 	switch {
 	case err != nil:
-		s.status.end("stopped: " + err.Error())
+		why := "stopped: " + err.Error()
+		if left := s.leftOpen(ctx, why); len(left) > 0 {
+			why += "; " + strings.Join(left, "; ")
+			_ = write(out, why+"\n") // err is what the sweep ends on
+		}
+		s.status.end(why)
 	case s.status.Ended == nil: // -t 0 builds nothing and says nothing more
 		s.status.end("time's up")
 	}
@@ -457,7 +462,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	var halt func() error
 	stop := func(why string) {
 		if halt == nil {
-			halt = func() error { return s.stop(out, "", why) }
+			halt = func() error { return s.stop(ctx, out, "", why) }
 		}
 	}
 	fail := func(err error) {
@@ -482,7 +487,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		switch {
 		case dirty != "" && left: // the stop names the first; its goroutine printed this one's
 		case dirty != "":
-			halt = func() error { return s.stop(out, dirty+"; ", "stopped: "+errLeft.Error()) }
+			halt = func() error { return s.stop(ctx, out, dirty+"; ", "stopped: "+errLeft.Error()) }
 			left = true
 		case err != nil:
 			fail(err)
@@ -627,12 +632,12 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			}
 		}
 		if limit := s.status.limited(); limit != "" { // a fix in this pass hit it
-			return s.stop(out, "", limit)
+			return s.stop(ctx, out, "", limit)
 		}
 		if why != "" {
-			return s.stop(out, "", "time's up: "+why)
+			return s.stop(ctx, out, "", "time's up: "+why)
 		}
-		return s.stop(out, "", "time's up")
+		return s.stop(ctx, out, "", "time's up")
 	}
 	waitedRun := 0                                              // the newer run on main the sweep said it waits for
 	for rest := time.Until(s.end); ; rest = time.Until(s.end) { // the PR pass used some
@@ -800,12 +805,12 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				return err
 			}
 			if overBudget != "" {
-				return s.stop(out, "", why)
+				return s.stop(ctx, out, "", why)
 			}
 			if why != "" {
-				return s.stop(out, "", "no bead left to build: "+why)
+				return s.stop(ctx, out, "", "no bead left to build: "+why)
 			}
-			return s.stop(out, "", "no bead left to build")
+			return s.stop(ctx, out, "", "no bead left to build")
 		}
 		// the checks above take time too: -t's end, read again, stops a start
 		if time.Until(s.end) <= 0 {
@@ -1067,6 +1072,9 @@ func (s Sweep) keepLease(ctx context.Context, b bead) func() {
 type builderEnd struct {
 	b    bead
 	said string
+	// n is the PR it opened, 0 for none in this repo; -n when it failed after,
+	// so may hold a commit it never pushed: the closing line names that PR, and
+	// this round gives it no step
 	n    int
 	ok   bool
 	left bool
@@ -1155,7 +1163,7 @@ func (s Sweep) runOne(ctx context.Context, out io.Writer, b bead, dir string) bu
 func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map[string]bool, shipped map[int]bool, rounds map[int]int) (string, error) {
 	b := r.b
 	line := s.endLine(r)
-	d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "shipped", PR: r.n}
+	d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "shipped", PR: max(r.n, -r.n)}
 	switch {
 	case !r.ok && strings.HasPrefix(r.said, usageLimit): // the account's limit, not the bead's failure
 		d.Outcome, d.Why = "waiting", "waiting: "+r.said
@@ -1163,6 +1171,8 @@ func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map
 		d.Outcome, d.Why = "failed", r.said
 	case strings.HasPrefix(r.said, deferredSaid):
 		d.Outcome, d.Why = "deferred", r.said
+	case r.n == 0 && strings.HasPrefix(r.said, shippedAs): // in another repo: the closing line reads it again
+		d.Why = r.said
 	case b.Type == typeEpic:
 		d.Outcome, d.Why = "checked", r.said
 		if strings.Contains(r.said, "gaps filed: ") {
@@ -1177,7 +1187,7 @@ func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map
 	if r.err != nil {
 		return "", r.err
 	}
-	if r.n != 0 {
+	if r.n > 0 {
 		shipped[r.n] = true
 	}
 	if len(shipped) > 0 {
@@ -1396,6 +1406,7 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 		}
 		if dir == "" {
 			seen[key] = left
+			s.status.set(func() { s.status.away[p.ref()] = left })
 			stuck = append(stuck, head+seen[key])
 			if err := write(out, head+seen[key]+"\n"); err != nil {
 				return landed, stuck, err
@@ -1448,6 +1459,7 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 			said = "not merged: " + said
 			stuck = append(stuck, head+said)
 		}
+		s.status.set(func() { s.status.away[p.ref()] = strings.TrimSpace(said) })
 		seen[key] = said
 		if err := write(out, head+strings.TrimSpace(said)+"\n"); err != nil {
 			return landed, stuck, err
@@ -1556,9 +1568,63 @@ func (s Sweep) overTotal(dollars float64) string {
 	return ""
 }
 
-func (s Sweep) stop(out io.Writer, head, why string) error {
+// stop ends the sweep with one line: head, why, and each PR it shipped that
+// is still open, with why it is, unless why names that PR already (sdlc-cnj4).
+func (s Sweep) stop(ctx context.Context, out io.Writer, head, why string) error {
+	sep := "; "
+	if why == "time's up" || why == "no bead left to build" {
+		sep = ": "
+	}
+	for _, left := range s.leftOpen(ctx, head+why) {
+		why += sep + left
+		sep = "; "
+	}
 	s.status.end(head + why)
 	return write(out, head+why+"\n")
+}
+
+// notKnown starts what a builder's line says when GitHub did not say what it shipped.
+const notKnown = "not known if a PR opened"
+
+// leftOpen names each PR the sweep shipped that is still open and that said
+// does not name, with why it is open.
+func (s Sweep) leftOpen(ctx context.Context, said string) []string {
+	var left []string
+	open, elsewhere := s.status.shippedOpen()
+	for _, d := range open {
+		n := strconv.Itoa(d.PR)
+		head := strings.TrimSpace("#"+n+" "+d.Title) + ": "
+		if strings.Contains(said, head) || strings.Contains(said, "#"+n+": not read: ") || d.Title == "" && strings.Contains(said, "#"+n+" ") { // as awaitPRs names them
+			continue
+		}
+		// someone may have merged or closed it since its last step; one
+		// GitHub does not give is named with what that step said
+		var now pr
+		if raw, err := command(ctx, "gh", "pr", "view", n, "--json", "state"); err == nil && decode(raw, &now) == nil && now.State != prOpen && now.State != "" {
+			continue
+		}
+		left = append(left, head+d.Why)
+	}
+	if len(elsewhere) == 0 {
+		return left
+	}
+	prs, err := elsewherePRs(ctx, mergedWait) // the open ones
+	here, note := openPRs(ctx)                // where one not read as its builder ended may be
+	if err == nil && note != "" {
+		err = errors.New(note)
+	}
+	for _, d := range elsewhere {
+		p := cmp.Or(prFor(prs, d.ID), prFor(here, d.ID))
+		switch {
+		case p != nil && !strings.Contains(said, p.ref()+" "+p.Title+": "):
+			why := "open, and not seen to since it shipped"
+			s.status.set(func() { why = cmp.Or(s.status.away[p.ref()], why) })
+			left = append(left, p.ref()+" "+p.Title+": "+why)
+		case p == nil && err != nil && !strings.Contains(said, d.ID+" "): // the stop may name the bead
+			left = append(left, d.ID+" "+d.Title+": "+d.Why+"; not known if it is still open: "+err.Error())
+		}
+	}
+	return left
 }
 
 // fix runs the builder on p's branch, in its worktree, to take fixPrompt's
@@ -1697,22 +1763,22 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 		}
 		return said + took, 0, true
 	}
-	seen := ""
+	seen, opened := "", 0
 	switch {
 	case p != nil:
-		seen = "; " + p.ref() + " is open on GitHub"
+		seen, opened = "; "+p.ref()+" is open on GitHub", p.Number
 	case unread != "":
 		seen = "; " + unread
 	}
 	if fail != "" && p == nil { // a stopped builder may have shipped it from another repo
 		elsewhere, _ := elsewherePRs(ctx, mergedWait)
 		if q := prFor(elsewhere, b.ID); q != nil {
-			seen = "; shipped as " + q.place()
+			seen = "; " + shippedAs + q.place()
 		}
 	}
 	why := stopOf(fail)
 	if why == usageLimit {
-		return fail + keepUncounted(ctx, dir, b, usageLimit) + seen, 0, false
+		return fail + keepUncounted(ctx, dir, b, usageLimit) + seen, -opened, false
 	}
 	if fail != "" {
 		if why != "" {
@@ -1731,7 +1797,7 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 		if why != "" { // b stays claimed until its ship run has ended
 			fail += reopen(ctx, b, counted)
 		}
-		return fail + seen, 0, false
+		return fail + seen, -opened, false
 	}
 	prs, note := openPRs(ctx)
 	if p := prFor(prs, b.ID); p != nil {
@@ -1741,10 +1807,10 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	// left to build here (landElsewhere)
 	elsewhere, err := elsewherePRs(ctx, mergedWait)
 	if p := prFor(elsewhere, b.ID); p != nil {
-		return "shipped as " + p.place() + took, 0, true
+		return shippedAs + p.place() + took, 0, true
 	}
 	if p != nil { // open on GitHub, though the list of open PRs missed it
-		return "shipped as " + p.ref() + took, p.Number, true
+		return shippedAs + p.ref() + took, p.Number, true
 	}
 	// a read that failed may have missed the PR: say so, not that none
 	// opened, so no one takes a timeout for a builder that shipped nothing
@@ -1759,7 +1825,7 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 		unreads = append(unreads, err.Error())
 	}
 	if len(unreads) > 0 {
-		return "not known if a PR opened: " + strings.Join(unreads, "; ") + "; see " + sweepLog(b.ID) + lastWords(sweepLog(b.ID)) + took, 0, false
+		return notKnown + ": " + strings.Join(unreads, "; ") + "; see " + sweepLog(b.ID) + lastWords(sweepLog(b.ID)) + took, 0, false
 	}
 	// a bead that waits only on an action outside the repo its builder
 	// defers, so no later sweep launches a builder to find that again
@@ -1846,10 +1912,10 @@ func (s Sweep) shipRun(ctx context.Context, out io.Writer, dir string, b bead, c
 	case p != nil && p.State == prMerged:
 		return "merged as " + p.ref() + took, 0, true
 	case p != nil && fail == "":
-		return "shipped as " + p.ref() + took, p.Number, true
+		return shippedAs + p.ref() + took, p.Number, true
 	case p != nil: // it did its work, then failed; what it left unpushed holds the merge
 		did, _ := kept(ctx, dir, startName(ctx, b), b, shipFailed)
-		return "shipped as " + p.ref() + "; its ship run " + fail + "; " + did, p.Number, true
+		return shippedAs + p.ref() + "; its ship run " + fail + "; " + did, p.Number, true
 	case stopOf(fail) == usageLimit: // the account's limit, so a later sweep may give b its run
 		return "; " + fail + keepUncounted(ctx, dir, b, usageLimit), 0, false
 	case ctx.Err() != nil: // the sweep was stopped, not the run
@@ -1907,23 +1973,22 @@ func (s Sweep) checked(ctx context.Context, out io.Writer, dir string, e bead) (
 	}
 	began := time.Now().Truncate(time.Second)
 	fail, took, _ := s.runBuilder(ctx, out, dir, e.ID+"-check", checkPrompt(e))
+	n, opened := 0, ""
+	prs, _ := openPRs(ctx)
+	if ep := prFor(prs, e.ID); ep != nil {
+		n, opened = ep.Number, fmt.Sprintf("; its Spec opened as #%d", ep.Number)
+	}
 	if fail != "" {
-		return fail, 0, false
+		return fail + opened, -n, false
 	}
 	all, err = allBeads(ctx)
 	if err != nil {
-		return "checked, but not read back: " + err.Error(), 0, false
+		return "checked, but not read back: " + err.Error() + opened, n, false
 	}
 	var cs []comment
 	_ = bdJSON(ctx, &cs, "comments", e.ID) // none read is no epic kept open
 	said, ok := checkSaid(e.ID, all, keptOpen(cs, began))
-	n := 0
-	prs, _ := openPRs(ctx)
-	if ep := prFor(prs, e.ID); ep != nil {
-		n = ep.Number
-		said += fmt.Sprintf("; its Spec opened as #%d", n)
-	}
-	return said + took, n, ok
+	return said + opened + took, n, ok
 }
 
 // keptPrefix opens the comment a checker leaves on an epic whose work has

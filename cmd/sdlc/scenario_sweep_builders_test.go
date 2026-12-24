@@ -570,6 +570,9 @@ exit 1`)
 	if !strings.Contains(got, "#9 is open on GitHub") {
 		t.Fatalf("the sweep did not see the builder's PR: %v\n%s", err, got)
 	}
+	if last := got[strings.LastIndex(got, "\n")+1:]; !strings.Contains(last, ": #9") {
+		t.Errorf("the closing line does not name the PR (sdlc-cnj4):\n%s", got)
+	}
 	var b []bead
 	must(t, json.Unmarshal([]byte(w.bd("show", id, "--json")), &b))
 	if len(b) != 1 {

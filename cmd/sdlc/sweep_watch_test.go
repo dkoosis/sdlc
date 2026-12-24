@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,10 +81,11 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 	if l := next(); !running.MatchString(l) {
 		t.Fatalf("the first status line is %q, want the running line", l)
 	}
-	// It grows in the second, by four waiting lines and a narration line.
+	// It grows in the second, by five waiting lines and a narration line.
 	appendLine("#1036 feat: mnemd's hooks show each nug by the claim it makes: bringing it up to main and waiting for its CI")
 	appendLine("#1036 feat: mnemd's hooks show each nug by the claim it makes: bringing it up to main")
 	appendLine("#1036 feat: mnemd's hooks show each nug by the claim it makes: waiting: CI is running: gh pr checks 1036")
+	appendLine("batch of #7 and #8: waiting: the sweep builds and comes back to them once its CI has run")
 	appendLine("next bead: waiting: no builder slot free on this machine until 14:05:00")
 	appendLine("  \x1b[38;5;245mStill waiting.\x1b[0m")
 	if l := next(); !running.MatchString(l) {
@@ -93,6 +95,9 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 	if l := next(); !silent.MatchString(l) {
 		t.Fatalf("the third status line is %q, want the silent line", l)
 	}
+	// the closing line is relayed, though it names a PR that waits
+	closing := "no bead left to build: #1036 feat: mnemd's hooks show each nug by the claim it makes: waiting: CI is running: gh pr checks 1036"
+	appendLine(closing)
 	appendLine("sweep exited: 0")
 	var rest []string
 	for l := range lines {
@@ -104,8 +109,11 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 	if len(rest) == 0 || rest[len(rest)-1] != "sweep exited: 0" {
 		t.Fatalf("the loop's last lines are %q, want it to end on sweep exited: 0", rest)
 	}
+	if !slices.Contains(rest, closing) {
+		t.Errorf("the loop dropped the sweep's closing line: %q", rest)
+	}
 	for _, l := range rest[:len(rest)-1] {
-		if !silent.MatchString(l) {
+		if l != closing && !silent.MatchString(l) {
 			t.Errorf("the loop printed %q after the silent line", l)
 		}
 	}

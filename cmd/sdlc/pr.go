@@ -184,6 +184,9 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	return prs, ""
 }
 
+// prUnread starts what beadPR says when it could not tell.
+const prUnread = "its PR on GitHub not read: "
+
 // beadPR is bead b's PR in this repo as GitHub has it now, one merged since
 // before an open one, or nil for none: those on b's branch, and those whose
 // text names b, as a PR on a branch its builder named itself. A PR merged
@@ -210,7 +213,7 @@ func beadPR(ctx context.Context, b bead, since time.Time) (p *pr, unread string)
 		found = append(found, prs...)
 	}
 	if len(whys) > 0 {
-		unread = "its PR on GitHub not read: " + strings.Join(whys, "; ")
+		unread = prUnread + strings.Join(whys, "; ")
 	}
 	for i := range found {
 		switch q := &found[i]; {
