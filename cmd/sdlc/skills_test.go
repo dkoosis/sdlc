@@ -88,6 +88,26 @@ func TestSkillsWriteTerseBeads(t *testing.T) {
 			}
 		}
 	}
+	// decision nugs are switched off, so a prior choice is found in closed
+	// beads and merged PRs too, and cited by bead id or PR number (R45)
+	for _, path := range []string{"skills/task/SKILL.md", "skills/epic/SKILL.md", "skills/triage/SKILL.md"} {
+		text := strings.Join(strings.Fields(readRepoFile(t, path)), " ")
+		for _, want := range []string{`bd search "<word>" --status closed`, `bd list --status closed --desc-contains "<word>"`,
+			`gh pr list --state merged --search "<word>"`, "mnemd recall --kind reference/decision", "bead id or a PR number", "waits for dk"} {
+			if path == "skills/triage/SKILL.md" && (want == "bead id or a PR number" || want == "waits for dk") {
+				continue // triage cites no Follows: or Reopens:
+			}
+			if !strings.Contains(text, want) {
+				t.Errorf("%s lacks %q", path, want)
+			}
+		}
+	}
+	if text := strings.Join(strings.Fields(readRepoFile(t, "spec/plan.md")), " "); !strings.Contains(text, "closed beads (title and description) and merged PRs, beside the decision nugs") || !strings.Contains(text, "a bead id or a PR number") {
+		t.Error("R45 does not search closed beads and merged PRs")
+	}
+	if text := strings.Join(strings.Fields(readRepoFile(t, "skills/task/SKILL.md")), " "); !strings.Contains(text, "only come true after the merge, such as a deploy or a sign-in, goes on the epic") {
+		t.Error("the task skill does not send an after-merge condition to the epic")
+	}
 	body := exemplar[strings.LastIndex(exemplar, "\n---\n"):]
 	body, _, _ = strings.Cut(body, "## Acceptance Criteria")
 	for _, p := range paragraphs(body) {

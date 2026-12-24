@@ -23,7 +23,7 @@ Moves go back as well as forward. The stage is stored nowhere (R3): the banner r
 
 Before a step goes through, the engine checks the checkout and the PRs. Commits not yet pushed go up first. After that, an open PR comes before new beads: fix its CI, answer its review, or merge it. Each PR is rated and routed to one reviewer (SPEC.md R16, R20, R35); `sdlc merge <pr>` merges it when it is ready (R14), and `sdlc sweep` does this for every open PR while dk is away (R18).
 
-Pins, inquiries and decisions are not stages of an epic, and not sdlc's. Each is a loop of its own, kept in the vault and used for any of dk's work, software or not, so its skill lives with the vault (`/mnemd:pin`, `/mnemd:inquiry`, `/mnemd:decision`): a pin is captured and triaged later, an inquiry frames a question, researches it and concludes, and a decision records a choice. They meet an epic at the edges: a pin becomes a bug, an inquiry starts an epic, a decision informs a plan.
+Pins and inquiries are not stages of an epic, and not sdlc's. Each is a loop of its own, kept in the vault and used for any of dk's work, software or not, so its skill lives with the vault (`/mnemd:pin`, `/mnemd:inquiry`): a pin is captured and triaged later, and an inquiry frames a question, researches it and concludes. They meet an epic at the edges: a pin becomes a bug, an inquiry starts an epic. A decision is not a loop: it is read from closed beads and merged PRs (SPEC.md R45).
 
 ## The banner
 

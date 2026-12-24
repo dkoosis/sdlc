@@ -29,7 +29,8 @@ descriptions do not use context in every session. dk can still type `/sdlc:<name
 |---|---|
 | passing idea, not now | `/mnemd:pin` (unlisted; `mnemd:help` runs it) |
 | doesn't work as specified | `/sdlc:bug` (unlisted) |
-| choice settled, later work depends on it | `/mnemd:decision` |
+| choice settled, later work depends on it | record it on the bead that settles it (`bd comments add`) |
+| a question only dk can answer | a needs-dk bead |
 | idea needs shaping before planning | `/mnemd:inquiry` |
 | project has no goal / goal changed | `/sdlc:north-star` |
 | epic needs its why | `/sdlc:charter` (unlisted) |
@@ -54,7 +55,7 @@ descriptions do not use context in every session. dk can still type `/sdlc:<name
 | spec | repo | `SPEC.md` at root; an epic's `## Requirements` add to it (R19) |
 | charter | vault, with its project | kind `project/charter` |
 | inquiry | vault, `inquiries/<slug>/` beside what it serves | kind `reference/inquiry` |
-| decision | vault | kind `reference/decision` (open question = bead) |
+| decision | bd and GitHub | a closed bead or merged PR, or an old nug of kind `reference/decision` (open question = needs-dk bead) |
 | pin | vault | kind `reference/pin` |
 | epic / task / bug | bd | bead type; task under its epic |
 | measurement | bd | dated comment on its epic |
