@@ -584,6 +584,9 @@ func findings(answer string) (fs []finding, vs []verdict, unread int, ok bool) {
 		if json.Unmarshal([]byte("["+line+"]"), &objs) == nil && len(objs) > 1 {
 			var split strings.Builder
 			for _, o := range objs {
+				if o[0] != '{' {
+					return nil, nil, 0, false
+				}
 				split.Write(o)
 				split.WriteByte('\n')
 			}
