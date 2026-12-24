@@ -36,6 +36,7 @@ type progress struct {
 	// PR's rounds of fixes, and the beads it has tried
 	Rounds map[int]int     `json:"rounds,omitempty"`
 	Tried  map[string]bool `json:"tried,omitempty"`
+	Budget string          `json:"budget,omitempty"` // why the Actions budget lets no bead start, as last read; "" when one may
 	ledger string          // --total-spent: the file each spend is added to as well
 	usage  string          // the usage limit a builder hit, as hitUsageLimit says it; "" for none
 	mu     *sync.Mutex     // its builders spend side by side; nil in a copy read back
@@ -75,6 +76,7 @@ func newProgress(ctx context.Context) *progress {
 	var was progress
 	if readJSON(sweepStatus(common), &was) == nil && was.PID == p.PID && was.Ended == nil {
 		p.Done, p.Spent = append(p.Done, was.Done...), was.Spent
+		p.Budget = was.Budget
 		maps.Copy(p.Rounds, was.Rounds)
 		maps.Copy(p.Tried, was.Tried)
 	}
