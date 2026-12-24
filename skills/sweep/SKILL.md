@@ -42,8 +42,8 @@ minutes because each line wakes you for a turn, and the Monitor's
 line, so nothing is left running. When the Monitor expires while the sweep
 still runs, start it again with the same command and write nothing: the
 watch keeps its place in `<path>.watch`, so it relays only lines it has
-not, and its status lines keep the sweep's clock. The sweep runs on when
-the session ends. To stop it, run `pkill -TERM -P <pid>` with the pid
+not, and its status lines keep the sweep's clock. Quitting the
+session may stop the sweep too, as it ends on a hangup. To stop it, run `pkill -TERM -P <pid>` with the pid
 printed at its start: it stops its builders and keeps their work, and the
 Monitor ends on the `sweep exited:` line.
 
