@@ -176,7 +176,7 @@ func TestScenarioBeadPRUnderAnotherOwner(t *testing.T) {
 	if err != nil || !strings.Contains(got, bead+" Build it: opus: shipped as "+url+", which waits to be merged there") || strings.Contains(got, "no PR opened") {
 		t.Fatalf("the sweep does not name the PR under another owner: %v\n%s", err, got)
 	}
-	closing := regexp.MustCompile(`\n[^\n]*: ` + url + ` fix: x: [^\n]+$`) // the last line names it (sdlc-cnj4)
+	closing := regexp.MustCompile(`\n[^\n]*: ` + regexp.QuoteMeta(url) + ` fix: x: [^\n]+$`) // the last line names it (sdlc-cnj4)
 	if !closing.MatchString(got) || !strings.HasSuffix(got, "under another GitHub owner") {
 		t.Errorf("the closing line does not say why the PR it shipped is open:\n%s", got)
 	}
