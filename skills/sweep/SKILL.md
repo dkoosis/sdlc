@@ -12,7 +12,8 @@ With no argument, run `sdlc sweep`. With a time (`/sdlc:sweep 30m`, or
 Run it in the background, detached from the Bash tool, with an ordinary
 Bash call that returns at once. The tool's own background runs end at two
 hours at most, and a builder may run past the sweep's `-t` by up to
-`--minutes`, so such a run would kill it mid-build:
+`--minutes`, and 30 minutes more to ship what it left, so such a run
+would kill it mid-build:
 
 ```sh
 out=$(mktemp /tmp/sweep.XXXXXX)
@@ -24,8 +25,9 @@ Headless (`claude -p`, as `sdlc health` runs Bruce), do not detach it: a
 sweep that outlives its session spends money no one counts. Use the Bash
 tool's background run at its longest timeout (7200000 ms), as
 `sdlc sweep … -t 25m 2>&1; echo "sweep exited: $?"`: 25 minutes to start
-beads and the last builder's 90 fit in its two hours. On `time's up`,
-start it again.
+beads and the last builder's 90 fit in its two hours. A run to ship what
+a late builder left may be cut off there; the builder's work is already
+committed. On `time's up`, start it again.
 
 The output file either names holds every line and ends with `sweep exited:`.
 Then start a Monitor on that path, at its longest timeout, with the
