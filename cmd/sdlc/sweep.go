@@ -440,7 +440,7 @@ func (s Sweep) awaitSlot(ctx context.Context) (*os.File, error) {
 // lands a batch left to its CI once that CI ends (batchDue). Between builders it hands
 // on to a newer sdlc (handOn). It starts none while main's CI is red or
 // once a builder leaves its worktree dirty or hits the usage limit, and stops once those running
-// have ended. With the organization's Actions budget nearly spent it starts
+// have ended. With the organization's Actions budget spent it starts
 // none, and sees to the open PRs as it does with no bead left.
 func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
 	out = &syncWriter{w: out} // builders narrate side by side
@@ -735,7 +735,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		overBudget := ""
 		if ok {
 			said := s.status.Budget != ""
-			overBudget = actionsNearlySpent(ctx, s.status.Budget)
+			overBudget = actionsSpent(ctx, s.status.Budget)
 			s.status.set(func() { s.status.Budget = overBudget; s.status.save() })
 			if overBudget != "" && !said { // now, as the open PRs may take an hour yet
 				if err := write(out, "next bead: not started: "+overBudget+"\n"); err != nil {
@@ -2174,6 +2174,10 @@ step:
 	// put off, the later pass would bring it up to main again
 	for updated, conflicted := false, false; do == "fix" || do == "update" || do == "restart"; {
 		s.waited = true // each step here waits for CI: a -t 0 sweep does not wait for it again
+		refused := ""
+		if w, _, _ := waitsOn(p, threads, bench); w == onFailing {
+			refused = actionsSpent(ctx, s.status.Budget)
+		}
 		switch {
 		case do == "restart":
 			restarted = true
@@ -2234,6 +2238,8 @@ step:
 			return said(outcomeLeft, fmt.Sprintf("left for dk after %d rounds of fixes: %s", fixRounds, why))
 		case s.noFix:
 			return said("waiting", "waiting: "+why+"; the sweep's time is up, so no builder fixes it")
+		case refused != "": // no fix turns a check green that GitHub will not start
+			return said("waiting", "waiting: "+why+", and no builder fixes it: "+refused)
 		case s.fixLater && !conflicted:
 			return said(putOff, why)
 		case rounds[p.Number] >= fixRounds:
