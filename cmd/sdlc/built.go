@@ -60,13 +60,12 @@ func builtLine(root, branch string, now time.Time) string {
 }
 
 // onBranch is the transcript in file, only its user and assistant lines on
-// branch: those written in the branch's worktree, or marked with the branch
-// outside any worktree or in one Claude Code made for a subagent. A session
-// that moves into another branch's worktree keeps the mark of the branch it
-// left, so there the folder decides. A recap, written while Claude waits, is
-// left out, and a command dk typed is an answer of his: it ends a wait. It
-// is empty for a file it cannot read and for a headless run that is no
-// builder's.
+// branch. A session that moves into a worktree keeps the mark of the branch
+// it left, so on a move the folder names the branch, unless it is none or
+// one Claude Code made for a subagent; a mark that then changes in place is
+// a switch, and names it. A recap, written while Claude waits, is left out,
+// and a command dk typed is an answer of his: it ends a wait. It is empty
+// for a file it cannot read and for a headless run that is no builder's.
 func onBranch(file, branch string) transcript {
 	data, err := os.ReadFile(file)
 	src := string(data)
@@ -77,15 +76,22 @@ func onBranch(file, branch string) transcript {
 		return transcript{}
 	}
 	var on, typed strings.Builder
+	var at, wasIn, marked string // the branch worked on, and the last line's worktree and mark
 	for line := range strings.Lines(src) {
 		if !strings.Contains(line, `"type":"assistant"`) && !strings.Contains(line, `"type":"user"`) {
 			continue
 		}
-		_, cwd, _ := strings.Cut(line, `"cwd":"`)
-		cwd, _, _ = strings.Cut(cwd, `"`)
-		_, tree, in := strings.Cut(cwd, "/.claude/worktrees/")
+		_, tree, in := strings.Cut(field(line, "cwd"), "/.claude/worktrees/")
 		tree, _, _ = strings.Cut(tree, "/")
-		if tree != branch && (in && !strings.HasPrefix(tree, "agent-") || !strings.Contains(line, `"gitBranch":"`+branch+`"`)) {
+		mark := field(line, "gitBranch")
+		switch named := in && !strings.HasPrefix(tree, "agent-"); {
+		case named && (tree != wasIn || mark == "HEAD"):
+			at = tree
+		case tree != wasIn || mark != marked:
+			at = mark
+		}
+		wasIn, marked = tree, mark
+		if at != branch {
 			continue
 		}
 		on.WriteString(line)
@@ -94,10 +100,17 @@ func onBranch(file, branch string) transcript {
 		}
 	}
 	t := parseTranscript(on.String())
-	for _, at := range parseTranscript(typed.String()).times {
-		t.answers = append(t.answers, answer{at: at})
+	for _, when := range parseTranscript(typed.String()).times {
+		t.answers = append(t.answers, answer{at: when})
 	}
 	return t
+}
+
+// field is the string a transcript line gives under key, "" for none.
+func field(line, key string) string {
+	_, v, _ := strings.Cut(line, `"`+key+`":"`)
+	v, _, _ = strings.Cut(v, `"`)
+	return v
 }
 
 // firstPrompt is the first user line's text in the transcript src.
