@@ -46,7 +46,12 @@ export SDLC_CONSULT ?= $(wildcard $(HOME)/.claude/plugins/marketplaces/cc-plugin
 # Build-time version stamp, so `sdlc --version` names the commit it came from.
 # The plugin cache is no git checkout; its directory is named for the commit.
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || basename "$(CURDIR)")
-LDFLAGS := -X main.version=$(VERSION)
+# A merge to main is a release, numbered by its PR: r1134-<commit>. The plugin
+# cache reads its commit's subject from the marketplace's clone. A build of
+# anything else has no number.
+HASH := \#
+RELEASE := $(if $(findstring dirty,$(VERSION)),,$(shell { git log -1 --format=%s 2>/dev/null || git -C "$(HOME)/.claude/plugins/marketplaces/sdlc" log -1 --format=%s "$(notdir $(CURDIR))" 2>/dev/null; } | sed -n 's/.*($(HASH)\([0-9]*\))$$/r\1-/p'))
+LDFLAGS := -X main.version=$(RELEASE)$(VERSION)
 
 .PHONY: help check vet lint test scenarios race fuzz dupe nilcheck deadcode vuln audit build budget clean deploy northstar-readings
 

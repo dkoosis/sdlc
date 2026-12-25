@@ -31,6 +31,7 @@ So that: "dk's attention": a green, answered PR merges without dk, even when oth
 - Run again on a branch whose PR is open, it MUST push to that PR.
 - Run again on such a branch with a body, it MUST check the body the same way and replace the PR's body.
 - For a PR that closes a bead, its Pre-push review section MUST hold one line on the build: each model that built the branch, the working time and the cost at list price, from the Claude Code transcripts of the work on the branch, and "not measured" for what they do not give. dk's waits and ship's own reads, whose costs have lines of their own, MUST NOT count (sdlc-6bbp; `TestScenarioShipSaysWhatBuiltIt`).
+- The Pre-push review section MUST hold one line naming the sdlc release that shipped the PR, `shipped by dk-sdlc r<number>-<commit>`, and `sdlc --outcomes` MUST name it on that PR's line, so dk can tell whether a change to sdlc made later PRs better or worse. Each merge to sdlc's main is a release, numbered by its PR; a build that is none gives its commit alone (`TestScenarioShip`, `TestPRLinesNameTheRelease`).
 - When a bead the PR closes has the label `dk-reads`, for a merge dk has said he wants to read first, the PR's body MUST open with a line that says not to merge, at the first ship and at each later one, so `sdlc merge` and the sweep leave the PR for dk until his go (R14). A do-not-merge line the body already opens with stands in its place.
 
 So that: "dk's attention": one call ships without walking git by hand, and every PR body reads the same way for dk.

@@ -11,7 +11,8 @@ import (
 	"time"
 )
 
-// version is stamped by the Makefile (-X main.version).
+// version is stamped by the Makefile (-X main.version): r<PR>-<commit> for a
+// release, a merge to main, else the commit.
 var version = "dev"
 
 // maxDepth is how many sdlc may run inside one another, each started by the

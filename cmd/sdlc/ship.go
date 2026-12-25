@@ -189,6 +189,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	if len(judge) > 0 {
 		section += builtLine(root, branch, time.Now())
 	}
+	section += "shipped by dk-sdlc " + version + "\n"
 	if refused {
 		_ = write(out, reviewed)
 		return errors.New("not shipped: fix each in a commit, or ship again with --despite '<finding title or clause>: <why it stands>' for each you decline")

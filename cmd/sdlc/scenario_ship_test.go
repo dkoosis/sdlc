@@ -30,6 +30,9 @@ func TestScenarioShip(t *testing.T) {
 	if c := w.calls(); !strings.Contains(c, "pr create --head "+bead+"-ship --title feat: ship opens PRs --body "+shape) || !strings.Contains(c, "\nCloses: "+bead) {
 		t.Errorf("gh was not asked for the PR with its body and Closes line; calls:\n%s", c)
 	}
+	if !strings.Contains(w.calls(), "\nshipped by dk-sdlc "+strings.TrimSpace(w.must(w.work, sdlcBin, "--version"))+"\n") {
+		t.Errorf("the PR does not name the sdlc that shipped it; calls:\n%s", w.calls())
+	}
 	if w.must(w.dir, "git", "--git-dir=origin.git", "rev-parse", bead+"-ship") != w.git("rev-parse", "HEAD") {
 		t.Error("the branch is not on origin at its head")
 	}
