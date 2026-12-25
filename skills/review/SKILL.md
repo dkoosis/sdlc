@@ -87,8 +87,10 @@ not part of the diff you judge.
 Real defects only: a trigger you can name (an input, a state, a timing)
 that gives a wrong result, a crash, lost data, a leak or a race. No style,
 no shape, no naming, no missing comment, no "consider". Fewer, stronger
-findings beat many. A mechanism that hangs on how a library or tool
-behaves is a finding only once you have read that behaviour.
+findings beat many. A defect is a finding only when the diff introduces,
+exposes or half fixes it; leave out any other defect, however real. A
+mechanism that hangs on how a library or tool behaves is a finding only
+once you have read that behaviour.
 
 | Severity | Means | For example |
 |---|---|---|
