@@ -53,19 +53,25 @@ type tokens struct {
 	} `json:"cache_creation"`
 }
 
-// readTranscript reads the transcript f once. Only a recap or an assistant
-// line is decoded; the others give only their time.
+// readTranscript reads the transcript f once.
 func readTranscript(f string) (transcript, error) {
-	var t transcript
-	src, err := os.ReadFile(f) //nolint:gosec // a transcript under the user's own ~/.claude/projects
+	src, err := os.ReadFile(f)
 	if err != nil {
-		return t, err
+		return transcript{}, err
 	}
+	return parseTranscript(string(src)), nil
+}
+
+// parseTranscript reads a transcript's lines, src. Only a recap or an
+// assistant line is decoded; the others give only their time.
+func parseTranscript(src string) transcript {
+	var t transcript
 	byID := map[string]int{}
 	pending := map[string]bool{} // each AskUserQuestion call not yet answered, by id
 	var last asked
-	for line := range strings.Lines(string(src)) {
+	for line := range strings.Lines(src) {
 		var at time.Time
+		var err error
 		if _, rest, ok := strings.Cut(line, `"timestamp":"`); ok {
 			if at, err = time.Parse(time.RFC3339, rest[:strings.IndexByte(rest+`"`, '"')]); err == nil {
 				t.times = append(t.times, at)
@@ -156,7 +162,7 @@ func readTranscript(f string) (transcript, error) {
 		byID[e.Message.ID] = len(t.replies)
 		t.replies = append(t.replies, r)
 	}
-	return t, nil
+	return t
 }
 
 // part is a block of a message's content: text, a tool call or its result.

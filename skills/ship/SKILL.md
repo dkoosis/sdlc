@@ -65,7 +65,8 @@ to it.
    without one, and the section lists each finding still open. The first ship made its commit: stage a fix and ship again
    with `--commit` and a new message, or without it to decline. Run again
    after more commits, it pushes them to the same PR. It adds the review's
-   result to the body as `Pre-push review`; the body you pass holds no
+   result to the body as `Pre-push review`, with a line on what built the
+   branch: model, time and cost; the body you pass holds no
    such section, except the open PR's own body piped back, from which ship
    drops the section and Closes lines it wrote. The review may read a scratch copy of the branch
    and run a proof test there (SPEC.md R26); your branch and worktree do not

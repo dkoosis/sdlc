@@ -129,25 +129,27 @@ func starLines(ms ...measure) string {
 }
 
 // prices is each model's API list price, in dollars a million tokens of
-// input and of output. A cache write costs 1.25 times input, 2 times when
-// cached for an hour, and a cache read 0.1 times. The rates are those
-// Claude Code's own cost-state lines give (2026-10-24). Fable 5.2 has no
-// such line or published rate here, so it is priced as Fable 5.1.
-var prices = map[string][2]float64{
-	"claude-fable-5-2":          {10, 50},
-	"claude-fable-5-1":          {10, 50},
-	"claude-opus-5-5":           {4, 20},
-	"claude-sonnet-5-5":         {2, 10},
-	"claude-sonnet-5":           {2, 10},
-	"claude-haiku-5-5":          {0.1, 0.5},
-	"claude-haiku-4-5-20251001": {1, 5},
+// input, of output and of cache read. A cache write costs 1.25 times input,
+// 2 times when cached for an hour. The rates are those Claude Code's own
+// cost-state lines give (2026-10-24; the 5.6 models and Fable 5.2,
+// 2026-12-24).
+var prices = map[string][3]float64{
+	"claude-fable-5-2":          {8, 40, 0.2},
+	"claude-fable-5-1":          {10, 50, 1},
+	"claude-opus-5-6":           {4, 20, 0.2},
+	"claude-opus-5-5":           {4, 20, 0.4},
+	"claude-sonnet-5-6":         {2, 10, 0.1},
+	"claude-sonnet-5-5":         {2, 10, 0.2},
+	"claude-sonnet-5":           {2, 10, 0.2},
+	"claude-haiku-5-5":          {0.1, 0.5, 0.01},
+	"claude-haiku-4-5-20251001": {1, 5, 0.1},
 }
 
 // price is what the usage u of a reply by model costs at the list prices
 // above; 0 for a model not in the table.
 func (u *tokens) price(model string) float64 {
 	p := prices[model]
-	return (float64(u.Input)*p[0] + float64(u.Output)*p[1] + float64(u.Write-u.Cache.Hour)*1.25*p[0] + float64(u.Cache.Hour)*2*p[0] + float64(u.Read)*0.1*p[0]) / 1e6
+	return (float64(u.Input)*p[0] + float64(u.Output)*p[1] + float64(u.Write-u.Cache.Hour)*1.25*p[0] + float64(u.Cache.Hour)*2*p[0] + float64(u.Read)*p[2]) / 1e6
 }
 
 // gapLimit is the longest gap between a transcript's lines that counts as
@@ -174,21 +176,8 @@ func (s sessions) withDK(i int) bool {
 // skipped and counted.
 func readSessions(now time.Time, folders ...string) sessions {
 	var s sessions
-	var all, files []string
-	for _, folder := range folders {
-		top, _ := filepath.Glob(filepath.Join(folder, "*.jsonl"))
-		subs, _ := filepath.Glob(filepath.Join(folder, "*", "subagents", "*.jsonl"))
-		all = append(append(all, top...), subs...)
-	}
-	for _, f := range all {
-		fi, err := os.Stat(f) //nolint:gosec // a transcript under the user's own ~/.claude/projects
-		switch {
-		case err != nil || !fi.Mode().IsRegular():
-			s.unreadable++
-		case now.Sub(fi.ModTime()) < 30*24*time.Hour: // older holds no line in the window
-			files = append(files, f)
-		}
-	}
+	files, bad := sessionFiles(now, folders...)
+	s.unreadable = bad
 	ts := make([]transcript, len(files))
 	errs := make([]error, len(files))
 	_ = inParallel(len(files), func(i int) error {
@@ -204,6 +193,27 @@ func readSessions(now time.Time, folders ...string) sessions {
 		s.ts = append(s.ts, ts[i])
 	}
 	return s
+}
+
+// sessionFiles is each transcript in folders, its sessions' subagents with
+// them, last written in the 30 days before now, and how many are no file.
+func sessionFiles(now time.Time, folders ...string) (files []string, unreadable int) {
+	var all []string
+	for _, folder := range folders {
+		top, _ := filepath.Glob(filepath.Join(folder, "*.jsonl"))
+		subs, _ := filepath.Glob(filepath.Join(folder, "*", "subagents", "*.jsonl"))
+		all = append(append(all, top...), subs...)
+	}
+	for _, f := range all {
+		fi, err := os.Stat(f) //nolint:gosec // a transcript under the user's own ~/.claude/projects
+		switch {
+		case err != nil || !fi.Mode().IsRegular():
+			unreadable++
+		case now.Sub(fi.ModTime()) < 30*24*time.Hour: // older holds no line in the window
+			files = append(files, f)
+		}
+	}
+	return files, unreadable
 }
 
 // window is which 30-day window before now at falls in: 0 the last, 1 the
