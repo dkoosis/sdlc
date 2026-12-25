@@ -2174,6 +2174,10 @@ step:
 	// put off, the later pass would bring it up to main again
 	for updated, conflicted := false, false; do == "fix" || do == "update" || do == "restart"; {
 		s.waited = true // each step here waits for CI: a -t 0 sweep does not wait for it again
+		refused := ""
+		if w, _, _ := waitsOn(p, threads, bench); w == onFailing {
+			refused = actionsSpent(ctx, s.status.Budget)
+		}
 		switch {
 		case do == "restart":
 			restarted = true
@@ -2234,6 +2238,8 @@ step:
 			return said(outcomeLeft, fmt.Sprintf("left for dk after %d rounds of fixes: %s", fixRounds, why))
 		case s.noFix:
 			return said("waiting", "waiting: "+why+"; the sweep's time is up, so no builder fixes it")
+		case refused != "": // no fix turns a check green that GitHub will not start
+			return said("waiting", "waiting: "+why+", and no builder fixes it: "+refused)
 		case s.fixLater && !conflicted:
 			return said(putOff, why)
 		case rounds[p.Number] >= fixRounds:

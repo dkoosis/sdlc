@@ -68,6 +68,27 @@ echo '[{"name":"check","bucket":"pass"}]'; exit 0;; esac
 	}
 }
 
+// Once the budget is spent GitHub refuses a PR's jobs, which reads as CI
+// failing, so no builder is paid to fix it; with some left one is.
+func TestScenarioSweepActionsBudgetRefusesCI(t *testing.T) {
+	for name, tc := range map[string]struct {
+		spent float64
+		fixes bool
+	}{"spent": {50, false}, "some left": {49.5, true}} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.write("gh/budgets", hardBudget)
+			w.write("gh/usage", actionsUsage(tc.spent))
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+			w.write("gh/pr-view-5", strings.Replace(pull(5, ""), "SUCCESS", "FAILURE", 1))
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			if err != nil || strings.Contains(got, "fixing its CI") != tc.fixes || strings.Contains(got, "no builder fixes it: $50.00 spent of the organization's $50.00") == tc.fixes {
+				t.Errorf("want a builder on #5: %v; got %v\n%s", tc.fixes, err, got)
+			}
+		})
+	}
+}
+
 // Only GitHub's answer for an organization's hard-stop Actions budget, all of
 // it spent, stops a bead. It parses GitHub's JSON, so it is tested
 // here, not by a sweep for each answer.
