@@ -154,3 +154,19 @@ func TestConsultedCost(t *testing.T) {
 		}
 	}
 }
+
+// A second Claude account without dispatch still gets its branches reviewed.
+func TestConsultScriptFallsBackToTheMainAccount(t *testing.T) {
+	const script = "/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh"
+	home, account := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", account)
+	if got, want := consultScript(), home+"/.claude"+script; got != want {
+		t.Errorf("account without dispatch: got %s, want %s", got, want)
+	}
+	must(t, os.MkdirAll(filepath.Dir(account+script), 0o755))
+	must(t, os.WriteFile(account+script, nil, 0o755))
+	if got, want := consultScript(), account+script; got != want {
+		t.Errorf("account with dispatch: got %s, want %s", got, want)
+	}
+}
