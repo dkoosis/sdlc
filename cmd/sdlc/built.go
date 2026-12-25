@@ -52,14 +52,21 @@ func builtLine(root, branch string, now time.Time) string {
 	if len(unpriced) > 0 {
 		cost = "cost not measured (no price or usage for " + strings.Join(slices.Compact(slices.Sorted(slices.Values(unpriced))), ", ") + ")"
 	}
-	return fmt.Sprintf("built by %s, %.0f min, %s\n", strings.Join(models, " and "), covered(spans).Minutes(), cost)
+	took := "time not measured" // one line has no span
+	if d := covered(spans); d > 0 {
+		took = fmt.Sprintf("%.0f min", max(d.Minutes(), 1))
+	}
+	return fmt.Sprintf("built by %s, %s, %s\n", strings.Join(models, " and "), took, cost)
 }
 
-// onBranch is the transcript in file, only its lines on branch: those
-// written in the branch's worktree, or, outside any worktree, marked with
-// the branch. A session that moves into a worktree keeps the mark of the
-// branch it left, so there the folder decides. It is empty for a file it
-// cannot read and for a headless run that is no builder's.
+// onBranch is the transcript in file, only its user and assistant lines on
+// branch: those written in the branch's worktree, or marked with the branch
+// outside any worktree or in one Claude Code made for a subagent. A session
+// that moves into another branch's worktree keeps the mark of the branch it
+// left, so there the folder decides. A recap, written while Claude waits, is
+// left out, and a command dk typed is an answer of his: it ends a wait. It
+// is empty for a file it cannot read and for a headless run that is no
+// builder's.
 func onBranch(file, branch string) transcript {
 	data, err := os.ReadFile(file)
 	src := string(data)
@@ -69,17 +76,28 @@ func onBranch(file, branch string) transcript {
 	if strings.Contains(src, `"entrypoint":"sdk-cli"`) && filepath.Base(filepath.Dir(file)) != "subagents" && !builderPrompt.MatchString(firstPrompt(src)) {
 		return transcript{}
 	}
-	var on strings.Builder
+	var on, typed strings.Builder
 	for line := range strings.Lines(src) {
+		if !strings.Contains(line, `"type":"assistant"`) && !strings.Contains(line, `"type":"user"`) {
+			continue
+		}
 		_, cwd, _ := strings.Cut(line, `"cwd":"`)
 		cwd, _, _ = strings.Cut(cwd, `"`)
 		_, tree, in := strings.Cut(cwd, "/.claude/worktrees/")
 		tree, _, _ = strings.Cut(tree, "/")
-		if in && tree == branch || !in && strings.Contains(line, `"gitBranch":"`+branch+`"`) {
-			on.WriteString(line)
+		if tree != branch && (in && !strings.HasPrefix(tree, "agent-") || !strings.Contains(line, `"gitBranch":"`+branch+`"`)) {
+			continue
+		}
+		on.WriteString(line)
+		if _, said, ok := strings.Cut(line, `"role":"user","content":"<`); ok && !strings.HasPrefix(said, "task-notification>") {
+			typed.WriteString(line)
 		}
 	}
-	return parseTranscript(on.String())
+	t := parseTranscript(on.String())
+	for _, at := range parseTranscript(typed.String()).times {
+		t.answers = append(t.answers, answer{at: at})
+	}
+	return t
 }
 
 // firstPrompt is the first user line's text in the transcript src.
