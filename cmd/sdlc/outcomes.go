@@ -152,8 +152,13 @@ func keptReadings(ctx context.Context) []ledgerReading {
 // while a new reviewer or check may still be added (AGENTS.md, Review).
 const reworkGate = 4
 
-// prLines is a line for each PR: its rating level and
-// what reworked it (reworked); a dash where it has none. Then the count
+// shippedBy finds, in a PR's body, the release of sdlc that shipped it, as
+// ship writes it in the Pre-push review section.
+var shippedBy = regexp.MustCompile(`(?m)^shipped by dk-sdlc (r\d+)-`)
+
+// prLines is a line for each PR: its rating level,
+// what reworked it (reworked), a dash where it has none, and the release of
+// sdlc that shipped it, when its body names one (shippedBy). Then the count
 // reworked, the verdict of the gate on new reviewers (reworkGate) and, for each
 // level, how many of its PRs were reworked, so dk can tune the line
 // thresholds (small, large) from evidence.
@@ -168,7 +173,11 @@ func prLines(prs []pr, rework map[int]string) string {
 		if ok {
 			redone[level]++
 		}
-		fmt.Fprintf(&b, "#%d %s: %s, %s\n", p.Number, p.Title, cmp.Or(level, "-"), cmp.Or(by, "clean"))
+		by = cmp.Or(by, "clean")
+		if m := shippedBy.FindStringSubmatch(p.Body); m != nil {
+			by += ", dk-sdlc " + m[1]
+		}
+		fmt.Fprintf(&b, "#%d %s: %s, %s\n", p.Number, p.Title, cmp.Or(level, "-"), by)
 	}
 	fmt.Fprintf(&b, "reworked within %d days: %d of the last %d", int(escapeWindow.Hours()/24), len(rework), len(prs))
 	if len(prs) > 0 {

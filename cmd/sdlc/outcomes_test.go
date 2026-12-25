@@ -181,3 +181,17 @@ func TestRatingReadAgainHasItsOwnDeadline(t *testing.T) {
 		t.Errorf("rating with gh stalled: %v after %s, want an error within twice sourceWait and ghRetryWait", err, took)
 	}
 }
+
+// --outcomes names the release of sdlc that shipped each PR, so a change to
+// sdlc can be set beside how the PRs after it held; a PR from before the
+// stamp, or shipped by a build that is no release, has none.
+func TestPRLinesNameTheRelease(t *testing.T) {
+	got := prLines([]pr{
+		{Number: 3, Title: "feat: c", Rating: "low: x", Body: "Why.\n\n## Pre-push review\n\nshipped by dk-sdlc r1140-abc123\n\nCloses: b-1\n"},
+		{Number: 2, Title: "feat: b", Rating: "low: x", Body: "## Pre-push review\n\nshipped by dk-sdlc abc123\n"},
+		{Number: 1, Title: "feat: a", Rating: "low: x"},
+	}, map[int]string{3: "fixed by #4"})
+	if want := "#3 feat: c: low, fixed by #4, dk-sdlc r1140\n#2 feat: b: low, clean\n#1 feat: a: low, clean\n"; !strings.HasPrefix(got, want) {
+		t.Errorf("got\n%s\nwant it to start\n%s", got, want)
+	}
+}
