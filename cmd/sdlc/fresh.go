@@ -441,9 +441,15 @@ func (r Review) prompt(ctx context.Context) (string, error) {
 	return prompt, nil
 }
 
-// consultScript is dispatch's consult.sh, where the cc-plugins marketplace installs it.
+// consultScript is dispatch's consult.sh, where the cc-plugins marketplace installs it: in this
+// session's Claude account, else in ~/.claude, where the launcher finds sdlc itself.
 func consultScript() string {
-	return cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("HOME")+"/.claude") + "/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh"
+	const script = "/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh"
+	own := os.Getenv("CLAUDE_CONFIG_DIR") + script
+	if _, err := os.Stat(own); err == nil { //nolint:gosec // under the user's own Claude config dir
+		return own
+	}
+	return os.Getenv("HOME") + "/.claude" + script
 }
 
 // colorCode is an ANSI color or style sequence, as emit prints under FORCE_COLOR.
