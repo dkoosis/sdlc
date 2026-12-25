@@ -56,13 +56,17 @@ func TestScenarioShipSaysWhatBuiltIt(t *testing.T) {
 	w.write(folder+"/c/subagents/w.jsonl", line(300, "cli", tree+"agent-a1", branch, typed("look"))+line(301, "cli", tree+"agent-a1", branch, said("w1", "claude-opus-5-6"))) // a minute and $4 in a worktree of its own
 	w.write(folder+"/d.jsonl", line(400, "cli", tree+"x-old", "x-old", said("d0", "claude-opus-5-6"))+                                                                        // then git switch -c, in the same folder
 		line(401, "cli", tree+"x-old", branch, said("d1", "claude-opus-5-6"))+line(406, "cli", tree+"x-old", branch, said("d2", "claude-opus-5-6"))) // 5 minutes, $8
+	w.write(folder+"/e.jsonl", line(500, "cli", tree+"x-old", branch, typed("go on"))+ // a new session after the switch
+		line(502, "cli", tree+"x-old", branch, said("e1", "claude-opus-5-6"))+ // 2 minutes, $4
+		line(503, "cli", w.work, branch, said("e2", "claude-opus-5-6"))+ // a minute, $4
+		line(504, "cli", tree+"x-old", branch, said("e3", "claude-opus-5-6"))) // back in the folder: a minute, $4
 	w.write(folder+"/a/subagents/s.jsonl", line(5, "cli", tree+branch, "main", typed("look"))+line(9, "cli", tree+branch, "main", said("s1", "claude-sonnet-5-6"))) // $2, inside a's minutes
 	w.write(folder+"/r.jsonl", line(50, "sdk-cli", tree+branch, branch, typed("You are sdlc ship's reviewer"))+line(60, "sdk-cli", tree+branch, branch, said("r1", "claude-fable-5-2")))
-	built("built by claude-opus-5-6 and claude-sonnet-5-6, 29 min, $30.00 at list price")
+	built("built by claude-opus-5-6 and claude-sonnet-5-6, 33 min, $42.00 at list price")
 
 	// a sweep's builder, 3 minutes on a model with no price
 	w.write(folder+"/b.jsonl", line(100, "sdk-cli", tree+branch, "HEAD", typed("Build bead x (y)"))+line(103, "sdk-cli", tree+branch, branch, said("b1", "claude-x-9")))
-	built("built by claude-opus-5-6 and claude-sonnet-5-6 and claude-x-9, 32 min, cost not measured (no price or usage for claude-x-9)")
+	built("built by claude-opus-5-6 and claude-sonnet-5-6 and claude-x-9, 36 min, cost not measured (no price or usage for claude-x-9)")
 }
 
 // builtLine knows a sweep's builder by how its prompt opens.

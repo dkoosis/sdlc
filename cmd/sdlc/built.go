@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -63,7 +64,7 @@ func builtLine(root, branch string, now time.Time) string {
 // branch. A session that moves into a worktree keeps the mark of the branch
 // it left, so on a move the folder names the branch, unless it is none or
 // one Claude Code made for a subagent; a mark that then changes in place is
-// a switch, and names it. A recap, written while Claude waits, is left out,
+// a switch, and names it, as a new session's first mark does. A recap, written while Claude waits, is left out,
 // and a command dk typed is an answer of his: it ends a wait. It is empty
 // for a file it cannot read and for a headless run that is no builder's.
 func onBranch(file, branch string) transcript {
@@ -77,6 +78,7 @@ func onBranch(file, branch string) transcript {
 	}
 	var on, typed strings.Builder
 	var at, wasIn, marked string // the branch worked on, and the last line's worktree and mark
+	last := map[string]string{}  // the branch last worked on in each worktree
 	for line := range strings.Lines(src) {
 		if !strings.Contains(line, `"type":"assistant"`) && !strings.Contains(line, `"type":"user"`) {
 			continue
@@ -84,13 +86,15 @@ func onBranch(file, branch string) transcript {
 		_, tree, in := strings.Cut(field(line, "cwd"), "/.claude/worktrees/")
 		tree, _, _ = strings.Cut(tree, "/")
 		mark := field(line, "gitBranch")
-		switch named := in && !strings.HasPrefix(tree, "agent-"); {
-		case named && (tree != wasIn || mark == "HEAD"):
-			at = tree
-		case tree != wasIn || mark != marked:
+		named := in && !strings.HasPrefix(tree, "agent-")
+		moved := at != "" && tree != wasIn && mark == marked
+		switch {
+		case named && (moved || mark == "HEAD" || mark == branchMain):
+			at = cmp.Or(last[tree], tree)
+		case at == "" || tree != wasIn || mark != marked:
 			at = mark
 		}
-		wasIn, marked = tree, mark
+		wasIn, marked, last[tree] = tree, mark, at
 		if at != branch {
 			continue
 		}
