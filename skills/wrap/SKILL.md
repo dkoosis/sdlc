@@ -17,15 +17,15 @@ on the nugs it wrote through mnemd, and `mnemd lint <id>...` on each nug it
 wrote with Write or Edit, which the session ledger misses. Report counts
 from those runs alone, never an earlier run. Fix what they find.
 
-Open a task list (TaskCreate) with one item per lens, each carrying its
-sentence. The list is a checklist for this session, not tracked work, so
-`bd prime`'s ban on TaskCreate does not apply to it; anything that outlives
-the session goes in bd.
+Open a task list (TaskCreate) with one item per lens, titled with the
+lens's name and first sentence, word for word. The list is a checklist
+for this session, not tracked work, so `bd prime`'s ban on TaskCreate does
+not apply to it; anything that outlives the session goes in bd.
 
 - **Bloat:** delete what no one asked for and nothing needs, like extra flags, fields, helpers, tests that restate the code, or tasks split off that could have been one.
 - **Friction:** remove any new step, prompt, hold, or wait a person or agent now has to get through, unless it blocks a failure that has actually happened.
 - **Complication:** replace any new mechanism with the simpler thing that does the same job, or with a fix at the cause.
-- **Confusion:** make each name, rule, and switch say what it does, where the next session will see it. Remove anything that now has two names, two homes, or a hidden off switch.
+- **Confusion:** make names and wording clear and accurate to a first-time reader. Give each thing one name and one home.
 - **Chaos:** clear stray state (locks, backups, half-done tasks), so one place holds the truth about what stands. Stop (TaskStop) every background task the session started that is no longer working: monitors, shells, agents. For each process `sdlc wrap` prints as "still running", stop it, or tell dk why it runs on.
 
 For each change wrap listed, apply the five lenses and say keep, simplify
