@@ -44,6 +44,7 @@ type bead struct {
 	UpdatedAt   string         `json:"updated_at"`
 	DeferUntil  string         `json:"defer_until"`
 	LeaseUntil  string         `json:"lease_expires_at"`
+	ExternalRef string         `json:"external_ref"`
 	Metadata    map[string]any `json:"metadata"`
 	Deps        []dep          `json:"dependencies"`
 }

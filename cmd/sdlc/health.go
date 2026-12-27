@@ -1047,11 +1047,11 @@ const healthGoalGo = "Each week sdlc health runs lintbrush's reviews on the pack
 // healthGoalNotGo is the goal of the health epic in a repo without go.mod:
 // it names the checks that file there (ccp-n0mc.8), lintbrush's specialists
 // among them (sdlc-ldgq.2).
-const healthGoalNotGo = "Each night sdlc health's checks that need no session (review escapes since the last night, bd lint on the open epics' beads, and the epic check) and each week its clutter check file what they find here as beads the sweep can build. Each week, too, each lintbrush specialist whose applies_when and paths: match this repo reviews the files that changed on main, and its real findings land here."
+const healthGoalNotGo = "Each night sdlc health's checks that need no session (review escapes since the last night, bd lint on the open epics' beads, the epic check, and the open GitHub issues no bead links) and each week its clutter check file what they find here as beads the sweep can build. Each week, too, each lintbrush specialist whose applies_when and paths: match this repo reviews the files that changed on main, and its real findings land here."
 
-// healthGoalNotGoBefore is the goal healthGoalNotGo replaced, which said no
-// weekly review files here; an epic that holds it gets the new one.
-const healthGoalNotGoBefore = "## Goal\n\nEach night sdlc health's checks that need no session (review escapes since the last night, bd lint on the open epics' beads, and the epic check) and each week its clutter check file what they find here as beads the sweep can build. lintbrush reviews Go only, so no weekly review files here.\n\nNorth Star measure: dk's attention"
+// healthGoalNotGoBefore is the goal healthGoalNotGo replaced, which did not
+// name the GitHub issues; an epic that holds it gets the new one.
+const healthGoalNotGoBefore = "## Goal\n\nEach night sdlc health's checks that need no session (review escapes since the last night, bd lint on the open epics' beads, and the epic check) and each week its clutter check file what they find here as beads the sweep can build. Each week, too, each lintbrush specialist whose applies_when and paths: match this repo reviews the files that changed on main, and its real findings land here.\n\nNorth Star measure: dk's attention"
 
 // healthEpicIn is the id of the health epic in the repo at dir, made when
 // missing, and the titles of its open beads and of all its beads, as

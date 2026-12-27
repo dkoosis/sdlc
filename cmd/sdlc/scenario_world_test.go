@@ -299,7 +299,8 @@ case "$1 $2" in
   [ $f = elsewhere ] && [ -e "$WORLD/gh/elsewhere-2s" ] && sleep 2
   [ $f = elsewhere ] && [ -e "$WORLD/gh/elsewhere-slow" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; }
   [ $f = threads ] && [ -e "$WORLD/gh/threads-hang" ] && sleep 30; [ $f = threads ] && [ -e "$WORLD/gh/threads-fails" ] && { echo 'HTTP 502' >&2; exit 1; };;
-"api --paginate") n=${4#*/pulls/}; f=${4##*/}-${n%%/*};;
+# the open issues, in the shape GitHub's REST API gives them
+"api --paginate") case "$4" in *"/issues?state=open"*) [ -e "$WORLD/gh/issues-fails" ] && { echo 'HTTP 502' >&2; exit 1; }; cat "$WORLD/gh/issues" 2>/dev/null || echo '[]'; exit 0;; esac; n=${4#*/pulls/}; f=${4##*/}-${n%%/*};;
 "api -H") f=diff-${4##*/};;
 "api repos/"*/statuses) case "$*" in *created_at*) s=${2%/statuses}; cat "$WORLD/gh/first-status-${s##*/}" 2>/dev/null; exit 0;; *sdlc/gate*) cat "$WORLD/gh/gate" 2>/dev/null; exit 0;; esac; [ ! -e "$WORLD/gh/rating-fails" ] || exit 1; [ -e "$WORLD/gh/rating-fails.next" ] && mv "$WORLD/gh/rating-fails.next" "$WORLD/gh/rating-fails"; cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
 "api repos/"*/statuses/*) [ -e "$WORLD/gh/slow" ] && sleep 2.5; [ -e "$WORLD/gh/status-fails" ] && exit 1; exit 0;;
@@ -307,6 +308,7 @@ case "$1 $2" in
 # that may not read them. TestActionsBudgetContract holds both to GitHub
 "api orgs/{owner}/settings/billing/budgets?per_page=100") cat "$WORLD/gh/budgets" 2>/dev/null || { echo 'gh: Not Found (HTTP 404)' >&2; exit 1; }; exit 0;;
 "api orgs/{owner}/settings/billing/usage?year=$(date -u +%Y)&month=$(date -u +%-m)") cat "$WORLD/gh/usage" 2>/dev/null || { echo 'gh: Not Found (HTTP 404)' >&2; exit 1; }; exit 0;;
+"api repos/{owner}/{repo}") cat "$WORLD/gh/visibility" 2>/dev/null; exit 0;;
 "api repos/"*/compare/*) cat "$WORLD/gh/behind-${2##*...}" 2>/dev/null || cat "$WORLD/gh/behind" 2>/dev/null || echo 0; exit 0;;
 *) exit 0;;
 esac
