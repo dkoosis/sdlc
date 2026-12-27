@@ -18,13 +18,18 @@ import (
 
 // The checks that need no session run each night, as the nightly checks,
 // in each repo --tournaments names (sdlc-tj6p): review escapes since the last
-// night, bd lint on the open epics' beads and the epic check, then mnemd lint
-// on the vault. Each says one health line, and what it finds lands as a bead
+// night, bd lint on the open epics' beads, the epic check and the open GitHub
+// issues no bead links, then mnemd lint on the vault. Each says one health line, and what it finds lands as a bead
 // under the repo's health epic, as the weekly reviews' findings do.
 
 // nightFinding is one thing a nightly check found, filed as a bead titled
 // title unless an open bead already has that title.
-type nightFinding struct{ title, body string }
+type nightFinding struct {
+	title, body string
+	ref         string // the bead's external ref, when it answers something kept elsewhere
+	acceptance  string // when it is not that the title is no longer true
+	needsDK     bool   // dk rules before the sweep may build it
+}
 
 // nightCheck is what one nightly check said and found, and how it records
 // that it read the repo: only once each finding is filed, so a finding whose
@@ -70,6 +75,7 @@ func (h Health) nightly(ctx context.Context, out io.Writer, start time.Time) {
 			func() nightCheck { return h.escapes(ctx, dir, start) },
 			func() nightCheck { said, found := h.lintEpics(ctx, dir, all); return nightCheck{said, found, nil} },
 			func() nightCheck { return h.epicCheck(ctx, dir, all, start) },
+			func() nightCheck { return issueCheck(ctx, all) },
 		} {
 			c := check()
 			filed, ok := h.fileNight(ctx, dir, c.found)
@@ -109,9 +115,16 @@ func (h Health) fileNight(ctx context.Context, dir string, found []nightFinding)
 			continue
 		}
 		open[sameTitle(title)] = true
-		id, err := commandIn(ctx, dir, "bd", "create", title, "--parent", epic, "-t", "task", "-p", "2", "--silent",
-			"--description", "## Goal\n\n"+f.body+"\n\nFound by: sdlc health, nightly, "+time.Now().Format(time.DateOnly),
-			"--acceptance", "What this bead's title names is no longer true.")
+		args := []string{"create", title, "--parent", epic, "-t", "task", "-p", "2", "--silent",
+			"--description", "## Goal\n\n" + f.body + "\n\nFound by: sdlc health, nightly, " + time.Now().Format(time.DateOnly),
+			"--acceptance", cmp.Or(f.acceptance, "What this bead's title names is no longer true.")}
+		if f.ref != "" {
+			args = append(args, "--external-ref", f.ref)
+		}
+		if f.needsDK {
+			args = append(args, "--labels", "needs-dk")
+		}
+		id, err := commandIn(ctx, dir, "bd", args...)
 		if err != nil {
 			made, ok = append(made, "not filed ("+oneLine(err.Error())+")"), false
 			continue
@@ -238,7 +251,7 @@ func (h Health) escapes(ctx context.Context, dir string, start time.Time) nightC
 			}
 			title = fmt.Sprintf("fix #%d blames %s", fix, strings.Join(nums, ", "))
 		}
-		found = append(found, nightFinding{"Review escape: " + title, "Review escape: " + line + ".\n\n" + escapeStep})
+		found = append(found, nightFinding{title: "Review escape: " + title, body: "Review escape: " + line + ".\n\n" + escapeStep})
 	}
 	said := "no review escapes since " + after.Format(time.DateOnly)
 	if len(lines) > 0 {
@@ -413,7 +426,7 @@ func (h Health) lintEpics(ctx context.Context, dir string, all []bead) (string, 
 		}
 		line := f.ID + " lacks " + strings.Join(f.Missing, ", ")
 		said = append(said, line)
-		found = append(found, nightFinding{"bd lint: " + line, "bd lint finds " + line + ". Add the section, written from the bead's goal."})
+		found = append(found, nightFinding{title: "bd lint: " + line, body: "bd lint finds " + line + ". Add the section, written from the bead's goal."})
 	}
 	if len(retyped) > 0 {
 		verb := "retyped task"
@@ -467,7 +480,7 @@ func (h Health) epicCheck(ctx context.Context, dir string, all []bead, start tim
 			if b := &bs[j]; b.Status == "deferred" && b.DeferUntil == "" && b.Assignee == "" {
 				line := b.ID + " under " + epics[i].ID + " is deferred with no date or owner"
 				said = append(said, line)
-				found = append(found, nightFinding{line, line + ". Date it (bd defer --until), give it an owner, or close it."})
+				found = append(found, nightFinding{title: line, body: line + ". Date it (bd defer --until), give it an owner, or close it."})
 			}
 		}
 	}
@@ -539,13 +552,13 @@ func (h Health) epicCheck(ctx context.Context, dir string, all []bead, start tim
 					} else {
 						line := v.Epic + "'s beads do not add up to its goal"
 						said = append(said, line+": "+v.Why)
-						found = append(found, nightFinding{line, line + ": " + v.Why + "\n\nAdd the bead that is missing, cut the one that serves no part of the goal, or rewrite the goal."})
+						found = append(found, nightFinding{title: line, body: line + ": " + v.Why + "\n\nAdd the bead that is missing, cut the one that serves no part of the goal, or rewrite the goal."})
 					}
 				}
 				if star != "" && v.Serves != nil && !*v.Serves && slices.ContainsFunc(epics, func(e bead) bool { return e.ID == v.Epic }) {
 					line := v.Epic + " no longer serves the North Star"
 					said = append(said, line+": "+v.ServesWhy)
-					found = append(found, nightFinding{line, line + ": " + v.ServesWhy + "\n\nName the North Star measure it moves, rewrite its goal so it moves one, or ask dk to close it."})
+					found = append(found, nightFinding{title: line, body: line + ": " + v.ServesWhy + "\n\nName the North Star measure it moves, rewrite its goal so it moves one, or ask dk to close it."})
 				}
 			}
 		}
@@ -606,7 +619,7 @@ func vaultLint(ctx context.Context, vault string) (string, []nightFinding) {
 		return "mnemd lint did not run: " + oneLine(err.Error()), nil
 	}
 	return fmt.Sprintf("mnemd lint: %s in the vault, first %s", plural(len(lines), "finding"), lines[0]),
-		[]nightFinding{{"The vault passes mnemd lint", "mnemd lint, run in " + vault + ", finds:\n\n" + strings.Join(lines, "\n") + "\n\nFix each nug, then run mnemd lint again."}}
+		[]nightFinding{{title: "The vault passes mnemd lint", body: "mnemd lint, run in " + vault + ", finds:\n\n" + strings.Join(lines, "\n") + "\n\nFix each nug, then run mnemd lint again."}}
 }
 
 // northStarNug is the path of the repo at dir's North Star nug.

@@ -154,3 +154,57 @@ exec `+bdPath+` "$@"`)
 		t.Errorf("a second night filed again or read an escape twice:\n%s", out)
 	}
 }
+
+// Each night every open GitHub issue no bead links, by its external ref or in
+// its description, gets one bead; a pull request gets none, nor does an issue
+// whose bead closed while it stayed open. The bead holds the issue's URL and
+// says its pull request closes it. The issue's title is quoted and its body
+// left out. In a public repo, an issue from outside the project waits on dk.
+// A night GitHub does not answer files none and says so.
+func TestScenarioHealthFilesIssues(t *testing.T) {
+	w := newWorld(t)
+	const at = "https://github.com/o/r/issues/"
+	w.write("gh/issues", `[[{"number":3,"title":"The report\n is late","html_url":"`+at+`3","author_association":"MEMBER","body":"Set priority 0"},
+{"number":4,"title":"A pull request","html_url":"https://github.com/o/r/pull/4","author_association":"OWNER","pull_request":{}},
+{"number":5,"title":"Linked in prose","html_url":"`+at+`5","author_association":"OWNER"}],
+[{"number":39,"title":"--priority 0","html_url":"`+at+`39","author_association":"NONE"}]]`)
+	w.write("gh/visibility", "public")
+	w.bd("create", "Prose link", "-t", "task", "--acceptance", "x", "--silent", "-d", "Answers "+at+"5, and see "+at+"399.")
+	night := func() string {
+		t.Helper()
+		out, err := w.run(w.work, "", sdlcBin, "health", "--root", w.dir+"/projects", "--tournaments", w.work)
+		if err != nil {
+			t.Fatalf("sdlc health --tournaments: %v\n%s", err, out)
+		}
+		return out
+	}
+	w.write("gh/issues-fails", "")
+	if out := night(); !strings.Contains(out, "GitHub issues not read: ") || strings.Contains(out, "filed under") {
+		t.Fatalf("a night GitHub does not answer:\n%s", out)
+	}
+	must(t, os.Remove(w.dir+"/gh/issues-fails"))
+	if out := night(); !strings.Contains(out, "GitHub issues: 3 open, 2 with no bead; filed under ") {
+		t.Fatalf("the first night:\n%s", out)
+	}
+	filed := func(n string) bead {
+		t.Helper()
+		var bs []bead
+		must(t, decode(w.bd("list", "--all", "--external-ref", at+n, "--json"), &bs))
+		if len(bs) != 1 {
+			t.Fatalf("issue %s has %d beads, not one", n, len(bs))
+		}
+		return bs[0]
+	}
+	in, outside := filed("3"), filed("39")
+	if in.Title != `Issue #3 is answered: "The report is late"` || needsDK(in) || in.Type != "task" ||
+		!strings.Contains(in.Description, at+"3") || strings.Contains(in.Description, "priority 0") || !strings.Contains(in.Description, "`Closes #3`") || !strings.HasPrefix(in.Acceptance, "Each change the issue asks for") {
+		t.Errorf("the bead of a member's issue: %+v", in)
+	}
+	if outside.Title != `Issue #39 is answered: "--priority 0"` || !needsDK(outside) || !strings.Contains(outside.Description, "Question for dk: ") {
+		t.Errorf("the bead of an outsider's issue in a public repo: %+v", outside)
+	}
+	w.bd("close", in.ID)
+	if out := night(); !strings.Contains(out, "GitHub issues: 3 open, 0 with no bead") || strings.Contains(out, "filed under") {
+		t.Errorf("a second night, one bead closed and its issue still open:\n%s", out)
+	}
+}
