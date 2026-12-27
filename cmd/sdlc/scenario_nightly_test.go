@@ -197,7 +197,7 @@ func TestScenarioHealthFilesIssues(t *testing.T) {
 	}
 	in, outside := filed("3"), filed("39")
 	if in.Title != `Issue #3 is answered: "The report is late"` || needsDK(in) || in.Type != "task" ||
-		!strings.Contains(in.Description, at+"3") || strings.Contains(in.Description, "priority 0") || !strings.Contains(in.Acceptance, "`Closes #3`") {
+		!strings.Contains(in.Description, at+"3") || strings.Contains(in.Description, "priority 0") || !strings.Contains(in.Description, "`Closes #3`") || !strings.HasPrefix(in.Acceptance, "Each change the issue asks for") {
 		t.Errorf("the bead of a member's issue: %+v", in)
 	}
 	if outside.Title != `Issue #39 is answered: "--priority 0"` || !needsDK(outside) || !strings.Contains(outside.Description, "Question for dk: ") {
