@@ -139,6 +139,10 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	if got, err := w.sdlc("", "status"); err != nil || got != "sweep: none running\nto build: ox-1 another epic's bead\nskipped: ex-e.2 notes list shows newest first: in PR #12\nskipped: ex-e.4 note body keeps line breaks: its epic has ex-e.2 in PR #12\nskipped: ox-2 a bead whose question waits: waits on dk\nex-e waits on dk: review the words it shows the client's user (7 lines)\nopen PR: #12 feat: notes list shows newest first" {
 		t.Errorf("sdlc status with no sweep: %v\n%s", err, got)
 	}
+	// the band above the prompt runs this (hooks/register.tsx), and draws nothing for it
+	if got, err := w.sdlc("", "status", "--sweep"); err != nil || got != "sweep: none running" {
+		t.Errorf("sdlc status --sweep with no sweep: %v\n%s", err, got)
+	}
 	// a PR whose merge gate fails shows the gate's own words beside it, in
 	// the repo's status and the epic's (sdlc-wzig)
 	open, err := os.ReadFile(w.dir + "/gh/pr-list-open")

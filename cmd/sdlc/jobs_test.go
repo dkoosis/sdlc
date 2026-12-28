@@ -249,10 +249,10 @@ func TestJobHostContract(t *testing.T) {
 	}
 }
 
-// TestNightlyRepos: the one job deploy/ installs runs the nightly checks in
-// each repo whose health epic they file under, lifund/data-warehouse among
-// them (dw-ywqf.8). It reads the XML itself, so CI off macOS checks it too.
-func TestNightlyRepos(t *testing.T) {
+// jobArgs is the command launchd runs, as deploy/'s one plist has it: its
+// ProgramArguments, @HOME@ unfilled.
+func jobArgs(t *testing.T) []string {
+	t.Helper()
 	raw, err := os.ReadFile("../../deploy/com.dk.sdlc-health.plist")
 	must(t, err)
 	_, list, _ := strings.Cut(string(raw), "<key>ProgramArguments</key>")
@@ -262,6 +262,14 @@ func TestNightlyRepos(t *testing.T) {
 	for _, m := range found {
 		args = append(args, m[1])
 	}
+	return args
+}
+
+// TestNightlyRepos: the one job deploy/ installs runs the nightly checks in
+// each repo whose health epic they file under, lifund/data-warehouse among
+// them (dw-ywqf.8). It reads the XML itself, so CI off macOS checks it too.
+func TestNightlyRepos(t *testing.T) {
+	args := jobArgs(t)
 	repos := []string{"dk/mnemd", "dk/sdlc", "dk/cc-plugins", "lifund/data-warehouse"}
 	want := make([]string, 0, 1+2*len(repos))
 	want = append(want, "@HOME@/.claude/plugins/marketplaces/sdlc/bin/sdlc-health")
