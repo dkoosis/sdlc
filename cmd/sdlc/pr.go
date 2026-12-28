@@ -116,9 +116,14 @@ func replaces(o, c check) bool {
 // no run status, so it counts as finished.
 func done(c check) bool { return c.Status == "" || c.Status == "COMPLETED" }
 
-// hasCI says whether any check on the PR's head is CI's, not sdlc's own.
+// hasCI says whether any check on the PR's head is CI's: not sdlc's own, nor
+// one skipped outside Actions. A review bot posts its skip seconds after a
+// push, before CI shows, and GitHub refuses a merge asked for then
+// (sdlc-83oo). A job its workflow skipped is an Actions run, so it counts.
 func (p pr) hasCI() bool {
-	return slices.ContainsFunc(p.Checks, func(c check) bool { return !notCI(c) })
+	return slices.ContainsFunc(p.Checks, func(c check) bool {
+		return !notCI(c) && (c.Conclusion != "SKIPPED" || actionsRun.MatchString(c.DetailsURL))
+	})
 }
 
 // ciRunning is what ci says of CI that has not finished.
@@ -127,9 +132,11 @@ const ciRunning = "running"
 // ci is the PR's checks in one word: failing, running or green. A PR with
 // no checks yet is running: main requires the check job. A run that a newer
 // run of the same check replaced is not read: GitHub cancels the first of
-// two runs started together, and a re-run answers a failure, queued or\n// started (replaces). The rating
-// (ratingStatus) and the gate (gateStatus) are not checks: a PR that has only
-// them is still running, and a failing gate does not make its CI fail.
+// two runs started together, and a re-run answers a failure, queued or
+// started (replaces). The rating (ratingStatus) and the gate (gateStatus)
+// are not checks: a PR that has only them, or only them and a bot's skipped
+// check (hasCI), is still running, and a failing gate does not make its CI
+// fail.
 func (p pr) ci() string {
 	running := !p.hasCI()
 	for _, c := range p.Checks {

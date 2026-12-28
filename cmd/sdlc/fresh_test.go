@@ -43,6 +43,11 @@ func TestFindings(t *testing.T) {
 		{"empty", "", 0, false, 0},
 		{"prose", "Looks good.", 0, false, 0},
 		{"bad severity", `{"path":"a.go","line":3,"severity":"high","title":"t"}`, 0, false, 0},
+		{"note after a finding", p1 + "\n" + `{"unchecked":"bd show was blocked"}`, 1, true, 0},
+		{"notes joined after a finding", p1 + "\n" + `{"unchecked":"a"},{"checks":["b"],"line":"c"}`, 1, true, 0},
+		{"note alone", `{"unchecked":"bd show was blocked"}`, 0, false, 0},
+		{"bad severity after a finding", p1 + "\n" + `{"path":"a.go","severity":"high","title":"t"}`, 0, false, 0},
+		{"list of findings after a finding", p1 + "\n" + `{"findings":[` + p1 + `]}`, 0, false, 0},
 		{"broken", p1 + "\n" + `{"path":"a.go",`, 0, false, 0},
 	}
 	for _, tt := range tests {

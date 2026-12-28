@@ -45,6 +45,8 @@ func TestMergeRefusal(t *testing.T) {
 		{"CI failing", pr{Number: 9, Checks: []check{{Status: "COMPLETED", Conclusion: "FAILURE"}}, Files: code}, nil, "CI is failing: gh pr checks 9"},
 		{"rerun after a failure, queued with no start: pending, not failing", pr{Number: 9, Checks: []check{{Name: "test", Status: "COMPLETED", Conclusion: "FAILURE", StartedAt: "2026-12-02T10:00:00Z"}, {Name: "test", Status: "QUEUED", StartedAt: "0001-01-01T00:00:00Z"}}, Files: code}, nil, "CI is running: gh pr checks 9"},
 		{"rerun after a failure, queued with no start field: pending, not failing", pr{Number: 9, Checks: []check{{Name: "test", Status: "COMPLETED", Conclusion: "FAILURE", StartedAt: "2026-12-02T10:00:00Z"}, {Name: "test", Status: "QUEUED"}}, Files: code}, nil, "CI is running: gh pr checks 9"},
+		{"only a bot's skipped check: CI is still to come", pr{Number: 9, Checks: []check{{Context: gateStatus, State: "SUCCESS"}, {Name: "CodeRabbit", Status: "COMPLETED", Conclusion: "SKIPPED", DetailsURL: "https://app.coderabbit.ai/change-stack/o/r/pull/9"}}, Files: code}, nil, "CI is running: gh pr checks 9"},
+		{"only skipped Actions jobs: merge", pr{Checks: []check{{Name: "check", Status: "COMPLETED", Conclusion: "SKIPPED", DetailsURL: "https://github.com/o/r/actions/runs/55/job/9"}}, Files: code}, nil, ""},
 		{"changes requested", pr{Checks: green, Files: code, ReviewDecision: "CHANGES_REQUESTED"}, nil, "a reviewer asked for changes"},
 		{"CLAUDE.md, green and quiet: merge", pr{Checks: green, Files: []file{{Path: "CLAUDE.md"}}}, nil, ""},
 		{"medium score, no review", pr{Number: 9, Checks: green, Files: []file{{Path: "cmd/x.go", Additions: 60}}}, nil, "it changes 60 lines of code: post the Claude review on #9: sdlc review --pr 9"},
