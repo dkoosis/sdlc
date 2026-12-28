@@ -680,23 +680,35 @@ func staysOpen(ctx context.Context, p pr, id string, err error) (line string, he
 		reason = "blocked by " + on
 	} else if m := openChild.FindStringSubmatch(refusal); m != nil {
 		reason, on = m[1], "each bead bd list --parent "+id+" shows"
-		var under []bead
-		if bdJSON(ctx, &under, "list", "--parent", id, "--limit", "0") == nil {
-			var ids []string
-			for i := range under {
-				if under[i].Status != statusClosed {
-					ids = append(ids, under[i].ID)
-				}
+		ids := openUnder(ctx, id)
+		if len(ids) == 0 { // bd counted one, so the bead is held beside this repo
+			if dir := beadHome(ctx, id); dir != "" {
+				ids = openUnder(ctx, id, "-C", dir)
 			}
-			if len(ids) > 0 {
-				slices.Sort(ids)
-				on = strings.Join(ids, ", ")
-			}
+		}
+		if len(ids) > 0 {
+			on = strings.Join(ids, ", ")
 		}
 	} else {
 		return err.Error(), false
 	}
 	return fmt.Sprintf("%s merged, but %s is not closed: %s; finish or close %s, and sdlc then closes %s", p.ref(), id, reason, on, id), true
+}
+
+// openUnder is the ids of bead id's open children, sorted, as bd run with
+// the flags in gives them; none when bd cannot say.
+func openUnder(ctx context.Context, id string, in ...string) (ids []string) {
+	var under []bead
+	if bdJSON(ctx, &under, append(in, "list", "--parent", id, "--limit", "0")...) != nil {
+		return nil
+	}
+	for i := range under {
+		if under[i].Status != statusClosed {
+			ids = append(ids, under[i].ID)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 // reopened is whether bead id was closed at or after at, its PR's merge,

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -220,10 +221,11 @@ func TestScenarioMergeKeepsBeadOverUntickedClause(t *testing.T) {
 }
 
 // blockedBead leaves bead open behind an open blocker, or over an open child,
-// and gives the line sdlc says of it once PR 7, which closes it, merges.
-func blockedBead(w *world, bead, by string) string {
+// and gives the line sdlc says of it once PR 7, which closes it, merges. in
+// is bd's flags for a bead held in another repo.
+func blockedBead(w *world, bead, by string, in ...string) string {
 	if by == "child" {
-		on := w.bd("create", "A part", "--parent", bead, "--silent")
+		on := w.bd(append(in, "create", "A part", "--parent", bead, "--silent")...)
 		return "#7 merged, but " + bead + " is not closed: 1 open child issue(s); finish or close " + on + ", and sdlc then closes " + bead
 	}
 	on := w.bd("create", "First this", "--defer", "2099-01-01", "--silent")
@@ -235,18 +237,29 @@ func blockedBead(w *world, bead, by string) string {
 // merged: merge says in one line what settles the bead, and exits 0
 // (sdlc-ke3m).
 func TestScenarioMergeKeepsBlockedBead(t *testing.T) {
-	for _, by := range []string{"blocker", "child"} {
-		t.Run(by, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, by string
+		beside   bool // the bead is held in the repo beside this one
+	}{{"blocker", "blocker", false}, {"child", "child", false}, {"child in another repo", "child", true}} {
+		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t)
 			_, bead := w.epic()
-			line := blockedBead(w, bead, by)
+			var in []string
+			if tc.beside {
+				other := w.dir + "/other"
+				w.must(w.dir, "git", "init", "-q", other)
+				w.must(other, "bd", "init", "--quiet", "--setup-exclude", "--non-interactive")
+				in = []string{"-C", other}
+				bead = w.bd("-C", other, "create", "Held there", "--silent")
+			}
+			line := blockedBead(w, bead, tc.by, in...)
 			w.branch()
 			w.write("gh/pr-view-7", pull(7, "What.\n\nCloses: "+bead+"\n"))
 			w.git("push", "-q", "origin", "feat:main")
 			if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.HasPrefix(got, "merged #7 feat: x\n"+line+"\nmain is fast-forwarded\n") {
 				t.Errorf("got %v\n%s\nwant exit 0 and\n%s", err, got, line)
 			}
-			if s := w.bd("show", bead, "--json"); strings.Contains(s, `"status": "closed"`) {
+			if s := w.bd(slices.Concat(in, []string{"show", bead, "--json"})...); strings.Contains(s, `"status": "closed"`) {
 				t.Errorf("%s is closed:\n%s", bead, s)
 			}
 		})
