@@ -105,6 +105,7 @@ func TestScenarioSweepActionsBudgetRefusesCI(t *testing.T) {
 		"no job started":             {refusal, refusal, false},
 		"one job ran and failed":     {refusal, broken, true},
 		"a job has no annotation":    {"[]", refusal, true},
+		"a job that ran says so":     {refusal, strings.TrimSuffix(refusal, "]") + "," + strings.TrimPrefix(broken, "["), true},
 		"annotations cannot be read": {"", "", true},
 	} {
 		t.Run(name, func(t *testing.T) {

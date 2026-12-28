@@ -91,18 +91,15 @@ func jobsRefused(ctx context.Context, p pr) (why string) {
 			return ""
 		}
 		var notes []struct{ Message string }
-		if err := ghJSON(ctx, &notes, "api", "repos/{owner}/{repo}/check-runs/"+m[1]+"/annotations"); err != nil {
+		if err := ghJSON(ctx, &notes, "api", "repos/{owner}/{repo}/check-runs/"+m[1]+"/annotations"); err != nil || len(notes) == 0 {
 			return ""
 		}
-		refused := false
-		for _, n := range notes {
-			if said, ok := strings.CutPrefix(n.Message, "The job was not started because "); ok {
-				refused = true
-				why, _, _ = strings.Cut(said, ". ")
+		for _, n := range notes { // a job that ran may print these words, but it has its exit's annotation too
+			said, ok := strings.CutPrefix(n.Message, "The job was not started because ")
+			if !ok {
+				return ""
 			}
-		}
-		if !refused {
-			return ""
+			why, _, _ = strings.Cut(said, ". ")
 		}
 	}
 	if why == "" {
