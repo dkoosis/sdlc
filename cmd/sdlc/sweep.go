@@ -2512,7 +2512,7 @@ func triagePrompt(b bead, epic, why string, forPR bool) string {
 	return "Triage bead " + b.ID + " (" + b.Title + ") of epic " + epic + ": " + why + "\n" +
 		"No one is watching, so ask no questions. You may change beads only: edit no file, push nothing, answer no PR thread and run no sdlc merge.\n" +
 		"Follow skills/triage/SKILL.md, below, steps 1 and 2 as written. In place of its steps 3 and 4:\n" +
-		"- Settled: " + settled + " Add a comment naming the source that settled it, quoting its words: bd comments add " + b.ID + " \"…\".\n" +
+		"- Settled: " + settled + " Add a comment naming the source that settled it, quoting its words, or your reason when none did: bd comments add " + b.ID + " \"…\".\n" +
 		"- Not settled: file dk's question under the bead, with what each source says, the options and your recommendation: bd create \"<question>\" --parent " + b.ID + " --labels needs-dk --description \"…; I recommend …\".\n" +
 		"The sweep reads only the bead's labels and the beads under it, not what you say.\n\n" + sdlc.TriageSkill
 }

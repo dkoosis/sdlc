@@ -165,8 +165,13 @@ the words review the sweep files before an epic closes in a repo with
    --outcomes` counts that PR against lands as meant (R94).
 
 8. If it must wait for another bead: `bd dep add <this> <the one it waits for>`.
-   A piece with an unanswered question is not a task yet: file the question
-   as a needs-dk bead, `bd create "<question>" --parent <epic> --labels
+   A piece with an unanswered question is not a task yet. A question is dk's
+   only when it turns on his priorities, money, a message to a person, or
+   lasting work he did not ask for (a new model, dependency, port, service
+   or cost), or when its answer would reverse a decision of his or could not
+   be undone. Settle every other one yourself: the option you would
+   recommend is a Given, marked as yours, with its reason.
+   File one that is dk's as a needs-dk bead, `bd create "<question>" --parent <epic> --labels
    needs-dk --description "<options; I recommend …>"`.
    A bead that waits on the answer of someone other than dk is labelled
    `hold`, which keeps it out of the sweep: `bd label add <this> hold`,

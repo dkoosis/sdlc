@@ -269,3 +269,34 @@ func TestSkillsCarryTheVoiceFile(t *testing.T) {
 		}
 	}
 }
+
+// Each skill that files or settles a question says the same thing of which
+// ones are dk's (R6), so a question only a recommendation answers is settled
+// and not sent to him; Bruce also tests the questions others filed.
+func TestSkillsSayWhichQuestionIsDKs(t *testing.T) {
+	const rule = "A question is dk's only when it turns on his priorities, money, a message to a person, or lasting work he did not ask for (a new model, dependency, port, service or cost), or when its answer would reverse a decision of his or could not be undone."
+	flat := func(path string) string { return strings.Join(strings.Fields(readRepoFile(t, path)), " ") }
+	for _, path := range []string{"spec/plan.md", "skills/bruce/SKILL.md", "skills/epic/SKILL.md", "skills/task/SKILL.md", "skills/triage/SKILL.md"} {
+		if !strings.Contains(flat(path), rule) {
+			t.Errorf("%s does not say which questions are dk's: %q", path, rule)
+		}
+	}
+	for want, why := range map[string]string{
+		"Put each open needs-dk bead to the same test before you pass it on": "Bruce relays a question that was never dk's",
+		"One that quotes dk keeping the call for himself stays his":          "Bruce closes a question dk kept for himself",
+	} {
+		if !strings.Contains(flat("skills/bruce/SKILL.md"), want) {
+			t.Errorf("skills/bruce/SKILL.md lacks %q, so %s", want, why)
+		}
+	}
+	for path, old := range map[string]string{
+		"skills/review/SKILL.md":            "makes a decision he has not made",
+		"spec/review.md":                    "makes a decision dk has not made",
+		"skills/epic/SKILL.md":              "as is each of the charter's open questions",
+		"skills/charter/assets/template.md": "Each becomes a needs-dk child",
+	} {
+		if strings.Contains(flat(path), old) {
+			t.Errorf("%s still sends dk each question he has not ruled on: %q", path, old)
+		}
+	}
+}
