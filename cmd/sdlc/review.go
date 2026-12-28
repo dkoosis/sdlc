@@ -25,7 +25,8 @@ import (
 // credits are bought, and where a bench note sends dk. fee is its monthly
 // fee in dollars (REVIEWERS.md, Paid by): a review costs the fee over the
 // reviews it posted that month. monthly is whether its quota resets on the
-// 1st (until).
+// 1st (until). owners is the GitHub owners its rotation line names, the only
+// ones whose PRs it is asked on; none is every owner (readRotation).
 type bot struct {
 	name, login, alias, ask string
 	refuses, limit          *regexp.Regexp
@@ -33,10 +34,22 @@ type bot struct {
 	fee                     float64
 	monthly                 bool
 	over                    int // asked only on a PR over this many lines of code
+	owners                  []string
 }
 
-// fits is whether p is big enough for b to be asked on it.
-func (b bot) fits(p pr) bool { return b.over == 0 || p.linesIn(code) > b.over }
+// fits is whether b may be asked on p: p is big enough, and b's line in the
+// rotation names p's owner, in any case, or names none.
+func (b bot) fits(p pr) bool {
+	if b.over > 0 && p.linesIn(code) <= b.over {
+		return false
+	}
+	for ir := range rotation {
+		if r := &rotation[ir]; r.name == b.name && len(r.owners) > 0 {
+			return slices.ContainsFunc(r.owners, func(o string) bool { return strings.EqualFold(o, p.owner()) })
+		}
+	}
+	return true
+}
 
 var (
 	cubic = bot{name: "cubic", login: "cubic-dev-ai", ask: "@cubic-dev-ai review this PR",
@@ -152,15 +165,22 @@ var bots = []bot{cubic, copilot}
 var rotation = readRotation()
 
 // readRotation is the bots rotationFile names, in its order, each once,
-// so no bot takes more turns than another; a line that names no bot is
-// skipped.
+// so no bot takes more turns than another. A line is a bot's name, then the
+// GitHub owners it serves, if any, parted by spaces; one that names no bot
+// is skipped.
 func readRotation() []bot {
 	data, _ := os.ReadFile(rotationFile())
 	var out []bot
 	for line := range strings.Lines(string(data)) {
-		name := strings.TrimSpace(line)
-		if i := slices.IndexFunc(bots, func(b bot) bool { return b.name == name }); i >= 0 && !slices.ContainsFunc(out, func(b bot) bool { return b.name == name }) {
-			out = append(out, bots[i])
+		words := strings.Fields(line)
+		if len(words) == 0 {
+			continue
+		}
+		same := func(b bot) bool { return b.name == words[0] }
+		if i := slices.IndexFunc(bots, same); i >= 0 && !slices.ContainsFunc(out, same) {
+			b := bots[i]
+			b.owners = words[1:]
+			out = append(out, b)
 		}
 	}
 	return out
@@ -193,9 +213,9 @@ func (s *say) UnmarshalJSON(data []byte) error {
 }
 
 // reviewer is the bot that reviews p: no one at none. At medium a bot
-// asked keeps the PR, until it is benched; a bot too big for the PR (fits) is
-// passed over; else the PR number's turn among
-// the bots not benched, so PR n takes the (n mod their count)th. With every
+// asked keeps the PR, until it is benched; a bot the PR is too small for, or
+// whose owners do not include the PR's (fits), is passed over; else the PR
+// number's turn among the bots not benched, so PR n takes the (n mod their count)th. With every
 // bot benched, medium, like low, gets no one when sdlc ship's pre-push
 // review ran (prePushed), as it stands as the review (R35), else the Claude
 // reviewer. One reviewer per PR.

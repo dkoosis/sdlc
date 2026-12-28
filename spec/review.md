@@ -29,7 +29,7 @@ So that: "cost": no ask goes to a benched bot.
 
 Any review MAY leave a PR for dk with one finding of severity `dk` whose title names the reason a reader can check: it makes a decision dk has not made and the North Star cannot settle, reverses one he recorded, changes what he pays or a security posture, or cannot be undone. No path or file list leaves a PR for dk; a PR that touches the Makefile, CI or lint config is reviewed and merged like any other. The finding is not a defect and stops no push; the sweep leaves the PR and moves on, and the banner's step is to brief dk.
 
-Bots take turns by PR number among those that qualify, and a bot asked keeps the PR until it is benched; a bot silent 20 minutes after an ask is passed over on that PR. A PR opened without `sdlc ship` has no pre-push review and gets a Claude review in its place.
+Bots take turns by PR number among those that qualify, and a bot asked keeps the PR until it is benched; a bot silent 20 minutes after an ask is passed over on that PR. A bot MUST be asked only in the repos of the GitHub owners its rotation line names, or of any owner when it names none (REVIEWERS.md). A PR opened without `sdlc ship` has no pre-push review and gets a Claude review in its place.
 
 So that: "cost": each PR gets one reviewer, the best free for its rating.
 

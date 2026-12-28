@@ -156,14 +156,24 @@ func TestScenarioShipCommits(t *testing.T) {
 // (sdlc-sow.12); TestReviewer and TestBenchNotices hold which bot, if any.
 func TestScenarioShipAsksBot(t *testing.T) {
 	const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] ship asks a bot. `TestShip`\n"
-	w := newWorld(t)
-	_, bead := w.epic()
-	w.bd("update", bead, "--acceptance", "ship asks a bot.")
-	w.git("switch", "-q", "-c", "feat")
-	w.write("gh/pr-view-feat", strings.Replace(pullMedium(10, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
-	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship asks a bot")
-	if c := w.calls(); err != nil || !strings.Contains(got, "\nasked cubic: ") || strings.Count(c, "pr comment 10") != 1 || !strings.Contains(c, "pr comment 10 --body "+cubic.ask) {
-		t.Errorf("ship did not ask cubic once: %v\n%s\ncalls:\n%s", err, got, c)
+	askCubic, askCopilot := "pr comment 10 --body "+cubic.ask, "pr edit 10 --add-reviewer @copilot"
+	for name, tt := range map[string]struct{ rotation, owner, said, ask, not string }{
+		"a bare name":              {"cubic\ncopilot\n", "o", "\nasked cubic: ", askCubic, askCopilot},
+		"the owner its line names": {"cubic octocat\ncopilot\n", "Octocat", "\nasked cubic: ", askCubic, askCopilot},
+		"another owner":            {"cubic octocat\ncopilot\n", "o", "\nasked copilot: ", askCopilot, askCubic},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.write("state/sdlc/rotation", tt.rotation)
+			_, bead := w.epic()
+			w.bd("update", bead, "--acceptance", "ship asks a bot.")
+			w.git("switch", "-q", "-c", "feat")
+			w.write("gh/pr-view-feat", strings.Replace(pullMedium(10, ""), "{", `{"url":"https://github.com/`+tt.owner+`/r/pull/10","headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+			got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship asks a bot")
+			if c := w.calls(); err != nil || !strings.Contains(got, tt.said) || strings.Count(c, tt.ask) != 1 || strings.Contains(c, tt.not) {
+				t.Errorf("want one %q: %v\n%s\ncalls:\n%s", tt.ask, err, got, c)
+			}
+		})
 	}
 }
 
