@@ -2309,10 +2309,11 @@ step:
 				return said("waiting", strings.Join(append(replayed, "waiting: "+why), "; "))
 			}
 		}
-		if _, err := land(ctx, p); err != nil {
+		msg, err := land(ctx, p)
+		if msg == "" { // land says nothing only when the PR did not merge
 			return said("failed", "not merged: "+err.Error())
 		}
-		return said("merged", strings.Join(append(replayed, "merged"), "; "))
+		return said("merged", strings.Join(append(replayed, "merged"+afterMerge(p, msg, err)), "; "))
 	case "ask":
 		if b.name == claude.name {
 			if posted != "" { // the next read sees it
