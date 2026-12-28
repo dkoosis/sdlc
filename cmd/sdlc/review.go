@@ -43,9 +43,12 @@ func (b bot) fits(p pr) bool {
 	if b.over > 0 && p.linesIn(code) <= b.over {
 		return false
 	}
-	i := slices.IndexFunc(rotation, func(r bot) bool { return r.name == b.name })
-	return i < 0 || len(rotation[i].owners) == 0 ||
-		slices.ContainsFunc(rotation[i].owners, func(o string) bool { return strings.EqualFold(o, p.owner()) })
+	for ir := range rotation {
+		if r := &rotation[ir]; r.name == b.name && len(r.owners) > 0 {
+			return slices.ContainsFunc(r.owners, func(o string) bool { return strings.EqualFold(o, p.owner()) })
+		}
+	}
+	return true
 }
 
 var (
