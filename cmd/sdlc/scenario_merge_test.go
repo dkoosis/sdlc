@@ -219,6 +219,40 @@ func TestScenarioMergeKeepsBeadOverUntickedClause(t *testing.T) {
 	}
 }
 
+// blockedBead leaves bead open behind an open blocker, or over an open child,
+// and gives the line sdlc says of it once PR 7, which closes it, merges.
+func blockedBead(w *world, bead, by string) string {
+	if by == "child" {
+		on := w.bd("create", "A part", "--parent", bead, "--silent")
+		return "#7 merged, but " + bead + " is not closed: 1 open child issue(s); finish or close " + on + ", and sdlc then closes " + bead
+	}
+	on := w.bd("create", "First this", "--defer", "2099-01-01", "--silent")
+	w.bd("dep", "add", bead, on)
+	return "#7 merged, but " + bead + " is not closed: blocked by " + on + "; finish or close " + on + ", and sdlc then closes " + bead
+}
+
+// A merged PR whose bead bd keeps open, behind a blocker or over a child, is
+// merged: merge says in one line what settles the bead, and exits 0
+// (sdlc-ke3m).
+func TestScenarioMergeKeepsBlockedBead(t *testing.T) {
+	for _, by := range []string{"blocker", "child"} {
+		t.Run(by, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			line := blockedBead(w, bead, by)
+			w.branch()
+			w.write("gh/pr-view-7", pull(7, "What.\n\nCloses: "+bead+"\n"))
+			w.git("push", "-q", "origin", "feat:main")
+			if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.HasPrefix(got, "merged #7 feat: x\n"+line+"\nmain is fast-forwarded\n") {
+				t.Errorf("got %v\n%s\nwant exit 0 and\n%s", err, got, line)
+			}
+			if s := w.bd("show", bead, "--json"); strings.Contains(s, `"status": "closed"`) {
+				t.Errorf("%s is closed:\n%s", bead, s)
+			}
+		})
+	}
+}
+
 // A PR that closes two beads holds open only the one whose box it leaves
 // unticked, though the other's shorter clause is part of that box's text
 // (sdlc-6fht).

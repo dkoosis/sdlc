@@ -577,6 +577,61 @@ exec `+bd+` "$@"`)
 	}
 }
 
+// A sweep that merges a PR whose bead does not close says the PR merged, with
+// why the bead is open, alone or in a batch, never that it did not merge
+// (sdlc-ke3m).
+func TestScenarioSweepMergesPRWithBlockedBead(t *testing.T) {
+	bd, err := exec.LookPath("bd")
+	must(t, err)
+	one := func(t *testing.T) (*world, string) {
+		t.Helper()
+		w := newWorld(t)
+		_, bead := w.epic()
+		w.branch()
+		w.write("gh/pr-view-7", pull(7, "What.\n\nCloses: "+bead+"\n"))
+		w.write("gh/pr-list-open", `[{"number":7,"isDraft":false}]`)
+		w.git("push", "-q", "origin", "feat:main")
+		return w, bead
+	}
+	for _, tc := range []struct {
+		name string
+		// setUp makes PR 7 and gives its bead and the PR's line
+		setUp func(t *testing.T) (w *world, bead, want string)
+	}{
+		{"an open blocker", func(t *testing.T) (*world, string, string) {
+			t.Helper()
+			w, bead := one(t)
+			return w, bead, "#7 feat: x: merged; " + blockedBead(w, bead, "blocker") + "\n"
+		}},
+		{"a close that fails", func(t *testing.T) (*world, string, string) {
+			t.Helper()
+			w, bead := one(t)
+			w.script("bd", `[ "$1" = close ] && { echo 'database is locked' >&2; exit 1; }
+exec `+bd+` "$@"`)
+			return w, bead, "#7 feat: x: merged; #7 merged, but " + bead + " is not closed: bd close " + bead
+		}},
+		{"an open blocker, in a batch", func(t *testing.T) (*world, string, string) {
+			t.Helper()
+			w, beads := batchWorld(t, green)
+			return w, beads[2], "#7 feat: feat7: merged, on its batch's one CI run in #9; " + blockedBead(w, beads[2], "blocker") + "\n"
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, bead, want := tc.setUp(t)
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			if err != nil || !strings.Contains(got+"\n", want) || strings.Contains(got, "not merged") {
+				t.Errorf("got %v\n%s\nwant\n%s", err, got, want)
+			}
+			if tc.name == "a close that fails" && !strings.Contains(got, "database is locked") {
+				t.Errorf("bd's error is not said:\n%s", got)
+			}
+			if s := w.bd("show", bead, "--json"); strings.Contains(s, `"status": "closed"`) {
+				t.Errorf("%s is closed:\n%s", bead, s)
+			}
+		})
+	}
+}
+
 // When the merged PRs or the beads cannot be read, the sweep builds nothing:
 // it cannot tell which bead's PR merged, and would build that bead again.
 func TestScenarioSweepStopsWhenMergedUnread(t *testing.T) {

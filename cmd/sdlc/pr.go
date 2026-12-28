@@ -614,7 +614,8 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 				continue
 			}
 			if err != nil {
-				said = append(said, staysOpen(ctx, p, id, err))
+				line, _ := staysOpen(ctx, p, id, err)
+				said = append(said, line)
 				unclosed[id] = true
 				continue
 			}
@@ -666,8 +667,9 @@ var (
 // staysOpen is the line for bead id, which the merged p closes and bd did
 // not, err being closeBead's: bd's reason and the one step that settles it.
 // It leaves out bd's own advice to use --force, which would close the bead
-// over open work.
-func staysOpen(ctx context.Context, p pr, id string, err error) string {
+// over open work. held is whether bd keeps the bead open over a blocker or a
+// child; for any other failure it is false and the line is err's own.
+func staysOpen(ctx context.Context, p pr, id string, err error) (line string, held bool) {
 	refusal := err.Error()
 	if cause := errors.Unwrap(err); cause != nil { // without the step closeBead adds after it
 		refusal = cause.Error()
@@ -692,9 +694,9 @@ func staysOpen(ctx context.Context, p pr, id string, err error) string {
 			}
 		}
 	} else {
-		return err.Error()
+		return err.Error(), false
 	}
-	return fmt.Sprintf("%s merged, but %s is not closed: %s; finish or close %s, and sdlc then closes %s", p.ref(), id, reason, on, id)
+	return fmt.Sprintf("%s merged, but %s is not closed: %s; finish or close %s, and sdlc then closes %s", p.ref(), id, reason, on, id), true
 }
 
 // reopened is whether bead id was closed at or after at, its PR's merge,

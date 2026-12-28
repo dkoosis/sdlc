@@ -639,7 +639,9 @@ func mayAskAgain(err error) bool {
 }
 
 // settle closes the beads a merged p closes, if it merged into main, and
-// fast-forwards main; a failed step does not stop the rest.
+// fast-forwards main; a failed step does not stop the rest. A bead bd keeps
+// open over its open blocker or child is a line of msg, as an unmet clause
+// is, and no failure: closeMerged closes it once that work closes.
 func settle(ctx context.Context, p pr, msg string) (string, error) {
 	n := strconv.Itoa(p.Number)
 	var failed []error
@@ -658,7 +660,11 @@ func settle(ctx context.Context, p pr, msg string) (string, error) {
 			continue
 		}
 		if err != nil {
-			failed = append(failed, err)
+			if line, held := staysOpen(ctx, p, id, err); held {
+				msgSb184.WriteString(line + "\n")
+			} else {
+				failed = append(failed, err)
+			}
 			continue
 		}
 		msgSb184.WriteString("closed " + id + "\n")
@@ -686,6 +692,22 @@ func settle(ctx context.Context, p pr, msg string) (string, error) {
 	}
 	msg += msgSb211.String()
 	return msg, errors.Join(failed...)
+}
+
+// afterMerge is what a sweep's line on the merged p adds to "merged": each
+// bead msg, land's, says stays open, then err, a step after the merge that
+// failed. It is "" when there is neither.
+func afterMerge(p pr, msg string, err error) string {
+	var said strings.Builder
+	for line := range strings.Lines(msg) {
+		if strings.HasPrefix(line, p.ref()+" merged, but ") {
+			said.WriteString("; " + strings.TrimSpace(line))
+		}
+	}
+	if err != nil {
+		said.WriteString("; " + oneLine(err.Error()))
+	}
+	return said.String()
 }
 
 var closesLine = regexp.MustCompile(`(?m)^Closes: (\S+)\s*$`)
