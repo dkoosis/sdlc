@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -68,4 +69,44 @@ func actionsSpent(ctx context.Context, last string) string {
 		return ""
 	}
 	return fmt.Sprintf("$%.2f spent of the organization's $%.2f GitHub Actions budget this month: GitHub refuses its jobs until the budget is raised or the month ends", spent, limit)
+}
+
+// actionsJob is the job id in an Actions check's details URL, which is also
+// the id of its check run.
+var actionsJob = regexp.MustCompile(`/actions/runs/\d+/job/(\d+)`)
+
+// jobsRefused says why no builder can fix p's failing CI: GitHub started none
+// of its failed jobs, as over a failed payment, and gives the reason only in
+// each job's annotations. It is "" when any failed check is not such a job, or
+// its annotations cannot be read.
+func jobsRefused(ctx context.Context, p pr) (why string) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	for _, c := range p.Checks {
+		if !p.counts(c) || !failed(c) {
+			continue
+		}
+		m := actionsJob.FindStringSubmatch(c.DetailsURL)
+		if m == nil {
+			return ""
+		}
+		var notes []struct{ Message string }
+		if err := ghJSON(ctx, &notes, "api", "repos/{owner}/{repo}/check-runs/"+m[1]+"/annotations"); err != nil {
+			return ""
+		}
+		refused := false
+		for _, n := range notes {
+			if said, ok := strings.CutPrefix(n.Message, "The job was not started because "); ok {
+				refused = true
+				why, _, _ = strings.Cut(said, ". ")
+			}
+		}
+		if !refused {
+			return ""
+		}
+	}
+	if why == "" {
+		return ""
+	}
+	return "GitHub did not start its jobs: " + strings.TrimSuffix(why, ".") + ". Rerun the failed jobs once that is settled"
 }

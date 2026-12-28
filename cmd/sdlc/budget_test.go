@@ -69,7 +69,8 @@ echo '[{"name":"check","bucket":"pass"}]'; exit 0;; esac
 }
 
 // Once the budget is spent GitHub refuses a PR's jobs, which reads as CI
-// failing, so no builder is paid to fix it; with some left one is.
+// failing, so no builder is paid to fix it; with some left one is. So it is
+// when the budget cannot be read and GitHub says it started none of the jobs.
 func TestScenarioSweepActionsBudgetRefusesCI(t *testing.T) {
 	for name, tc := range map[string]struct {
 		spent float64
@@ -86,6 +87,57 @@ func TestScenarioSweepActionsBudgetRefusesCI(t *testing.T) {
 				t.Errorf("want a builder on #5: %v; got %v\n%s", tc.fixes, err, got)
 			}
 		})
+	}
+	// with no budget to read, as in a person's repo, each failed job's
+	// annotations say whether GitHub refused to start it (sdlc-ccqk)
+	failed := func(id int) string {
+		return fmt.Sprintf(`{"name":"job%d","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/55/job/%d"}`, id, id)
+	}
+	const (
+		refusal = `[{"path":".github","annotation_level":"failure","message":"The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings"}]`
+		broken  = `[{"path":".github","annotation_level":"failure","message":"Process completed with exit code 2."}]`
+		left    = "#5 feat: x: waiting: CI is failing: gh pr checks 5, and no builder fixes it: GitHub did not start its jobs: recent account payments have failed or your spending limit needs to be increased. Rerun the failed jobs once that is settled"
+	)
+	for name, tc := range map[string]struct {
+		first, second string // each failed job's annotations; "" cannot be read
+		fixes         bool
+	}{
+		"no job started":             {refusal, refusal, false},
+		"one job ran and failed":     {refusal, broken, true},
+		"a job has no annotation":    {"[]", refusal, true},
+		"annotations cannot be read": {"", "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+			w.write("gh/pr-view-5", strings.Replace(pull(5, ""), green, "["+failed(8)+","+failed(9)+"]", 1))
+			for id, notes := range map[string]string{"8": tc.first, "9": tc.second} {
+				if notes != "" {
+					w.write("gh/annotations-"+id, notes)
+				}
+			}
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			if err != nil || strings.Contains(got, "fixing its CI") != tc.fixes || strings.Contains(got, left) == tc.fixes {
+				t.Errorf("want a builder on #5: %v; got %v\n%s", tc.fixes, err, got)
+			}
+		})
+	}
+}
+
+// Holds the scenarios' fake annotations to GitHub's, on a job of this repo
+// that GitHub refused to start. It runs as TestBeadPRContract does, but not in
+// CI's audit: GitHub deletes old check runs, which would fail it there.
+func TestJobsRefusedContract(t *testing.T) {
+	gh := os.Getenv("SDLC_GH")
+	if gh == "" || os.Getenv("GH_TOKEN") == "" {
+		t.Skip("SDLC_GH names no gh, or GH_TOKEN is unset")
+	}
+	bin := t.TempDir()
+	must(t, os.Symlink(gh, filepath.Join(bin, "gh")))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	p := pr{Checks: []check{{Name: "check", Status: "COMPLETED", Conclusion: "FAILURE", DetailsURL: "https://github.com/dkoosis/sdlc/actions/runs/45791261949/job/139810597451"}}}
+	if why := jobsRefused(t.Context(), p); !strings.Contains(why, "recent account payments have failed") {
+		t.Errorf("got %q", why)
 	}
 }
 
