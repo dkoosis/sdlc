@@ -1,7 +1,7 @@
 ---
 name: triage
 disable-model-invocation: true
-description: Settles one thing that waits on dk, or briefs him on it. A PR, a bead or a mnemd proposal that the North Star, the epic's goal, dk's values or his recorded decisions settle is acted on; the rest get a sitrep that ends in a recommendation. Use when dk presses ◎ in glance, or names a PR, a bead or a proposal and asks what to do with it.
+description: Settles one thing that waits on dk, or briefs him on it. A PR, a bead or a mnemd proposal that is not dk's to decide is acted on; the rest get a sitrep that ends in a recommendation. Use when dk presses ◎ in glance, or names a PR, a bead or a proposal and asks what to do with it.
 ---
 
 `/sdlc:triage <ref>`: a PR number (`231` or `#231`), a bead id
@@ -23,13 +23,16 @@ its nug under the vault's `_review/`).
      (`gh pr list --state merged --search "<word>"`), and what dk said in
      the bead's comments or the PR's threads.
 
-   A source settles it when the answer follows from it with no guess
-   (spec decision rule 2: reversible, and supported by the facts, his
-   decisions and his values). A proposal that deletes or rewrites something
+   A source settles it when the answer follows from it with no guess. When
+   none does, you settle it, with the option you would recommend and your
+   reason, unless it is dk's. A question is dk's only when it turns on his
+   priorities, money, a message to a person, or lasting work he did not ask
+   for (a new model, dependency, port, service or cost), or when its answer
+   would reverse a decision of his or could not be undone. A proposal that deletes or rewrites something
    dk wrote, or reverses a decision of his, is never settled: it gets the
    sitrep.
 3. Settled: act, then say in one line what was done and which source
-   settled it, quoting its words.
+   settled it, quoting its words, or your reason when none did.
    - a PR: answer what it asks dk, in its thread or in the body, then
      `sdlc merge <n>`. Merge takes it only when green and answered, and
      says otherwise why.
