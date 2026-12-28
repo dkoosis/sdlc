@@ -707,6 +707,12 @@ func TestScenarioMergeWaitsForCI(t *testing.T) {
 	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.HasPrefix(got, "#7: CI is running: waiting for it, limit 30m0s\nmerged #7 feat: x\n") {
 		t.Fatalf("merge did not wait for CI and merge: %v\n%s", err, got)
 	}
+	// a bot posts its skipped check before CI shows: merge waits for CI, and asks GitHub to merge once (sdlc-83oo)
+	w.write("gh/pr-view-8", strings.Replace(pull(8, ""), green, `[{"name":"CodeRabbit","status":"COMPLETED","conclusion":"SKIPPED","detailsUrl":"https://app.coderabbit.ai/change-stack/o/r/pull/8"}]`, 1))
+	w.write("gh/pr-view-8.next", pull(8, ""))
+	if got, err := w.sdlc("", "merge", "8"); err != nil || !strings.HasPrefix(got, "#8: CI is running: waiting for it, limit 30m0s\nmerged #8 feat: x\n") || strings.Count(w.calls(), "pr merge 8") != 1 {
+		t.Fatalf("merge did not wait past a bot's skipped check and merge once: %v\n%s\n%s", err, got, w.calls())
+	}
 }
 
 // A PR whose head shows only sdlc's own statuses, first read over
