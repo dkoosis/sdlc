@@ -56,7 +56,9 @@ func TestBuildPrompt(t *testing.T) {
 	prompt := buildPrompt(bead{ID: "e.7"}, "", "", "")
 	for _, want := range []string{"sdlc start e.7", "go test -run", "sdlc ship --commit <file> --closes e.7", `bd comments add e.7 "`, "bd defer e.7 --until", faultStep("e.7"),
 		// it gathers its reads in few turns, by line range not whole files, and trims test output (sdlc-wquq.3)
-		"parallel tool calls", "grep -n -A", "sed -n", "grep FAIL"} {
+		"parallel tool calls", "grep -n -A", "sed -n", "grep FAIL",
+		// a bead it files for later work waits for its own, or is held when no merge settles it (sdlc-0353)
+		"--deps blocked-by:e.7", "discovered-from", "--labels hold", `bd comments add <new bead> "Held: `} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}

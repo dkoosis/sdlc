@@ -168,6 +168,10 @@ the words review the sweep files before an epic closes in a repo with
    A piece with an unanswered question is not a task yet: file the question
    as a needs-dk bead, `bd create "<question>" --parent <epic> --labels
    needs-dk --description "<options; I recommend …>"`.
+   A bead that waits on the answer of someone other than dk is labelled
+   `hold`, which keeps it out of the sweep: `bd label add <this> hold`,
+   then `bd comments add <this> "Held: <who must answer what>"`. Remove
+   the label once they answer.
 
 ## Tests, then code
 
