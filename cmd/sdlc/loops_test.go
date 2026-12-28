@@ -348,6 +348,33 @@ func TestHealthDue(t *testing.T) {
 	}
 }
 
+// The command launchd runs, the plist's own arguments to bin/sdlc-health,
+// is one the built sdlc takes: with a night's run owed, a dry run exits 0
+// and names it, and not the weekly run, which is not due (sdlc-ism0.20).
+// sysctl is the real one: sdlc reads the boot time from it by path.
+func TestScenarioHealthDue(t *testing.T) {
+	w := newWorld(t)
+	w.script("ps", "exit 0")
+	w.script("launchctl", "exit 0")
+	args := jobArgs(t)
+	for i := range args {
+		args[i] = strings.ReplaceAll(args[i], "@HOME@", w.dir)
+	}
+	wrapper, err := os.ReadFile("../../bin/sdlc-health")
+	must(t, err)
+	must(t, os.MkdirAll(filepath.Dir(args[0]), 0o755))
+	must(t, os.WriteFile(args[0], wrapper, 0o755))
+	must(t, os.Symlink(sdlcBin, filepath.Join(filepath.Dir(args[0]), "sdlc")))
+	now := time.Date(2026, 11, 25, 9, 0, 0, 0, time.Local) // a Wednesday
+	last := now.AddDate(0, 0, -1).UTC().Format(time.RFC3339)
+	w.write("state/sdlc/health/state.tsv", "scheduled\tweekly\t"+last+"\t\nscheduled\tnightly\t"+last+"\t\n")
+	w.env = append(w.env, "SDLC_NOW="+now.Format(time.RFC3339))
+	out, err := w.run(w.dir, "", args[0], append(args[1:], "--dry-run")...)
+	if err != nil || !strings.Contains(out, "would start the nightly run") || strings.Contains(out, "weekly") {
+		t.Errorf("%q --dry-run: %v\n%s", args, err, out)
+	}
+}
+
 // TestHealthPlistsFindTheVault: each launchd job in deploy/ that runs sdlc
 // health, or bin/sdlc-health, sets MNEMD_NUGBASE, since launchd passes no shell environment and
 // mnemd cannot find the vault without it; install.sh loads each job.
