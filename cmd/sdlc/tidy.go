@@ -53,7 +53,8 @@ func (t *tidier) git(args ...string) (string, error) {
 // tidy names it. prs gives the head commits of a branch's PRs in a state
 // (merged, closed, open). A worktree under .claude/worktrees whose PR merged
 // or closed, with none open, goes even with uncommitted changes, which tidy
-// first saves to refs/wip/<branch>. With no origin
+// first saves to refs/wip/<branch>. So does the scratch worktree of an sdlc
+// run that died (deadScratch), saved to refs/wip/<folder name>. With no origin
 // there is nothing to tidy against; tidy says so and touches nothing.
 // It keeps the worktree it runs in, one on a branch with no commit of its own,
 // one not done whose branch has commits on no remote that no merged PR or
@@ -115,7 +116,8 @@ func (t *tidier) worktrees() error {
 			continue
 		}
 		inUse := locked && lockLive(reason) || wt == t.here
-		finished := !inUse && t.done(wt, branch)
+		scratch := !inUse && !t.unforced && deadScratch(w)
+		finished := scratch || !inUse && t.done(wt, branch)
 		inUse = inUse || (!finished || !t.guessed) && t.occupied != nil && t.occupied(wt, branch)
 		unstarted := !inUse && t.unstarted(wt, branch)
 		inUse = inUse || unstarted
@@ -126,20 +128,28 @@ func (t *tidier) worktrees() error {
 			t.held = append(t.held, branch)
 			continue
 		}
+		holders := []string{"--branches", "--remotes"} // the refs that keep its commits
 		if dirty != "" && !inUse && finished {
-			if err = t.saveWIP(wt, branch); err != nil {
+			save := branch
+			if scratch {
+				save = filepath.Base(wt) // it has no branch to save under
+			}
+			if err = t.saveWIP(wt, save); err != nil {
 				t.kept = append(t.kept, fmt.Sprintf("worktree %s: %v", wt, err))
 				t.held = append(t.held, branch)
 				continue
 			}
 			dirty = ""
+			if _, err = t.git("rev-parse", "-q", "--verify", "refs/wip/"+save); err == nil {
+				holders = append(holders, "refs/wip/"+save)
+			}
 		}
 		if dirty != "" {
 			t.kept = append(t.kept, "uncommitted changes in worktree "+wt)
 			t.held = append(t.held, branch)
 			continue
 		}
-		if n, _ := t.git("rev-list", "--count", w.head, "--not", "--branches", "--remotes"); n != "0" {
+		if n, _ := t.git(append([]string{"rev-list", "--count", w.head, "--not"}, holders...)...); n != "0" {
 			t.kept = append(t.kept, fmt.Sprintf("worktree %s: %s commits on no branch", wt, n))
 			continue
 		}
@@ -262,6 +272,16 @@ func branchBeadClosed(ctx context.Context, dir, branch string) bool {
 func lockLive(reason string) bool {
 	pid, ok := lockPid(reason)
 	return !ok || alive(pid)
+}
+
+// scratchLock starts the lock reason of each scratch worktree sdlc makes for
+// itself (lockedWorktree), and of no other.
+const scratchLock = "sdlc (pid "
+
+// deadScratch reports whether w is a scratch worktree sdlc made whose process
+// has ended, so nothing is left to remove it.
+func deadScratch(w wtEntry) bool {
+	return w.branch == "" && w.locked && strings.HasPrefix(w.reason, scratchLock) && !lockLive(w.reason)
 }
 
 // lockPid is the pid a lock reason names, "(pid N", if it names one.

@@ -456,3 +456,73 @@ func TestScenarioWrapNamesWhatStillRuns(t *testing.T) {
 		t.Errorf("a worktree locked by the session wrap runs in: got\n%s", got)
 	}
 }
+
+// wrap --tidy-only removes the scratch worktree of an sdlc run that died, its
+// edit saved to refs/wip/<folder name> on top of a HEAD no branch holds, and
+// does so with loto missing: the ended process is a fact. It keeps one whose
+// run still goes, one a dead Claude Code agent left, one with no edit whose
+// HEAD is on no branch, and one whose save fails, its files as they were.
+func TestTidyRemovesDeadScratchWorktree(t *testing.T) {
+	w := newWorld(t)
+	w.without("loto")
+	ended := exec.Command("true")
+	must(t, ended.Run())
+	dead := fmt.Sprintf("sdlc (pid %d)", ended.Process.Pid)
+	path := func(name string) string { return w.dir + "/sdlc-simplify-" + name }
+	heads := map[string]string{}
+	for _, c := range []struct{ name, reason, edit string }{
+		{"dead", dead, "cut"},
+		{"live", fmt.Sprintf("sdlc (pid %d)", os.Getpid()), "cut"},
+		{"agent", fmt.Sprintf("claude agent x (pid %d)", ended.Process.Pid), "cut"},
+		{"clean", dead, ""},
+		{"nested", dead, "cut"},
+	} {
+		wt := path(c.name)
+		w.git("worktree", "add", "-q", "--lock", "--reason", c.reason, "--detach", wt, "main")
+		w.must(wt, "git", "commit", "-q", "--allow-empty", "-m", c.name) // on no branch
+		heads[c.name] = w.must(wt, "git", "rev-parse", "HEAD")
+		if c.edit != "" {
+			w.write("sdlc-simplify-"+c.name+"/edit.txt", c.edit)
+		}
+	}
+	w.must(path("nested"), "git", "init", "-q", "sub")
+	w.must(path("nested")+"/sub", "git", "commit", "-q", "--allow-empty", "-m", "sub")
+
+	got, err := w.sdlc("", "wrap", "--tidy-only")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, got)
+	}
+	if exists(path("dead")) || !strings.Contains(got, "removed: worktree "+path("dead")) || strings.Contains(w.git("worktree", "list"), path("dead")) {
+		t.Errorf("the dead run's worktree stays:\n%s", got)
+	}
+	const ref = "refs/wip/sdlc-simplify-dead"
+	if edit, err := w.run(w.work, "", "git", "show", ref+":edit.txt"); err != nil || edit != "cut" {
+		t.Errorf("%s:edit.txt = %q, %v, want the edit", ref, edit, err)
+	}
+	if parent, err := w.run(w.work, "", "git", "rev-parse", ref+"^1"); err != nil || parent != heads["dead"] {
+		t.Errorf("%s^1 = %q, %v, want the worktree's HEAD %s", ref, parent, err, heads["dead"])
+	}
+	for name, why := range map[string]string{
+		"live":   "uncommitted changes in worktree " + path("live"),
+		"agent":  "uncommitted changes in worktree " + path("agent"),
+		"clean":  "worktree " + path("clean") + ": 1 commits on no branch",
+		"nested": "worktree " + path("nested") + ": a nested repo a save would not hold",
+	} {
+		if !exists(path(name)) || !strings.Contains(got, "kept: "+why) {
+			t.Errorf("%s: kept = %v, want it kept and named %q:\n%s", name, exists(path(name)), why, got)
+			continue
+		}
+		if head := w.must(path(name), "git", "rev-parse", "HEAD"); head != heads[name] {
+			t.Errorf("%s: HEAD = %s, want %s", name, head, heads[name])
+		}
+		if name == "clean" {
+			continue
+		}
+		if edit, err := os.ReadFile(path(name) + "/edit.txt"); err != nil || string(edit) != "cut" {
+			t.Errorf("%s: edit.txt = %q, %v, want it as it was", name, edit, err)
+		}
+	}
+	if !exists(path("nested") + "/sub/.git") {
+		t.Error("the nested repo is gone")
+	}
+}
