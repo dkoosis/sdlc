@@ -266,11 +266,12 @@ func jobArgs(t *testing.T) []string {
 }
 
 // TestNightlyRepos: the one job deploy/ installs runs the nightly checks in
-// each repo whose health epic they file under, lifund/data-warehouse among
-// them (dw-ywqf.8). It reads the XML itself, so CI off macOS checks it too.
+// each repo whose health epic they file under, lifund/data-warehouse (dw-ywqf.8)
+// and lifund/data-artifacts (da-6lo.3) among them. It reads the XML itself, so
+// CI off macOS checks it too.
 func TestNightlyRepos(t *testing.T) {
 	args := jobArgs(t)
-	repos := []string{"dk/mnemd", "dk/sdlc", "dk/cc-plugins", "lifund/data-warehouse"}
+	repos := []string{"dk/mnemd", "dk/sdlc", "dk/cc-plugins", "lifund/data-warehouse", "lifund/data-artifacts"}
 	want := make([]string, 0, 1+2*len(repos))
 	want = append(want, "@HOME@/.claude/plugins/marketplaces/sdlc/bin/sdlc-health")
 	for _, r := range repos {
