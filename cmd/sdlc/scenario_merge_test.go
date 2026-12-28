@@ -695,6 +695,12 @@ func TestScenarioMergeWaitsForCI(t *testing.T) {
 		t.Fatalf("a PR with no CI was not refused once checksWait passed: %v\n%s", err, got)
 	}
 	_ = os.Remove(filepath.Join(w.dir, "gh", "pr-view-7.reopened"))
+	// so is a head that shows only a bot's skipped check
+	botSkip := `[{"name":"CodeRabbit","status":"COMPLETED","conclusion":"SKIPPED","detailsUrl":"https://app.coderabbit.ai/change-stack/o/r/pull/7"}]`
+	w.write("gh/pr-view-7", strings.Replace(pull(7, ""), green, botSkip, 1))
+	if got, err := w.sdlc("", "merge", "7", "--wait", "20s"); err == nil || !strings.Contains(got, "#7 not merged: no CI check showed on its head in 100ms, so no CI started") {
+		t.Fatalf("a PR with only a bot's skip was not refused once checksWait passed: %v\n%s", err, got)
+	}
 	// a --wait that ends before checksWait on a head with no check says no check showed, not that CI runs
 	w.env = append(w.env, "SDLC_CHECKS_WAIT=1h")
 	if got, err := w.sdlc("", "merge", "7", "--wait", "300ms"); err == nil || !strings.Contains(got, "#7 not merged: no CI check showed on its head in 300ms") {
@@ -708,7 +714,7 @@ func TestScenarioMergeWaitsForCI(t *testing.T) {
 		t.Fatalf("merge did not wait for CI and merge: %v\n%s", err, got)
 	}
 	// a bot posts its skipped check before CI shows: merge waits for CI, and asks GitHub to merge once (sdlc-83oo)
-	w.write("gh/pr-view-8", strings.Replace(pull(8, ""), green, `[{"name":"CodeRabbit","status":"COMPLETED","conclusion":"SKIPPED","detailsUrl":"https://app.coderabbit.ai/change-stack/o/r/pull/8"}]`, 1))
+	w.write("gh/pr-view-8", strings.Replace(pull(8, ""), green, botSkip, 1))
 	w.write("gh/pr-view-8.next", pull(8, ""))
 	if got, err := w.sdlc("", "merge", "8"); err != nil || !strings.HasPrefix(got, "#8: CI is running: waiting for it, limit 30m0s\nmerged #8 feat: x\n") || strings.Count(w.calls(), "pr merge 8") != 1 {
 		t.Fatalf("merge did not wait past a bot's skipped check and merge once: %v\n%s\n%s", err, got, w.calls())

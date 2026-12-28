@@ -198,6 +198,8 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 	}
 	before := readReruns() // a rerun recorded after this read is this call's (staleAttempt)
 	ciEnd, waited := time.Now().Add(m.Wait), false
+	var bareHead string // the last head read with no CI on it, and since when
+	var bareSince time.Time
 	for updates := 0; ; {
 		p, threads, err := readPR(ctx, n)
 		if err != nil {
@@ -255,6 +257,17 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 				}
 				return fmt.Errorf("#%s not merged: its CI still runs after %s, the limit --wait set: sdlc merge %s --wait %s", n, limitText(m.Wait), n, limitText(max(2*m.Wait, time.Hour)))
 			}
+			noCI := fmt.Errorf("#%s not merged: no CI check showed on its head in %s, so no CI started: gh pr checks %s", n, limitText(checksWait), n)
+			// watchChecks says none only of a head with no check at all; one
+			// that shows only a bot's skip is timed here, on a fresh read
+			switch {
+			case p.hasCI() || reran:
+				bareSince = time.Time{}
+			case bareSince.IsZero() || p.Head != bareHead:
+				bareHead, bareSince = p.Head, time.Now()
+			case time.Since(bareSince) > checksWait:
+				return noCI
+			}
 			if !waited {
 				waited = true
 				if err := write(out, "#"+n+": CI is running: waiting for it, limit "+limitText(m.Wait)+"\n"); err != nil {
@@ -265,7 +278,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 			none := watchChecks(wctx, n)
 			cancel()
 			if none && !p.hasCI() { // no check showed in checksWait: no CI started, and a longer wait cannot help
-				return fmt.Errorf("#%s not merged: no CI check showed on its head in %s, so no CI started: gh pr checks %s", n, limitText(checksWait), n)
+				return noCI
 			}
 			select { // watchChecks ends at once when gh is not read, so the next read waits ciPoll
 			case <-ctx.Done():
