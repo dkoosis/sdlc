@@ -308,6 +308,8 @@ case "$1 $2" in
 # that may not read them. TestActionsBudgetContract holds both to GitHub
 "api orgs/{owner}/settings/billing/budgets?per_page=100") cat "$WORLD/gh/budgets" 2>/dev/null || { echo 'gh: Not Found (HTTP 404)' >&2; exit 1; }; exit 0;;
 "api orgs/{owner}/settings/billing/usage?year=$(date -u +%Y)&month=$(date -u +%-m)") cat "$WORLD/gh/usage" 2>/dev/null || { echo 'gh: Not Found (HTTP 404)' >&2; exit 1; }; exit 0;;
+# a job's annotations; with no file, gh's 404. TestJobsRefusedContract holds a refused job's to GitHub
+"api repos/{owner}/{repo}/check-runs/"*/annotations) n=${2%/annotations}; cat "$WORLD/gh/annotations-${n##*/}" 2>/dev/null || { echo 'gh: Not Found (HTTP 404)' >&2; exit 1; }; exit 0;;
 "api repos/{owner}/{repo}") cat "$WORLD/gh/visibility" 2>/dev/null; exit 0;;
 "api repos/"*/compare/*) cat "$WORLD/gh/behind-${2##*...}" 2>/dev/null || cat "$WORLD/gh/behind" 2>/dev/null || echo 0; exit 0;;
 *) exit 0;;

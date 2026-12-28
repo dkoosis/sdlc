@@ -2177,6 +2177,9 @@ step:
 		refused := ""
 		if w, _, _ := waitsOn(p, threads, bench); w == onFailing {
 			refused = actionsSpent(ctx, s.status.Budget)
+			if refused == "" && do == "fix" && !s.noFix { // a builder would run
+				refused = jobsRefused(ctx, p)
+			}
 		}
 		switch {
 		case do == "restart":

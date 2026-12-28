@@ -126,6 +126,18 @@ func (p pr) hasCI() bool {
 	})
 }
 
+// counts says whether ci reads c: a check CI ran that no newer run of the
+// same check replaced.
+func (p pr) counts(c check) bool {
+	return !notCI(c) && (c.Name == "" || !slices.ContainsFunc(p.Checks, func(o check) bool { return o.Name == c.Name && replaces(o, c) }))
+}
+
+// failed says whether a check ended any way that makes CI fail.
+func failed(c check) bool {
+	return slices.Contains([]string{"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}, c.Conclusion) ||
+		c.State == "FAILURE" || c.State == "ERROR"
+}
+
 // ciRunning is what ci says of CI that has not finished.
 const ciRunning = "running"
 
@@ -141,10 +153,8 @@ func (p pr) ci() string {
 	running := !p.hasCI()
 	for _, c := range p.Checks {
 		switch {
-		case notCI(c):
-		case c.Name != "" && slices.ContainsFunc(p.Checks, func(o check) bool { return o.Name == c.Name && replaces(o, c) }):
-		case slices.Contains([]string{"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}, c.Conclusion),
-			c.State == "FAILURE", c.State == "ERROR":
+		case !p.counts(c):
+		case failed(c):
 			return "failing"
 		case c.State == "PENDING", c.State == "" && c.Status != "COMPLETED":
 			running = true
