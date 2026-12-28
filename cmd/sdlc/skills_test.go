@@ -281,15 +281,22 @@ func TestSkillsSayWhichQuestionIsDKs(t *testing.T) {
 			t.Errorf("%s does not say which questions are dk's: %q", path, rule)
 		}
 	}
-	if want := "Put each open needs-dk bead to the same test before you pass it on"; !strings.Contains(flat("skills/bruce/SKILL.md"), want) {
-		t.Errorf("skills/bruce/SKILL.md lacks %q, so Bruce relays a question that was never dk's", want)
+	for want, why := range map[string]string{
+		"Put each open needs-dk bead to the same test before you pass it on": "Bruce relays a question that was never dk's",
+		"One that quotes dk keeping the call for himself stays his":          "Bruce closes a question dk kept for himself",
+	} {
+		if !strings.Contains(flat("skills/bruce/SKILL.md"), want) {
+			t.Errorf("skills/bruce/SKILL.md lacks %q, so %s", want, why)
+		}
 	}
 	for path, old := range map[string]string{
+		"skills/review/SKILL.md":            "makes a decision he has not made",
+		"spec/review.md":                    "makes a decision dk has not made",
 		"skills/epic/SKILL.md":              "as is each of the charter's open questions",
 		"skills/charter/assets/template.md": "Each becomes a needs-dk child",
 	} {
 		if strings.Contains(flat(path), old) {
-			t.Errorf("%s still files every open question with dk: %q", path, old)
+			t.Errorf("%s still sends dk each question he has not ruled on: %q", path, old)
 		}
 	}
 }

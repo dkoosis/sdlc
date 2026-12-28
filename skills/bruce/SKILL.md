@@ -46,7 +46,8 @@ happening" runs Status alone.
    source answers it: take the option you would recommend, write it and its
    reason on the bead, and tell dk in one line.
    Put each open needs-dk bead to the same test before you pass it on,
-   whoever filed it and even when it says only dk can answer. One that is
+   whichever agent filed it and even when it says only dk can answer. One
+   that quotes dk keeping the call for himself stays his. One that is
    not his, answer and close: `bd close <question> --reason "Settled by
    Bruce: <the answer>, because <why>"`. Example: a bead held a stalled-feed
    alert until dk named an owner for each feed. One placeholder owner lets
