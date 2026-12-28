@@ -49,6 +49,37 @@ func TestReadRotation(t *testing.T) {
 	}
 }
 
+// A bot whose rotation line names owners is asked, and waited on, only on
+// their PRs; a bare name serves every owner (sdlc-sei1).
+func TestRotationOwners(t *testing.T) {
+	rotating(t)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	must(t, os.MkdirAll(stateDir(), 0o755))
+	ask := []say{by("dkoosis", cubic.ask)}
+	tests := []struct {
+		name, rotation, owner, body string
+		comments                    []say
+		want                        string
+	}{
+		{"another owner: the next bot", "cubic octocat\ncopilot\n", "acme", "", nil, "copilot"},
+		{"another owner, cubic asked by hand: no wait for it", "cubic octocat\ncopilot\n", "acme", "", ask, "copilot"},
+		{"no bot serves the owner: claude", "cubic octocat\ncopilot octocat\n", "acme", "", nil, "claude"},
+		{"no bot serves the owner, pre-push review: no one", "cubic octocat\n", "acme", prePushBody, nil, ""},
+		{"the owner named, in another case", "cubic octocat\ncopilot\n", "Octocat", "", nil, "cubic"},
+		{"the second owner named", "cubic acme octocat\ncopilot\n", "octocat", "", nil, "cubic"},
+		{"a bare name: every owner", "cubic\ncopilot\n", "acme", "", nil, "cubic"},
+	}
+	for _, tt := range tests {
+		must(t, os.WriteFile(rotationFile(), []byte(tt.rotation), 0o644))
+		rotation = readRotation()
+		p := pr{Number: 4, URL: "https://github.com/" + tt.owner + "/r/pull/4", Body: tt.body, Comments: tt.comments,
+			Files: []file{{Path: "cmd/sdlc/next.go", Additions: 1148}}}
+		if b, _, _ := awaits(p, nil, time.Now()); b.name != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.name, b.name, tt.want)
+		}
+	}
+}
+
 // posted is the Claude reviewer's review, posted from dk's login.
 var posted = by("dkoosis", "Review: claude/sonnet\n\nnone found")
 

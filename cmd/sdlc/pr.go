@@ -779,6 +779,12 @@ func (p pr) place() string {
 	return p.ref()
 }
 
+// owner is the GitHub owner of p's repo, or "" when its URL was not read.
+func (p pr) owner() string {
+	owner, _, _ := strings.Cut(strings.TrimPrefix(p.URL, "https://github.com/"), "/")
+	return owner
+}
+
 // name is p as a note across repos names it, "sdlc#205", or "#205" when
 // its URL was not read.
 func (p pr) name() string {

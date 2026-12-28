@@ -85,7 +85,7 @@ func (p pr) dkWaits(threads []thread) []string {
 	for _, m := range dkLine.FindAllStringSubmatch(p.Body, -1) {
 		reasons = append(reasons, m[1]+" "+m[2]) // the line moves with each push; the reason does not
 	}
-	owner, _, _ := strings.Cut(strings.TrimPrefix(p.URL, "https://github.com/"), "/") // dk's login: sdlc merge --dk posts from it
+	owner := p.owner() // dk's login: sdlc merge --dk posts from it
 	return slices.DeleteFunc(reasons, func(why string) bool {
 		return slices.ContainsFunc(p.Comments, func(c say) bool {
 			return (c.Author.Login == p.Author.Login || c.Author.Login == owner) && strings.HasPrefix(c.Body, dkSaid+why+": ")
@@ -759,7 +759,7 @@ func closeBead(ctx context.Context, p pr, id string) (qs []string, err error) {
 // dkWent reports whether dk said go on p: a dkSaid comment from its author
 // or the repo's owner, as sdlc merge --dk posts.
 func (p pr) dkWent() bool {
-	owner, _, _ := strings.Cut(strings.TrimPrefix(p.URL, "https://github.com/"), "/")
+	owner := p.owner()
 	return slices.ContainsFunc(p.Comments, func(c say) bool {
 		return (c.Author.Login == p.Author.Login || c.Author.Login == owner) && strings.HasPrefix(c.Body, dkSaid)
 	})
