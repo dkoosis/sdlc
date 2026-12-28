@@ -573,34 +573,30 @@ func diffFiles(ctx context.Context, base string) (pr, error) {
 // each line that holds a JSON object, or several joined by commas, or the
 // line {"findings":0}. A count
 // line after the findings, {"findings":N}, adds nothing. Other lines are
-// not read. It is not ok when no line gives a finding or a
-// verdict or says none, or a line that holds an object is none of the
-// three: a finding that does not parse may be a P1. A verdict that does not
+// not read, and a note (isNote) adds nothing. It is not ok when no line
+// gives a finding or a verdict or says none, or a line that starts an object
+// is none of the four: a finding that does not parse may be a P1. A verdict that does not
 // parse, or lacks met, proof or a tests of fit, under:, over: or low:, is
 // skipped and counted in unread: its clause shows as not judged, with that
 // count in its reason, and the findings beside it still count.
 func findings(answer string) (fs []finding, vs []verdict, unread int, ok bool) {
-	for line := range strings.Lines(answer) {
-		line = strings.TrimSpace(line)
+	for lines := slices.Collect(strings.Lines(answer)); len(lines) > 0; {
+		line := strings.TrimSpace(lines[0])
+		lines = lines[1:]
 		if !strings.HasPrefix(line, "{") {
 			continue
 		}
 		// objects joined by commas on one line are read one by one
 		var objs []json.RawMessage
 		if json.Unmarshal([]byte("["+line+"]"), &objs) == nil && len(objs) > 1 {
-			var split strings.Builder
+			var split []string
 			for _, o := range objs {
 				if o[0] != '{' {
 					return nil, nil, 0, false
 				}
-				split.Write(o)
-				split.WriteByte('\n')
+				split = append(split, string(o))
 			}
-			f, v, u, good := findings(split.String())
-			if !good && u == 0 {
-				return nil, nil, 0, false
-			}
-			fs, vs, unread, ok = append(fs, f...), append(vs, v...), unread+u, ok || good
+			lines = append(split, lines...)
 			continue
 		}
 		var f struct {
@@ -610,6 +606,7 @@ func findings(answer string) (fs []finding, vs []verdict, unread int, ok bool) {
 		}
 		clauseLine := strings.Contains(line, `"clause"`) && !strings.Contains(line, `"severity"`)
 		switch err := json.Unmarshal([]byte(line), &f); {
+		case !clauseLine && isNote(line):
 		case err != nil:
 			if !clauseLine {
 				return nil, nil, 0, false
@@ -630,6 +627,19 @@ func findings(answer string) (fs []finding, vs []verdict, unread int, ok bool) {
 		}
 	}
 	return fs, vs, unread, ok
+}
+
+// isNote is whether a line is a JSON object with none of a finding's keys
+// path, severity and title, such as what the reviewer could not check. One
+// with a findings key is a count, or a list that may hold a P1, and no note.
+func isNote(line string) bool {
+	var o struct {
+		Path     json.RawMessage `json:"path"`
+		Severity json.RawMessage `json:"severity"`
+		Title    json.RawMessage `json:"title"`
+		Findings json.RawMessage `json:"findings"`
+	}
+	return json.Unmarshal([]byte(line), &o) == nil && o.Path == nil && o.Severity == nil && o.Title == nil && o.Findings == nil
 }
 
 // sdlc review is one of the commands; its place orders --help.
