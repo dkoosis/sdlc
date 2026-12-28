@@ -26,6 +26,6 @@ North Star measure: <!-- the one measure this moves, quoted from the project's N
 
 ## Open questions
 
-<!-- What dk has not settled, the most blocking first. Each becomes a needs-dk child of the epic. -->
+<!-- What dk has not settled, the most blocking first. The epic's writer settles each that is not dk's to answer (the epic skill, step 2); the rest become needs-dk children of the epic. -->
 
 -

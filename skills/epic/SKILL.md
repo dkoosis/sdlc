@@ -13,12 +13,16 @@ description, written for Claude (README, Two readers). The template is
    With no charter, write it first (charter, through `sdlc:help`); the epic
    does not write the why itself.
 2. Synthesize the plan; do not interview. Work from the charter, the
-   conversation and the repo. A choice you make that is easy to
-   change goes in Implementation Decisions, marked as yours. One that is
-   hard to undo or spends money stays out of the body: after step 7, file
-   it as a child question, a needs-dk bead (`bd create "<question>" --parent
-   <epic> --labels needs-dk --description "<options; I recommend …>"`), as
-   is each of the charter's open questions.
+   conversation and the repo.
+   A question is dk's only when it turns on his priorities, money, a message
+   to a person, or lasting work he did not ask for (a new model, dependency,
+   port, service or cost), or when its answer would reverse a decision of
+   his or could not be undone. Settle every other one yourself, the
+   charter's open questions too: the option you would recommend goes in
+   Implementation Decisions with its reason, marked as yours. One that is
+   dk's stays out of the body: after step 7, file it as a child question, a
+   needs-dk bead (`bd create "<question>" --parent <epic> --labels needs-dk
+   --description "<options; I recommend …>"`).
 3. Choose the seam the tests will stand on before writing anything else: an
    existing seam before a new one, the highest one possible, one if it can
    be one. It is the first Implementation Decision.

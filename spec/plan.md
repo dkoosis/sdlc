@@ -6,11 +6,11 @@ So that: "lands without rescue": settled pieces get built while an open one wait
 
 Check: `TestScenarioSweepStatus` builds the settled bead while a `needs-dk` one waits, and leaves a bead labelled `hold` and a bead under an epic so labelled; `bd ready` lists it.
 
-**R6.** An agent MUST first settle an open question itself, from the North Star, the epic's goal and dk's recorded decisions, and record the answer and its reason on the bead. Only a question those cannot settle goes to dk, as a child bead labeled `needs-dk` that says why they could not, so it is fixed as far upstream as possible.
+**R6.** An agent MUST settle an open question itself, from the North Star, the epic's goal and dk's recorded decisions, and by its own judgment where those are silent, and record the answer and its reason on the bead. A question is dk's only when it turns on his priorities, money, a message to a person, or lasting work he did not ask for (a new model, dependency, port, service or cost), or when its answer would reverse a decision of his or could not be undone. A question that is dk's goes to him as a child bead labeled `needs-dk` that says which of these it turns on, so it is fixed as far upstream as possible.
 
-So that: "dk's attention": the agent settles what the North Star and dk's decisions already answer, and only the rest reaches him, as one bead.
+So that: "dk's attention": the agent settles every question that is not dk's, and only his reach him, each as one bead.
 
-Check: `bd list --label needs-dk`; `TestNext` has the engine name the question as the next step; `TestScenarioAnsweredQuestionIsNoWork` reads the question from the `needs-dk` bead.
+Check: `bd list --label needs-dk`; `TestNext` has the engine name the question as the next step; `TestScenarioAnsweredQuestionIsNoWork` reads the question from the `needs-dk` bead; `TestSkillsSayWhichQuestionIsDKs` finds the same rule in each skill that files or settles one.
 
 **R19.** An epic's body MUST hold its goal, its North Star measure and the SPEC.md requirements it adds or changes, numbered and worded as SPEC.md will read. When the epic closes, those requirements MUST be opened as a PR to SPEC.md.
 
