@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -303,11 +304,15 @@ func firstSentence(text string) string {
 
 // readPage is dir's page, with no Path when it has none, or why mnemd
 // could not answer: a page with no ★ still shows, so dk sees the gap (R13).
+// The error wraps EAGAIN when mnemd could not start (bare.do).
 func readPage(ctx context.Context, dir string) (subject, error) {
 	var p subject
 	raw, err := command(ctx, "mnemd", "page-lines", "--", dir)
 	if err == nil {
 		err = decode(raw, &p)
+	}
+	if errors.Is(err, syscall.EAGAIN) {
+		return subject{}, fmt.Errorf("the subject's page could not be read: mnemd page-lines: %w", syscall.EAGAIN)
 	}
 	if err != nil {
 		why := strings.TrimPrefix(err.Error(), "mnemd page-lines -- "+dir+": ") // the folder is dk's to see already
@@ -319,7 +324,8 @@ func readPage(ctx context.Context, dir string) (subject, error) {
 // pageHook is the SessionStart hook in a folder bd does not track: its
 // page's ★ and Next line, or nothing when it has no page (R52, R54), and
 // for the context its notes (pageNotes). A page that cannot be read says
-// so. Where the work stands is the folder's last recap, as in a repo, else
+// so, but when no process can start it writes nothing and returns that
+// error (bare.do). Where the work stands is the folder's last recap, as in a repo, else
 // the page's Standing line (R51).
 func pageHook(ctx context.Context, vault string, out io.Writer) error {
 	dir, err := os.Getwd()
@@ -338,6 +344,9 @@ func pageHook(ctx context.Context, vault string, out io.Writer) error {
 	}
 	if err == nil && p.Path == "" && pageAbove(dir, vault) {
 		err = errors.New("the subject's page could not be read: mnemd page-lines gave no line of it")
+	}
+	if errors.Is(err, syscall.EAGAIN) {
+		return err
 	}
 	if err != nil {
 		say := "! " + err.Error() + "\n"
@@ -446,7 +455,11 @@ func pageBanner(p subject, f pageFacts, vault string, st style, width int) strin
 // each subject's Next line (nextLines), then what is due (dueContext);
 // nothing in the home dir when neither has a line.
 func startHook(ctx context.Context, vault, dir string, due <-chan []owed, out io.Writer) error {
-	lines := nextLines(ctx, vault) + dueSection(<-due)
+	lines, err := nextLines(ctx, vault)
+	if errors.Is(err, syscall.EAGAIN) {
+		return err
+	}
+	lines += dueSection(<-due)
 	if !isVault(vault, dir) {
 		if lines == "" {
 			return nil
@@ -465,10 +478,11 @@ const maxNext = 14
 // ecc0b3aa662b), Next dated 11-22: <its first sentence>", or "" when no
 // page has one. A stale line gives its age (lineDate), and one whose task
 // or bead is closed says so in place of the step (nextState). Last, the
-// pages mnemd page-lines could not read within sourceWait.
-func nextLines(ctx context.Context, vault string) string {
+// pages mnemd page-lines could not read within sourceWait; the error is why.
+func nextLines(ctx context.Context, vault string) (string, error) {
 	folders := subjectFolders(vault)
 	pages, done, unsure := make([]subject, len(folders)), make([]string, len(folders)), make([]string, len(folders))
+	errs := make([]error, len(folders))
 	bdCtx, cancel := context.WithTimeout(ctx, stateWait())
 	defer cancel()
 	homes := sync.OnceValue(func() map[string]string { return beadHomes(bdCtx) })
@@ -477,7 +491,7 @@ func nextLines(ctx context.Context, vault string) string {
 		wg.Go(func() {
 			ctx, cancel := context.WithTimeout(ctx, sourceWait)
 			defer cancel()
-			pages[i], _ = readPage(ctx, f) // one with no Path is named below
+			pages[i], errs[i] = readPage(ctx, f) // one with no Path is named below
 			done[i], unsure[i] = nextState(bdCtx, pages[i].Next.Text, vault, homes, clockNow())
 		})
 	}
@@ -509,7 +523,7 @@ func nextLines(ctx context.Context, vault string) string {
 		missed = "Subject pages that could not be read: " + strings.Join(unread, ", ") + ".\n"
 	}
 	if len(rows) == 0 {
-		return missed
+		return missed, errors.Join(errs...)
 	}
 	slices.SortFunc(rows, func(a, b row) int { return cmp.Or(cmp.Compare(b.date, a.date), cmp.Compare(a.folder, b.folder)) })
 	shown := rows[:min(len(rows), maxNext)]
@@ -518,7 +532,7 @@ func nextLines(ctx context.Context, vault string) string {
 	for _, r := range shown {
 		b.WriteString(r.line)
 	}
-	return b.String() + missed
+	return b.String() + missed, errors.Join(errs...)
 }
 
 // subjectFolders is each folder under the vault's projects/ and areas/

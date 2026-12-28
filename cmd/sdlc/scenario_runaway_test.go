@@ -127,6 +127,12 @@ func TestScenarioHooksPassWhenForkFails(t *testing.T) {
 	if out, err := status.CombinedOutput(); err == nil || !strings.Contains(string(out), "resource temporarily unavailable") {
 		t.Fatalf("sdlc status ran with no fork allowed, so the limit proves nothing: %v\n%s", err, out)
 	}
+	w.write("vault/projects/acme/_index.md", "---\nid: abc123abc123\n---\n") // a session in the home dir reads each subject's page
+	home := limited(sdlcBin, "--hook")
+	home.Dir, home.Env = w.dir, w.env
+	if out, err := home.CombinedOutput(); err != nil || len(out) > 0 {
+		t.Errorf("--hook in the home dir with no fork allowed: %v, want exit 0 and nothing printed\n%s", err, out)
+	}
 	for _, exe := range []string{sdlcBin, viaBin} {
 		for _, hook := range [][]string{{"--hook"}, {"--hook", "delegate"}, {"--hook", "lease"}, {"--hook", "wip"}} {
 			cmd := limited(exe, hook...)

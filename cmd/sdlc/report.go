@@ -115,7 +115,8 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	var page string
 	if isVault(cli.Vault, root) {
 		star, page = dailyBrief(cli.Vault, time.Now())
-		page += nextLines(ctx, cli.Vault)
+		lines, _ := nextLines(ctx, cli.Vault) // the lines name each page not read
+		page += lines
 	} else {
 		star = northStar(ctx, root)
 	}
