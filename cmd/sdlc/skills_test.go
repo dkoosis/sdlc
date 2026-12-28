@@ -108,6 +108,16 @@ func TestSkillsWriteTerseBeads(t *testing.T) {
 	if text := strings.Join(strings.Fields(readRepoFile(t, "skills/task/SKILL.md")), " "); !strings.Contains(text, "only come true after the merge, such as a deploy or a sign-in, goes on the epic") {
 		t.Error("the task skill does not send an after-merge condition to the epic")
 	}
+	// a bead that waits on someone other than dk is held, not listed to build
+	// (sdlc-hkdf)
+	_, step8, _ := strings.Cut(readRepoFile(t, "skills/task/SKILL.md"), "\n8. ")
+	step8, _, _ = strings.Cut(step8, "\n## ")
+	step8 = strings.Join(strings.Fields(step8), " ")
+	for _, want := range []string{"the answer of someone other than dk", "bd label add <this> hold", `bd comments add <this> "Held: <who must answer what>"`} {
+		if !strings.Contains(step8, want) {
+			t.Errorf("step 8 of the task skill lacks %q", want)
+		}
+	}
 	body := exemplar[strings.LastIndex(exemplar, "\n---\n"):]
 	body, _, _ = strings.Cut(body, "## Acceptance Criteria")
 	for _, p := range paragraphs(body) {

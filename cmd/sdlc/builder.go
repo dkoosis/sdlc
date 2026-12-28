@@ -187,8 +187,17 @@ func buildPrompt(b bead, stopped, terms, limits string, tests ...statedTest) str
 		"4. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\". " +
 		"A claim in it that something does not exist (a file, a feed, an API, an account) names where you looked, as checked at <the source you read>; one you could not check at its source begins unchecked:, so no one splits the bead or asks dk on it unread (sdlc-02ei).\n" +
 		"5. If it has no code left to write and waits only on an action outside this repo, such as a vault pass or dk's tick, build nothing; defer it to the day that action is due, so no builder is launched on it before then: bd defer " + b.ID + " --until <YYYY-MM-DD> --reason \"<what it waits on>\". A claim in the reason that something does not exist follows step 4's rule.\n" +
+		followUpStep(b.ID) +
 		faultStep(b.ID) +
 		"Leave no uncommitted changes.\n" + terms
+}
+
+// followUpStep is the line of buildPrompt that says how a builder files a
+// bead for work that must come after bead id, so that no sweep starts it
+// early: bd ready lists a bead linked only by discovered-from (sdlc-0353).
+func followUpStep(id string) string {
+	return "If you file a bead for work that must follow this one, create it blocked by this one: bd create … --deps blocked-by:" + id + ". A discovered-from link holds nothing: a sweep may start that bead at once, which suits only work that need not wait. " +
+		"The block lifts when this bead's PR merges. When the work waits on something the merge does not settle, such as a deploy or a live check, create it with --labels hold too, and say why: bd comments add <new bead> \"Held: <why, in one short line>\".\n"
 }
 
 // faultStep is the line of buildPrompt that says how a builder reports a
