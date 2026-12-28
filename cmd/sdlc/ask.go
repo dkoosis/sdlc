@@ -161,7 +161,7 @@ func lockedWorktree(ctx context.Context, prefix, rev string) (dir string, remove
 		_, _ = command(context.WithoutCancel(ctx), "git", "worktree", "prune")
 	}
 	// the reason names this process, so tidy can tell a stopped run's lock from a running one's
-	if _, err = command(ctx, "git", "worktree", "add", "-q", "--lock", "--reason", fmt.Sprintf("sdlc (pid %d)", os.Getpid()), "--detach", dir, rev); err != nil {
+	if _, err = command(ctx, "git", "worktree", "add", "-q", "--lock", "--reason", fmt.Sprintf("%s%d)", scratchLock, os.Getpid()), "--detach", dir, rev); err != nil {
 		remove()
 		return "", nil, err
 	}
