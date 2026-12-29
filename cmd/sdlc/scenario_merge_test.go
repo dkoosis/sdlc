@@ -420,6 +420,41 @@ func TestScenarioReplayOfAnotherRepoBead(t *testing.T) {
 	}
 }
 
+// The bead a PR here closes can be held by a repo under another of dk's
+// owners, ~/Projects/<owner>/<repo>, not beside this one: merge reads it
+// there for the same replay check and closes it there. When no repo on this
+// machine has the bead's prefix, merge refuses and names the prefix it looked
+// for (sdlc-c6hh).
+func TestScenarioMergeReadsAnotherOwnersBead(t *testing.T) {
+	w := newWorld(t)
+	other := w.dir + "/Projects/acme/far"
+	w.must(w.dir, "mkdir", "-p", filepath.Dir(other))
+	w.must(w.dir, "git", "init", "-q", other)
+	w.must(other, "bd", "init", "--quiet", "--setup-exclude", "--non-interactive")
+	gated := strings.TrimSpace(w.must(other, "bd", "create", "x", "--acceptance", "Replay: `exit 0`", "--silent"))
+	plain := strings.TrimSpace(w.must(other, "bd", "create", "y", "--silent"))
+	w.branch()
+	closing := func(bead string) {
+		w.write("gh/pr-view-7", strings.Replace(pull(7, "What.\n\nCloses: "+bead+"\n"), `"number":7,`, fmt.Sprintf(`"number":7,"headRefOid":%q,`, w.git("rev-parse", "feat")), 1))
+	}
+	for bead, want := range map[string]string{
+		gated:    "the replay of " + gated + " has not met its criteria at its head",
+		"qq-abc": "its bead qq-abc not read for a replay: no repo with the bead prefix qq beside this one or in " + w.dir + "/Projects",
+	} {
+		closing(bead)
+		if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, want) || strings.Contains(w.calls(), "pr merge 7") {
+			t.Errorf("merge of a PR closing %s: %v\n%s\nwant it refused with %q", bead, err, got, want)
+		}
+	}
+	closing(plain)
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "closed "+plain+"\n") {
+		t.Errorf("merge did not land the PR and close %s: %v\n%s", plain, err, got)
+	}
+	if got := w.must(other, "bd", "show", plain, "--json"); !strings.Contains(got, `"status": "closed"`) {
+		t.Errorf("%s is still open in the repo that holds it:\n%s", plain, got)
+	}
+}
+
 // Run from a worktree while main is checked out in the main checkout, merge
 // moves main there, tree and all; git refuses to fetch into it.
 func TestScenarioMergeFromWorktree(t *testing.T) {
