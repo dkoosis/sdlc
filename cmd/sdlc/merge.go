@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -731,8 +732,8 @@ var heldBy = regexp.MustCompile(`assignee is "([^"]+)", actor is "[^"]*"; reclai
 // on it by a sweep or another session, so a close that claim refuses runs again
 // in the holder's name. It does not use --force, which would also close a
 // parent with open children, and a refused close leaves the claim as it was.
-// A bead this repo's bd does not hold is closed in the repo beside it whose
-// prefix it has, as a cc-plugins PR closes a mnemd bead (sdlc-qzd0). When dk
+// A bead this repo's bd does not hold is closed in dk's repo whose prefix it
+// has (beadHome), as a cc-plugins PR closes a mnemd bead (sdlc-qzd0). When dk
 // said go on p (dkWent), the open needs-dk questions under id are closed
 // first, as his go answered them (sdlc-7flv); qs is those closed. A bead
 // with a clause p leaves unticked stays open, and err is or wraps an unmet.
@@ -748,7 +749,7 @@ func closeBead(ctx context.Context, p pr, id string) (qs []string, err error) {
 	if err != nil {
 		dir := beadHome(ctx, id)
 		if dir == "" {
-			return qs, fmt.Errorf("#%d merged, but %s is not closed: no repo beside this one holds it: %w", p.Number, id, err)
+			return qs, fmt.Errorf("#%d merged, but %s is not closed: %w: %w", p.Number, id, noHome(id), err)
 		}
 		if qs, holder, err = closeIn(ctx, dir, p, id); err != nil {
 			return qs, fmt.Errorf("#%d merged, but %s is not closed in %s: %w%s", p.Number, id, dir, err, heldStep(holder, dir, id))
@@ -879,10 +880,11 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 	return qs, holder, err
 }
 
-// beadHome is the checkout beside this repo's whose bd prefix id has, the
-// longest when several do, or "" when none does: dk keeps his repos side by
-// side, ~/Projects/dk/<repo>, and a bead id is its repo's prefix, "-" and a
-// hash.
+// beadHome is the checkout whose bd prefix id has, the longest when several
+// do, or "" when none does: one beside this repo, else any of dk's, this one
+// too, as he keeps those of one owner side by side, ~/Projects/<owner>/<repo>,
+// and a PR here can close a bead of another owner's repo (sdlc-c6hh). A bead
+// id is its repo's prefix, "-" and a hash.
 func beadHome(ctx context.Context, id string) string {
 	common, err := commonDir(ctx)
 	if err != nil {
@@ -896,7 +898,17 @@ func beadHome(ctx context.Context, id string) string {
 			beside = append(beside, dir)
 		}
 	}
-	return homeOf(prefixes(ctx, beside), id)
+	if dir := homeOf(prefixes(ctx, beside), id); dir != "" {
+		return dir
+	}
+	return homeOf(beadHomes(ctx), id)
+}
+
+// noHome says which repo beadHome looked for and did not find: the one with
+// id's prefix, and where it looked.
+func noHome(id string) error {
+	prefix := id[:max(strings.LastIndex(id, "-"), 0)]
+	return fmt.Errorf("no repo with the bead prefix %s beside this one or in %s", cmp.Or(prefix, id), projectsDir())
 }
 
 // prefixes is each of dirs, repos with beads, by its bead prefix, all asked
