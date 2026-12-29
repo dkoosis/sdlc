@@ -242,12 +242,12 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	default:
 		said = fmt.Sprintf("pushed %s to #%d\n", branch, open[0].Number)
 	}
-	now := body
-	if now == "" {
-		now = open[0].Body
-	}
-	said += labelForDK(ctx, branch, now) + reviewed
 	p, err := rateHead(ctx, branch)
+	p.Body = body // GitHub may not show the new one yet
+	if body == "" {
+		p.Body = open[0].Body
+	}
+	said += labelForDK(ctx, branch, p) + reviewed
 	switch {
 	case err != nil:
 		said += "not rated: " + err.Error() + "; sdlc merge rates it\n"
@@ -290,11 +290,12 @@ func shipped(ctx context.Context, branch string, rated pr) string {
 }
 
 // labelForDK labels the branch's PR dkReads when its body has an unticked
-// line that marks a decision as dk's (decisions), making the label in a repo
+// line that marks a decision as dk's (decisions) and lacks his go, making the label in a repo
 // that lacks it. It returns what ship prints of it; a label GitHub did not
 // take stops nothing, as the line itself holds the PR (dkWaits).
-func labelForDK(ctx context.Context, branch, body string) string {
-	open, _ := decisions(body)
+func labelForDK(ctx context.Context, branch string, p pr) string {
+	open, _ := decisions(p.Body)
+	open = p.unsaid(open)
 	if len(open) == 0 {
 		return ""
 	}

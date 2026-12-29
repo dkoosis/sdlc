@@ -314,10 +314,18 @@ func TestScenarioShipHoldsForDKDecides(t *testing.T) {
 	const line = "dk decides: whether a tie is enough. I recommend keeping it."
 	w, bead := gateWorld(t, `{"findings":0}`)
 	mark := "pr edit " + bead + "-gate --add-label " + dkReads
+	asView := func(more string) string {
+		return strings.Replace(strings.Replace(pullMedium(9, box), `"feat"`, `"`+bead+`-gate"`, 1), "{", `{"headRefOid":"@HEAD@",`+more, 1)
+	}
 	for _, c := range []struct {
-		body   string
-		labels int
-	}{{"> dk decides: nothing new.\n\n" + shape, 0}, {box, 1}} {
+		body, more string // more is what GitHub shows of the PR besides
+		labels     int
+	}{
+		{"> dk decides: nothing new.\n\n" + shape, "", 0},
+		{box, "", 1},
+		{box, `"author":{"login":"dkoosis"},"comments":[{"author":{"login":"dkoosis"},"body":"` + dkSaid + line + `: keep it"}],`, 1}, // decided, so not labelled again
+	} {
+		w.write("gh/pr-view-"+bead+"-gate", asView(c.more))
 		readAnswers(w, 0.12, `{"findings":0}`)
 		if got, err := w.sdlc(c.body, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil {
 			t.Fatalf("%v\n%s", err, got)
