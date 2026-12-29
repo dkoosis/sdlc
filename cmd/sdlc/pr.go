@@ -572,7 +572,7 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 		p      pr
 		ids    []string
 		failed string            // why its view failed, or ""
-		unread map[string]string // the ids whose history bd did not give, each with why
+		unread map[string]string // why bd did not give each id's history, or ""
 	}
 	vs := make([]viewed, len(merged))
 	var wg sync.WaitGroup
@@ -589,11 +589,8 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 		if len(v.ids) > 0 && !p.MergedAt.IsZero() {
 			wg.Go(func() { // a bead reopened since is an earlier round's
 				v.unread = map[string]string{}
-				v.ids = slices.DeleteFunc(v.ids, func(id string) bool {
-					again, unread := reopenedSince(ctx, id, p.MergedAt)
-					if unread != "" {
-						v.unread[id] = unread
-					}
+				v.ids = slices.DeleteFunc(v.ids, func(id string) (again bool) {
+					again, v.unread[id] = reopenedSince(ctx, id, p.MergedAt)
 					return again
 				})
 			})
