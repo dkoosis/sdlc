@@ -123,6 +123,13 @@ func TestScenarioHealth(t *testing.T) {
 	w.write("projects/dk/lib/.claude/worktrees/wip/y.go", "package main\n")
 	w.must(wts+"wip", "git", "add", "-A")
 	w.must(wts+"wip", "git", "commit", "-q", "-m", "not on GitHub")
+	// a running sweep, this test's process, builds a bead in a worktree with a file not yet pushed
+	building := strings.TrimSpace(w.must(lib, "bd", "create", "--silent", "being built"))
+	w.must(lib, "env", fmt.Sprintf("BEADS_ACTOR=sweep-%d", os.Getpid()), "bd", "update", building, "--claim")
+	built := building + "-being-built"
+	w.must(lib, "git", "worktree", "add", "-q", wts+built, "-b", built, "main")
+	w.write("projects/dk/lib/.claude/worktrees/"+built+"/x.go", "package main\n")
+	leftBuilding := fmt.Sprintf("; left worktree dk/lib/.claude/worktrees/%s: %s is being built (claimed by sweep-%d)", built, building, os.Getpid())
 	for _, b := range []string{"r1", "r2"} { // r2 is the base of an open PR
 		w.must(lib, "git", "switch", "-q", "-c", b, "main")
 		w.must(lib, "git", "commit", "-q", "--allow-empty", "-m", b)
@@ -197,11 +204,11 @@ would spend at most $35.00; --dollars stops the run at $30.00 and its reviews at
 		t.Error("a dry run ran a review or started Bruce")
 	}
 	if want := fmt.Sprintf(`dk/app: would keep dk/app stash %s (On main: half done) (2 files not on GitHub); left folder dk/app-wt-1: no origin
-%sdk/lib: would clear worktree dk/lib-wt-2, worktree dk/lib/.claude/worktrees/m1, worktree dk/lib/.claude/worktrees/peek, branch m1, branch origin/r1, stash %s (On main: done), folder dk/lib-wt-1; would keep dk/lib/.claude/worktrees/wip (2 files not on GitHub)
-`, appStash, notChecked[:len("dk/chores: clutter not checked: no origin\n")], libStash) + notChecked[len("dk/chores: clutter not checked: no origin\n"):] + `.: would clear folder dk/notes; would keep dk/stray (2 files not on GitHub)`; clutter != want {
+%sdk/lib: would clear worktree dk/lib-wt-2, worktree dk/lib/.claude/worktrees/m1, worktree dk/lib/.claude/worktrees/peek, branch m1, branch origin/r1, stash %s (On main: done), folder dk/lib-wt-1; would keep dk/lib/.claude/worktrees/wip (2 files not on GitHub)%s
+`, appStash, notChecked[:len("dk/chores: clutter not checked: no origin\n")], libStash, leftBuilding) + notChecked[len("dk/chores: clutter not checked: no origin\n"):] + `.: would clear folder dk/notes; would keep dk/stray (2 files not on GitHub)`; clutter != want {
 		t.Errorf("dry run's clutter:\n%s\nwant:\n%s", clutter, want)
 	}
-	if n := strings.Count(w.must(lib, "git", "worktree", "list"), "\n"); n != 4 || !exists(root+"/dk/lib-wt-1") || !exists(root+"/dk/notes") || w.must(lib, "git", "stash", "list") == "" {
+	if n := strings.Count(w.must(lib, "git", "worktree", "list"), "\n"); n != 5 || !exists(root+"/dk/lib-wt-1") || !exists(root+"/dk/notes") || w.must(lib, "git", "stash", "list") == "" {
 		t.Errorf("a dry run removed clutter: %d worktrees beside lib's", n)
 	}
 
@@ -226,14 +233,13 @@ exec `+git+` "$@"`)
 	epic, plain, dashed, asked := ids[1], ids[2], ids[3], ids[4]
 	if want := `dk/app: kept 1 with work not on GitHub; left folder dk/app-wt-1: no origin
 dk/chores: clutter not checked: no origin
-dk/lib: cleared 3 worktrees, 2 branches, 1 stash and 1 folder; kept 1 with work not on GitHub
-` + notChecked[len("dk/chores: clutter not checked: no origin\n"):] + `.: cleared 1 folder; kept 1 with work not on GitHub`; clutter != want {
+dk/lib: cleared 3 worktrees, 2 branches, 1 stash and 1 folder; kept 1 with work not on GitHub` + leftBuilding + "\n" + notChecked[len("dk/chores: clutter not checked: no origin\n"):] + `.: cleared 1 folder; kept 1 with work not on GitHub`; clutter != want {
 		t.Errorf("first run's clutter:\n%s\nwant:\n%s", clutter, want)
 	}
-	if got := w.must(lib, "git", "worktree", "list", "--porcelain"); strings.Count(got, "worktree ") != 2 || !strings.Contains(got, wts+"wip") {
+	if got := w.must(lib, "git", "worktree", "list", "--porcelain"); strings.Count(got, "worktree ") != 3 || !strings.Contains(got, wts+"wip") || !strings.Contains(got, wts+built) {
 		t.Errorf("lib's worktrees:\n%s", got)
 	}
-	if got := w.must(lib, "git", "branch", "-a", "--format=%(refname:short)"); got != "main\nwip\norigin\norigin/main\norigin/r2" {
+	if got := w.must(lib, "git", "branch", "-a", "--format=%(refname:short)"); got != strings.Join(slices.Sorted(slices.Values([]string{"main", "wip", built})), "\n")+"\norigin\norigin/main\norigin/r2" {
 		t.Errorf("lib's branches:\n%s", got)
 	}
 	if w.must(lib, "git", "stash", "list") != "" || !strings.Contains(w.must(app, "git", "stash", "list"), "half done") {
@@ -353,12 +359,15 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, dashed, asked, w.dir+"/state/
 	w.must(lib, "bd", "update", libBeads[0].ID, "--description", goGoal)
 	// a kept worktree that gained a file is the same question, not a new one
 	w.write("projects/dk/lib/.claude/worktrees/wip/z.go", "package main\n")
-	// a second run files nothing again, the long title included, and arete,
+	// the build stopped and its bead went back to open: its worktree is now asked about
+	w.must(lib, "bd", "update", building, "--status", "open")
+	askedWant = strings.Replace(askedWant, "dk/lib/", "dk/lib/.claude/worktrees/"+built+": keep or delete? It holds 1 file that is not on GitHub\ndk/lib/", 1)
+	// a second run files nothing else again, the long title included, and arete,
 	// though it failed, waits for 25 PRs; Bruce starts again on the bead still open
 	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, nothing new filed, 4 already open, 1 P3 not filed ($3.00)\ndk/app: Bruce started on "+epic+" ($3.00)"; got != want || bruces() != 2 {
 		t.Errorf("second run:\n%s\nwant:\n%s", got, want)
 	}
-	if got := dkAsked(); got != askedWant || !strings.Contains(clutter, "dk/lib: kept 1 with work not on GitHub\n") {
+	if got := dkAsked(); got != askedWant || !strings.Contains(clutter, "dk/lib: kept 2 with work not on GitHub\n") {
 		t.Errorf("the second run asked again:\n%s\n%s", got, clutter)
 	}
 	var libEpic []bead

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -168,6 +169,12 @@ func (h Health) clearRepo(ctx context.Context, dir string) *clutterReport {
 			r.left = append(r.left, fmt.Sprintf("left worktree %s: locked (%s)", rel(w.path), w.reason))
 		}
 	}
+	// read once, and only for a worktree with work to ask about; beads that
+	// cannot be read name no build, and fileKept says why it files nothing
+	beads := sync.OnceValue(func() []bead {
+		bs, _ := repoBeads(ctx, dir, false)
+		return bs
+	})
 	t.occupied = func(wt, branch string) bool {
 		if branch != "" && open[branch] {
 			return true // its PR is open: in progress
@@ -178,6 +185,10 @@ func (h Health) clearRepo(ctx context.Context, dir string) *clutterReport {
 			return true
 		}
 		if len(files) > 0 { // refs/wip is local: a save there is not GitHub
+			if b, ok := building(beads(), branch); ok {
+				r.left = append(r.left, fmt.Sprintf("left worktree %s: %s is being built (claimed by %s)", rel(wt), b.ID, b.Assignee))
+				return true
+			}
 			r.kept = append(r.kept, keptItem{rel(wt), "worktree", len(files)})
 			return true
 		}
@@ -206,6 +217,18 @@ func (h Health) clearRepo(ctx context.Context, dir string) *clutterReport {
 	h.clearRemote(t, r, open, ended, merged, base)
 	h.clearStashes(t, r, merged, rel(dir))
 	return r
+}
+
+// building is the bead branch is named for, when it is in progress under a
+// live claim: a sweep or a session is at work there. A dead one's claim is not.
+func building(bs []bead, branch string) (bead, bool) {
+	i := slices.IndexFunc(bs, func(b bead) bool {
+		return strings.HasPrefix(branch, b.ID+"-") && b.Status == statusInProgress && claimLive(b, time.Now())
+	})
+	if i < 0 {
+		return bead{}, false
+	}
+	return bs[i], true
 }
 
 // prLimit is the most PRs readied lists; a repo with as many is not cleared.
