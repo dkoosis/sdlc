@@ -119,6 +119,17 @@ func TestScenarioSweepStartSaysActionsBudget(t *testing.T) {
 	}
 }
 
+// A sweep of --pr says nothing of the budget, here one it cannot read: the
+// sweep that runs it in another repo reads its output for the PR's own line.
+func TestScenarioSweepPRLeavesActionsBudgetUnsaid(t *testing.T) {
+	w := newWorld(t)
+	must(t, os.Remove(w.dir+"/gh/budgets"))
+	w.write("gh/pr-view-5", pull(5, ""))
+	if got, err := w.sdlc("", "sweep", "--pr", "5"); err != nil || !strings.HasPrefix(got, "#5 ") || strings.Contains(got, "Actions budget") {
+		t.Errorf("want #5's line first and no word of the budget: %v\n%s", err, got)
+	}
+}
+
 // Once the budget is spent GitHub refuses a PR's jobs, which reads as CI
 // failing, so no builder is paid to fix it; with some left one is. So it is
 // when the budget cannot be read and GitHub says it started none of the jobs.
