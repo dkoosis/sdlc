@@ -820,7 +820,8 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 	b := bs[0]
 	waits, claimant := strings.Join(unticked(p.Body, b, othersClauses(ctx, p, id)), "; "), b.Assignee
 	held, was := slices.Contains(b.Labels, hold), waitsFor(b)
-	if was != "" && b.Metadata[waitsPR] == p.name() && (waits != "" || held || was != heldWait) {
+	read := was != "" && b.Metadata[waitsPR] == p.name() // p's wait is on the bead
+	if read && (waits != "" || held || was != heldWait) {
 		waits = cmp.Or(waits, was)
 		if waits != was {
 			if _, err := bd("update", id, "--set-metadata", waitsKey+"="+waits); err != nil {
@@ -834,7 +835,7 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 		waits, how = heldWait, "before this was true"
 	}
 	noted := waits != "" && waits == was // whether the bead's comments hold the clause already
-	if p.dkWent() {
+	if p.dkWent() && !read {
 		out, err := bd("list", "--parent", id, "--label", "needs-dk", "--json")
 		if err != nil {
 			return nil, "", err

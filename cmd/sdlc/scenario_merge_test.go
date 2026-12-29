@@ -275,12 +275,16 @@ func TestScenarioSweepKeepsRewordedBead(t *testing.T) {
 // at a sweep and at a merge, and the PR closes it once the label is off. One
 // whose label comes off after the PR is too old to be read is not built
 // again (sdlc-r0by). A question dk's go answered closes though bd copied the
-// hold onto it.
+// hold onto it; one asked after that go stays open, and the bead over it.
 func TestScenarioMergedHeldBeadStaysOpen(t *testing.T) {
 	for name, tc := range map[string]struct {
 		args []string
-		late bool
-	}{"sweep": {[]string{"sweep"}, false}, "merge": {[]string{"merge", "7"}, false}, "label off late": {[]string{"sweep"}, true}} {
+		late bool // the label comes off once the PR is too old to be read
+		asks bool // a question is asked after dk's go
+	}{
+		"sweep": {[]string{"sweep"}, false, false}, "merge": {[]string{"merge", "7"}, false, false},
+		"label off late": {[]string{"sweep"}, true, false}, "a later question": {[]string{"sweep"}, false, true},
+	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			_, bead := w.epic()
@@ -304,7 +308,11 @@ func TestScenarioMergedHeldBeadStaysOpen(t *testing.T) {
 				w.write("gh/pr-list-merged", "[]")
 				want = line
 			}
-			if got, _ := w.sdlc("", "sweep"); !strings.Contains(got, want) || closed() == tc.late || exists(filepath.Join(w.dir, "built")) {
+			if tc.asks {
+				q := w.bd("create", "Which date?", "--parent", bead, "--labels", "needs-dk", "--silent")
+				want = "1 open child issue(s); finish or close " + q + ","
+			}
+			if got, _ := w.sdlc("", "sweep"); !strings.Contains(got, want) || closed() == (tc.late || tc.asks) || exists(filepath.Join(w.dir, "built")) {
 				t.Errorf("with the hold off, want %q and no build; got\n%s", want, got)
 			}
 		})

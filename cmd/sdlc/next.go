@@ -253,7 +253,7 @@ func (s state) next() step {
 	}
 	for i := range s.open {
 		if w := waitsFor(s.open[i]); w != "" {
-			return step{stage: stageShip, do: "once this is true, close " + s.open[i].ID + ": " + w, why: s.open[i].ID + " merged with a clause unticked, no other bead can start"}
+			return step{stage: stageShip, do: "once this is true, close " + s.open[i].ID + ": " + w, why: s.open[i].ID + " merged and waits for it, no other bead can start"}
 		}
 	}
 	if len(s.open) > 0 {
