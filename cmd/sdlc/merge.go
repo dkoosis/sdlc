@@ -108,8 +108,9 @@ func dkGo(n string, why []string) string {
 	return "sdlc merge " + n + " --dk '<his words>' --on " + dkKey(why)
 }
 
-// onceHeSays comes before the command that releases a PR held for dk.
-const onceHeSays = "; once he says go: "
+// onceHeSays comes before the command that releases a PR held for dk. It
+// asks for one line, as a session is told to put each question of his.
+const onceHeSays = "; ask dk in one line, and once he says go: "
 
 // onceDKSays ends a line that says p waits for dk with the command that
 // releases it (dkGo), in the words sdlc merge and the sweep share.
@@ -186,7 +187,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 		waits := p.dkWaits(threads)
 		switch {
 		case m.On != "" && len(waits) > 0 && m.On != dkKey(waits):
-			return fmt.Errorf("#%s not merged: the reasons it waits on dk for changed since he was shown them; brief him on these: %s; once he says go: %s", n, strings.Join(waits, "; "), dkGo(n, waits))
+			return fmt.Errorf("#%s not merged: the reasons it waits on dk for changed since he was shown them; these hold it now: %s%s%s", n, strings.Join(waits, "; "), onceHeSays, dkGo(n, waits))
 		case m.On == "" && len(waits) > 1:
 			waits = waits[:1]
 		}
@@ -484,7 +485,7 @@ func gateOf(p pr, threads []thread) (state, text string) {
 		// still names what clears the gate (sdlc-jwvd). It has no --on key:
 		// without one, sdlc merge --dk posts his go on the first reason alone,
 		// the one the gate shows, and each reason after it waits in turn.
-		return gateWaits, "waits for dk, then sdlc merge " + strconv.Itoa(p.Number) + " --dk '<his words>': " + why
+		return gateWaits, "ask dk in one line, then sdlc merge " + strconv.Itoa(p.Number) + " --dk '<his words>': " + why
 	}
 	return "success", "no review or answer due"
 }

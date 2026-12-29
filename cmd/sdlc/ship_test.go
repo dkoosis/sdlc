@@ -159,7 +159,7 @@ cat "$WORLD/answer"`)
 // for dk. The failed read comes second, before the two-round cap would skip
 // it (sdlc-v2y3.56).
 func TestScenarioShipKeepsDKFinding(t *testing.T) {
-	w, bead := gateWorld(t, `{"path":"cmd/x.go","line":2,"severity":"P2","title":"the gate leaks","body":"it does"}`+"\n"+`{"path":"Makefile","line":3,"severity":"dk","title":"it changes what CI costs","body":"b"}`)
+	w, bead := gateWorld(t, `{"path":"cmd/x.go","line":2,"severity":"P2","title":"the gate leaks","body":"it does"}`+"\n"+`{"path":"Makefile","line":3,"severity":"dk","kind":"money","title":"it changes what CI costs","body":"b"}`)
 	ship := func() (string, error) {
 		return w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
 	}
@@ -193,6 +193,46 @@ cat "$WORLD/answer"`)
 		t.Fatalf("%v\n%s", err, got)
 	}
 	held("a read that printed nothing")
+}
+
+// A finding for dk that names none of his four kinds of decision is the
+// builder's: it stops the push as a P2 until he answers it, and the PR does
+// not wait for dk (R35).
+func TestScenarioShipLeavesDKOnlyHisKinds(t *testing.T) {
+	const title = "which build time a panel shows"
+	for _, c := range []struct {
+		name, kind string
+		dks        bool
+	}{
+		{"no kind", "", false},
+		{"a kind that is not his", `"kind":"design",`, false},
+		{"his priorities", `"kind":"priorities",`, true},
+		{"money", `"kind":"money",`, true},
+		{"a send to a person", `"kind":"person",`, true},
+		{"an unasked lasting addition, capitalized", `"kind":"Addition",`, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w, bead := gateWorld(t, `{"path":"cmd/x.go","line":2,"severity":"dk",`+c.kind+`"title":"`+title+`","body":"b"}`)
+			args := []string{"ship", "--closes", bead, "--title", "feat: ship gates the push"}
+			got, err := w.sdlc(shape, args...)
+			if !c.dks {
+				if err == nil || !strings.Contains(got, "P2 cmd/x.go:2 "+title) {
+					t.Fatalf("the finding did not stop the push as a P2: %v\n%s", err, got)
+				}
+				got, err = w.sdlc(shape, append(args, "--despite", title+": the newest one, as the other panels do")...)
+			}
+			if err != nil {
+				t.Fatalf("%v\n%s", err, got)
+			}
+			body, err := os.ReadFile(w.dir + "/gh/body")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if dkLine.Match(body) != c.dks {
+				t.Errorf("the PR waits for dk: %v, want %v:\n%s", !c.dks, c.dks, body)
+			}
+		})
+	}
 }
 
 // A bead labelled dk-reads gets a PR whose body opens with a line that holds
