@@ -23,7 +23,6 @@ func actionsUsage(net float64) string {
 // builds a bead; once it is spent it starts no other, prints the spend and
 // the limit, and still waits for its open PR's CI and merges it, and a later
 // read of the budget that fails starts none either (sdlc-s44y).
-// Every other scenario's sweep builds with a budget it cannot read.
 func TestScenarioSweepActionsBudget(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -65,6 +64,69 @@ echo '[{"name":"check","bucket":"pass"}]'; exit 0;; esac
 	got, err := w.sdlc("", "sweep", "-t", "15s", "--replay", "15s")
 	if err != nil || !strings.Contains(got, "#5 feat: x: waiting for its CI") || !strings.Contains(got[strings.LastIndex(got, "\n")+1:], "time's up, nothing merged in 15s: no bead built: $50.00 spent of the organization's $50.00") {
 		t.Errorf("want the spend as the last line: %v\n%s", err, got)
+	}
+}
+
+// A sweep that starts with 80% of the Actions budget spent says so in its
+// first line, with less spent says nothing of it, and when the budget is not
+// read says why; it builds its bead each time, and sdlc watch relays the line (sdlc-6phd).
+func TestScenarioSweepStartSaysActionsBudget(t *testing.T) {
+	const why = "GitHub Actions budget not read (GitHub shows it only to an organization's admin, never for a person's repo): "
+	for name, tc := range map[string]struct {
+		budgets, usage, gh string // gh runs before the fake
+		want               string // "" for no line
+	}{
+		"at four fifths": {hardBudget, actionsUsage(40), "", "GitHub Actions budget: $40.00 of the organization's $50.00 is spent this month; GitHub refuses CI once all of it is"},
+		"below that":     {hardBudget, actionsUsage(39.9), "", ""},
+		"not shown":      {"", "", "", why + "gh api orgs/{owner}/settings/billing/budgets?per_page=100: exit status 1: gh: Not Found (HTTP 404)"},
+		"no scope":       {"", "", `case "$*" in *billing*) printf 'gh: Must have admin rights (HTTP 403)\nThis API operation needs the "admin:org" scope.\n' >&2; exit 1;; esac`, `Must have admin rights (HTTP 403) This API operation needs the "admin:org" scope.`},
+		"GitHub is slow": {hardBudget, actionsUsage(40), `case "$*" in *billing*) exec sleep 60;; esac`, "GitHub Actions budget not read: GitHub did not answer in 2s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			must(t, os.Remove(w.dir+"/gh/budgets"))
+			if tc.budgets != "" {
+				w.write("gh/budgets", tc.budgets)
+				w.write("gh/usage", tc.usage)
+			}
+			if tc.gh != "" {
+				w.script("gh", tc.gh+"\n"+fakes["gh"])
+			}
+			if strings.Contains(tc.gh, "sleep") {
+				w.env = append(w.env, "SDLC_SOURCE_WAIT=1s")
+			}
+			w.script("claude", noPlugins+`echo x >> "$WORLD/built"`)
+			got, err := w.sdlc("", "sweep", "--builders", "1")
+			if _, unbuilt := os.Stat(w.dir + "/built"); err != nil || unbuilt != nil {
+				t.Errorf("want its bead built: %v\n%s", err, got)
+			}
+			first, _, _ := strings.Cut(got, "\n")
+			if tc.want == "" {
+				if strings.Contains(got, "Actions budget") {
+					t.Errorf("want no word of the budget:\n%s", got)
+				}
+				return
+			}
+			if !strings.Contains(first, tc.want) || strings.Count(got, "Actions budget") != 1 {
+				t.Errorf("want one line on the budget, first, with %q:\n%s", tc.want, got)
+			}
+			w.write("out", got+"\nsweep exited: 0\n")
+			if relayed, err := w.sdlc("", "watch", w.dir+"/out"); err != nil || !strings.HasPrefix(relayed, first+"\n") {
+				t.Errorf("want the watch to relay %q: %v\n%s", first, err, relayed)
+			}
+		})
+	}
+}
+
+// A sweep of --pr says nothing of the budget, here one it cannot read: the
+// sweep that runs it in another repo reads its output for the PR's own line.
+func TestScenarioSweepPRLeavesActionsBudgetUnsaid(t *testing.T) {
+	w := newWorld(t)
+	must(t, os.Remove(w.dir+"/gh/budgets"))
+	w.write("gh/pr-view-5", pull(5, ""))
+	if got, err := w.sdlc("", "sweep", "--pr", "5"); err != nil || !strings.HasPrefix(got, "#5 ") || strings.Contains(got, "Actions budget") {
+		t.Errorf("want #5's line first and no word of the budget: %v\n%s", err, got)
 	}
 }
 
@@ -110,6 +172,7 @@ func TestScenarioSweepActionsBudgetRefusesCI(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
+			must(t, os.Remove(w.dir+"/gh/budgets"))
 			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 			w.write("gh/pr-view-5", strings.Replace(pull(5, ""), green, "["+failed(8)+","+failed(9)+"]", 1))
 			for id, notes := range map[string]string{"8": tc.first, "9": tc.second} {
@@ -199,5 +262,5 @@ func TestActionsBudgetContract(t *testing.T) {
 	if err != nil || limit <= 0 {
 		t.Fatalf("spent %v of %v: %v", spent, limit, err)
 	}
-	t.Logf("spent $%.2f of $%.2f", spent, limit)
+	t.Logf("spent $%.2f of $%.2f; a sweep starts with %q", spent, limit, budgetLine(t.Context()))
 }

@@ -428,6 +428,7 @@ func newWorld(t *testing.T) *world {
 	must(t, os.Chmod(dir+"/"+fakeConsult, 0o755))
 	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}`)
 	w.write("gh/merged-threads", `[]`)
+	w.write("gh/budgets", `{"budgets":[]}`) // no budget, so a sweep starts without a word of one
 	w.write("gh/elsewhere", `[]`)
 	w.write("gh/elsewhere-merged", `[]`)
 	w.write("gh/foreign", `[]`)

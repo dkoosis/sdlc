@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -55,9 +56,31 @@ func actionsBudget(ctx context.Context) (spent, limit float64, err error) {
 	return spent, limit, nil
 }
 
+// budgetNear is the share of the Actions budget at which a starting sweep
+// says so: early enough to raise the budget before GitHub refuses CI (sdlc-6phd).
+const budgetNear = 0.8
+
+// budgetLine is what a starting sweep says of the Actions budget: the spend
+// and the budget once budgetNear of it is spent, why when it was not read
+// within 2*sourceWait, and "" with less spent or no hard-stop budget.
+func budgetLine(ctx context.Context) string {
+	ctx, cancel := context.WithTimeout(ctx, 2*sourceWait)
+	defer cancel()
+	spent, limit, err := actionsBudget(ctx)
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded) && err != nil:
+		return fmt.Sprintf("GitHub Actions budget not read: GitHub did not answer in %s\n", 2*sourceWait)
+	case err != nil:
+		return "GitHub Actions budget not read (GitHub shows it only to an organization's admin, never for a person's repo): " + oneLine(err.Error()) + "\n"
+	case limit <= 0 || spent < budgetNear*limit-0.005: // as actionsSpent
+		return ""
+	}
+	return fmt.Sprintf("GitHub Actions budget: $%.2f of the organization's $%.2f is spent this month; GitHub refuses CI once all of it is\n", spent, limit)
+}
+
 // actionsSpent says why no bead may start: the organization's hard-stop
-// Actions budget is spent, so GitHub refuses each bead's CI. dk watches the
-// spend by GitHub's own alert, so no share is held back. It is "" when one
+// Actions budget is spent, so GitHub refuses each bead's CI. budgetLine
+// warns before that, so no share is held back. It is "" when one
 // may. When the budget cannot be read it is last, what the sweep's read
 // before this one said: one 502 does not refill a budget.
 func actionsSpent(ctx context.Context, last string) string {

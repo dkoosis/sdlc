@@ -25,12 +25,12 @@ func TestNewProgressKeepsAHandedOnSweep(t *testing.T) {
 	first.spend(0.5)
 	first.Rounds[6], first.Tried["b-1"], first.Budget = 2, true, "nearly spent"
 	first.done(item{Kind: "pr", ID: "5", Outcome: "merged"})
-	if p := newProgress(t.Context()); len(p.Done) != 1 || p.Done[0].ID != "5" || p.Spent != 0.5 || p.Rounds[6] != 2 || !p.Tried["b-1"] || p.Budget != "nearly spent" {
+	if p := newProgress(t.Context()); len(p.Done) != 1 || p.Done[0].ID != "5" || p.Spent != 0.5 || p.Rounds[6] != 2 || !p.Tried["b-1"] || p.Budget != "nearly spent" || !p.handed {
 		t.Errorf("a handed-on sweep lost its work: %+v", p)
 	}
 	ended := newProgress(t.Context())
 	ended.end("time's up")
-	if p := newProgress(t.Context()); len(p.Done) != 0 || p.Spent != 0 || len(p.Rounds) != 0 || len(p.Tried) != 0 || p.Budget != "" {
+	if p := newProgress(t.Context()); len(p.Done) != 0 || p.Spent != 0 || len(p.Rounds) != 0 || len(p.Tried) != 0 || p.Budget != "" || p.handed {
 		t.Errorf("a sweep after an ended one kept its work: %+v", p)
 	}
 	(&progress{PID: os.Getpid() + 1, Common: first.Common, Done: []item{{ID: "9"}}}).save()

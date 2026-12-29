@@ -150,6 +150,11 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	}
 	s.lateWaits, s.shipped, s.fixed = map[string]bool{}, map[int]bool{}, map[int]bool{}
 	s.leftBatch, s.unread = new(atomic.Pointer[string]), new(atomic.Bool)
+	if !s.status.handed && len(s.PR) == 0 { // a sweep reads its --pr sweep's output for the PR's own line (landElsewhere)
+		if err := write(out, budgetLine(ctx)); err != nil {
+			return err
+		}
+	}
 	rounds := s.status.Rounds
 	var only map[int]bool // every PR, for a sweep with no id
 	if s.ID != "" {
