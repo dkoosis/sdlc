@@ -70,17 +70,19 @@ echo '[{"name":"check","bucket":"pass"}]'; exit 0;; esac
 // A sweep that starts with 80% of the Actions budget spent says so in its
 // first line, with less spent says nothing of it, and when the budget is not
 // read says why; it builds its bead each time, and sdlc watch relays the line (sdlc-6phd).
+// In a person's repo it reads no budget and says nothing of one (sdlc-0lod).
 func TestScenarioSweepStartSaysActionsBudget(t *testing.T) {
 	const why = "GitHub Actions budget not read (GitHub shows it only to an organization's admin, never for a person's repo): "
 	for name, tc := range map[string]struct {
 		budgets, usage, gh string // gh runs before the fake
 		want               string // "" for no line
 	}{
-		"at four fifths": {hardBudget, actionsUsage(40), "", "GitHub Actions budget: $40.00 of the organization's $50.00 is spent this month; GitHub refuses CI once all of it is"},
-		"below that":     {hardBudget, actionsUsage(39.9), "", ""},
-		"not shown":      {"", "", "", why + "gh api orgs/{owner}/settings/billing/budgets?per_page=100: exit status 1: gh: Not Found (HTTP 404)"},
-		"no scope":       {"", "", `case "$*" in *billing*) printf 'gh: Must have admin rights (HTTP 403)\nThis API operation needs the "admin:org" scope.\n' >&2; exit 1;; esac`, `Must have admin rights (HTTP 403) This API operation needs the "admin:org" scope.`},
-		"GitHub is slow": {hardBudget, actionsUsage(40), `case "$*" in *billing*) exec sleep 60;; esac`, "GitHub Actions budget not read: GitHub did not answer in 2s"},
+		"at four fifths":  {hardBudget, actionsUsage(40), "", "GitHub Actions budget: $40.00 of the organization's $50.00 is spent this month; GitHub refuses CI once all of it is"},
+		"below that":      {hardBudget, actionsUsage(39.9), "", ""},
+		"a person's repo": {"", "", `case "$*" in "api users/{owner} "*) echo User; exit 0;; esac`, ""},
+		"not shown":       {"", "", "", why + "gh api orgs/{owner}/settings/billing/budgets?per_page=100: exit status 1: gh: Not Found (HTTP 404)"},
+		"no scope":        {"", "", `case "$*" in *billing*) printf 'gh: Must have admin rights (HTTP 403)\nThis API operation needs the "admin:org" scope.\n' >&2; exit 1;; esac`, `Must have admin rights (HTTP 403) This API operation needs the "admin:org" scope.`},
+		"GitHub is slow":  {hardBudget, actionsUsage(40), `case "$*" in *billing*) exec sleep 60;; esac`, "GitHub Actions budget not read: GitHub did not answer in 2s"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -105,6 +107,9 @@ func TestScenarioSweepStartSaysActionsBudget(t *testing.T) {
 			if tc.want == "" {
 				if strings.Contains(got, "Actions budget") {
 					t.Errorf("want no word of the budget:\n%s", got)
+				}
+				if strings.Contains(tc.gh, "echo User") && strings.Contains(w.calls(), "settings/billing") {
+					t.Errorf("want no read of a person's budget:\n%s", w.calls())
 				}
 				return
 			}
@@ -202,6 +207,24 @@ func TestJobsRefusedContract(t *testing.T) {
 	p := pr{Checks: []check{{Name: "check", Status: "COMPLETED", Conclusion: "FAILURE", DetailsURL: "https://github.com/dkoosis/sdlc/actions/runs/45791261949/job/139810597451"}}}
 	if why := jobsRefused(t.Context(), p); !strings.Contains(why, "recent account payments have failed") {
 		t.Errorf("got %q", why)
+	}
+}
+
+// Holds the scenarios' fake owner type to GitHub's, for a person and an
+// organization. It runs as TestBeadPRContract does, in CI's audit too.
+func TestOwnerTypeContract(t *testing.T) {
+	gh := os.Getenv("SDLC_GH")
+	if gh == "" || os.Getenv("GH_TOKEN") == "" {
+		t.Skip("SDLC_GH names no gh, or GH_TOKEN is unset")
+	}
+	bin := t.TempDir()
+	must(t, os.Symlink(gh, filepath.Join(bin, "gh")))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for repo, want := range map[string]bool{"dkoosis/sdlc": true, "cli/cli": false} {
+		t.Setenv("GH_REPO", repo)
+		if got := personsRepo(t.Context()); got != want {
+			t.Errorf("%s: a person's repo %v, want %v", repo, got, want)
+		}
 	}
 }
 

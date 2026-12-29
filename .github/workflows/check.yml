@@ -106,9 +106,9 @@ jobs:
             echo "::error::the gh contract tests cannot run: set the repo secret GH_CONTRACT_TOKEN to a token that reads dk's repos' pull requests"
             contract=1
           else
-            out="$(SDLC_GH="$(command -v gh)" go test -count=1 -v -run '^(TestBeadPRContract|TestMergedForContract)$' ./cmd/sdlc 2>&1)" || contract=1
+            out="$(SDLC_GH="$(command -v gh)" go test -count=1 -v -run '^(TestBeadPRContract|TestMergedForContract|TestOwnerTypeContract)$' ./cmd/sdlc 2>&1)" || contract=1
             echo "$out"
-            for t in TestBeadPRContract TestMergedForContract; do # a skip or a renamed test passes go test
+            for t in TestBeadPRContract TestMergedForContract TestOwnerTypeContract; do # a skip or a renamed test passes go test
               grep -q -- "--- PASS: $t " <<<"$out" || { echo "::error::$t did not pass"; contract=1; }
             done
           fi
