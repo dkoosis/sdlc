@@ -191,8 +191,11 @@ func (h Health) clearRepo(ctx context.Context, dir string) *clutterReport {
 				r.left = append(r.left, fmt.Sprintf("left worktree %s: beads not read: %s", rel(wt), oneLine(err.Error())))
 				return true
 			}
-			if b, ok := building(bs, branch); ok {
-				r.left = append(r.left, fmt.Sprintf("left worktree %s: %s is being built (claimed by %s)", rel(wt), b.ID, b.Assignee))
+			// a live claim: a sweep or a session is at work there
+			if i := slices.IndexFunc(bs, func(b bead) bool {
+				return strings.HasPrefix(branch, b.ID+"-") && b.Status == statusInProgress && claimLive(b, time.Now())
+			}); i >= 0 {
+				r.left = append(r.left, fmt.Sprintf("left worktree %s: %s is being built (claimed by %s)", rel(wt), bs[i].ID, bs[i].Assignee))
 				return true
 			}
 			r.kept = append(r.kept, keptItem{rel(wt), "worktree", len(files)})
@@ -223,18 +226,6 @@ func (h Health) clearRepo(ctx context.Context, dir string) *clutterReport {
 	h.clearRemote(t, r, open, ended, merged, base)
 	h.clearStashes(t, r, merged, rel(dir))
 	return r
-}
-
-// building is the bead branch is named for, when it is in progress under a
-// live claim: a sweep or a session is at work there. A dead one's claim is not.
-func building(bs []bead, branch string) (bead, bool) {
-	i := slices.IndexFunc(bs, func(b bead) bool {
-		return strings.HasPrefix(branch, b.ID+"-") && b.Status == statusInProgress && claimLive(b, time.Now())
-	})
-	if i < 0 {
-		return bead{}, false
-	}
-	return bs[i], true
 }
 
 // prLimit is the most PRs readied lists; a repo with as many is not cleared.
