@@ -137,9 +137,9 @@ func replayMet(p pr, id string) string {
 
 // unreplayed is the first bead p closes that names a replay with no met
 // reading at p's head, as sdlc merge runs no replay. Each bead is taken from
-// all, the beads the banner has read, else read with readBead, as one of the
-// repo beside this one (sdlc-qzd0). A bead it cannot read is passed over and
-// its error, the first, returned: its replay is unknown. prose is true when
+// all, the beads the banner has read, else read with readBead, as another
+// repo's is (sdlc-qzd0). A bead it cannot read is passed over and its error,
+// the first, returned: its replay is unknown. prose is true when
 // that bead's Replay line names no command, which no sweep can run.
 func unreplayed(ctx context.Context, p pr, all []bead) (id string, prose bool, err error) {
 	var first error
@@ -159,15 +159,18 @@ func unreplayed(ctx context.Context, p pr, all []bead) (id string, prose bool, e
 	return "", false, first
 }
 
-// readBead reads bead id here, else in the repo beside this one that holds
-// it, as a PR in one repo can close another's bead (sdlc-qzd0).
+// readBead reads bead id here, else in dk's repo that holds it (beadHome),
+// as a PR in one repo can close another's bead (sdlc-qzd0). When none of his
+// repos has its prefix, the error names the prefix (noHome).
 func readBead(ctx context.Context, id string) (bead, error) {
 	var bs []bead
 	err := bdJSON(ctx, &bs, "show", id)
 	if err != nil && (notHere.MatchString(err.Error())) {
-		if dir := beadHome(ctx, id); dir != "" {
-			err = bdJSON(ctx, &bs, "-C", dir, "show", id)
+		dir := beadHome(ctx, id)
+		if dir == "" {
+			return bead{}, fmt.Errorf("%w: %w", noHome(id), err)
 		}
+		err = bdJSON(ctx, &bs, "-C", dir, "show", id)
 	}
 	if err != nil {
 		return bead{}, err

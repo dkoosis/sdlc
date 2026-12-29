@@ -164,6 +164,7 @@ type finding struct {
 	Path     string `json:"path"`
 	Line     int    `json:"line"`
 	Severity string `json:"severity"`
+	Kind     string `json:"kind"` // which of dkKinds a finding for dk turns on
 	Title    string `json:"title"`
 	Body     string `json:"body"`
 	Failing  string `json:"failing"` // the proof test that fails on it, from a read in a scratch copy
@@ -172,6 +173,11 @@ type finding struct {
 // sevDK is the severity of a finding that leaves the PR for dk, its title
 // the reason (SPEC.md R35): not a defect, and it stops no push.
 const sevDK = "dk"
+
+// dkKinds are the kinds of decision that are dk's: his priorities, money, a
+// send to a person, and lasting work he did not ask for. A finding for dk
+// that names none of them is a P2, which the builder settles (R35).
+var dkKinds = []string{"priorities", "money", "person", "addition"}
 
 // blocks is whether f stops a push: a P1 or a P2.
 func (f finding) blocks() bool { return f.Severity == "P1" || f.Severity == "P2" }
@@ -623,6 +629,9 @@ func findings(answer string) (fs []finding, vs []verdict, unread int, ok bool) {
 		case f.Path == "" || f.Title == "" || !slices.Contains([]string{"P1", "P2", "P3", sevDK}, f.Severity):
 			return nil, nil, 0, false
 		default:
+			if f.Severity == sevDK && !slices.Contains(dkKinds, strings.ToLower(f.Kind)) {
+				f.Severity = "P2"
+			}
 			fs, ok = append(fs, f.finding), true
 		}
 	}

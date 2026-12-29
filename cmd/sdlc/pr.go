@@ -315,7 +315,7 @@ func issuePrefix(ctx context.Context, dir string) string {
 // configPrefix is the bead prefix the .beads/config.yaml of the repo at dir
 // gives, or "".
 func configPrefix(dir string) string {
-	if b, err := os.ReadFile(filepath.Join(dir, ".beads", "config.yaml")); err == nil { //nolint:gosec // the repo's own bd config; dir is this checkout or a repo dk names
+	if b, err := os.ReadFile(filepath.Join(dir, ".beads", "config.yaml")); err == nil {
 		for line := range strings.SplitSeq(string(b), "\n") {
 			if v, ok := strings.CutPrefix(line, "issue-prefix:"); ok {
 				if v = strings.Trim(strings.TrimSpace(v), `"'`); v != "" {

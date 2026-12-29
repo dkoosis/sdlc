@@ -141,6 +141,9 @@ var rtmCompleted = regexp.MustCompile(`" · completed \d{4}-(\d\d-\d\d) · `)
 // rtmAsOf is when the sigint feed last read RTM.
 var rtmAsOf = regexp.MustCompile(`(?m)^- rtm: (\S+)$`)
 
+// projectsDir is where dk keeps his repos, ~/Projects/<owner>/<repo>.
+func projectsDir() string { return filepath.Join(os.Getenv("HOME"), "Projects") }
+
 // beadHomes is each of dk's repos with beads, ~/Projects/*/*, by its prefix.
 // A prefix no config gives is bd's to say, and is kept for a week in
 // bead-prefixes.json in the state directory: a bd asked at each session
@@ -153,7 +156,7 @@ func beadHomes(ctx context.Context) map[string]string {
 		began = fi.ModTime()
 		_ = readJSON(kept, &homes) // one it cannot read is asked again
 	}
-	repos := beadRepos(filepath.Join(os.Getenv("HOME"), "Projects"))
+	repos := beadRepos(projectsDir())
 	maps.DeleteFunc(homes, func(_, dir string) bool { return !slices.Contains(repos, dir) || configPrefix(dir) != "" })
 	known := slices.Collect(maps.Values(homes))
 	inConfig, ask := []string{}, []string{}

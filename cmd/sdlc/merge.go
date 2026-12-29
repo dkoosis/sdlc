@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -108,8 +109,9 @@ func dkGo(n string, why []string) string {
 	return "sdlc merge " + n + " --dk '<his words>' --on " + dkKey(why)
 }
 
-// onceHeSays comes before the command that releases a PR held for dk.
-const onceHeSays = "; once he says go: "
+// onceHeSays comes before the command that releases a PR held for dk. It
+// asks for one line, as a session is told to put each question of his.
+const onceHeSays = "; ask dk in one line, and once he says go: "
 
 // onceDKSays ends a line that says p waits for dk with the command that
 // releases it (dkGo), in the words sdlc merge and the sweep share.
@@ -186,7 +188,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 		waits := p.dkWaits(threads)
 		switch {
 		case m.On != "" && len(waits) > 0 && m.On != dkKey(waits):
-			return fmt.Errorf("#%s not merged: the reasons it waits on dk for changed since he was shown them; brief him on these: %s; once he says go: %s", n, strings.Join(waits, "; "), dkGo(n, waits))
+			return fmt.Errorf("#%s not merged: the reasons it waits on dk for changed since he was shown them; these hold it now: %s%s%s", n, strings.Join(waits, "; "), onceHeSays, dkGo(n, waits))
 		case m.On == "" && len(waits) > 1:
 			waits = waits[:1]
 		}
@@ -484,7 +486,7 @@ func gateOf(p pr, threads []thread) (state, text string) {
 		// still names what clears the gate (sdlc-jwvd). It has no --on key:
 		// without one, sdlc merge --dk posts his go on the first reason alone,
 		// the one the gate shows, and each reason after it waits in turn.
-		return gateWaits, "waits for dk, then sdlc merge " + strconv.Itoa(p.Number) + " --dk '<his words>': " + why
+		return gateWaits, "ask dk in one line, then sdlc merge " + strconv.Itoa(p.Number) + " --dk '<his words>': " + why
 	}
 	return "success", "no review or answer due"
 }
@@ -730,8 +732,8 @@ var heldBy = regexp.MustCompile(`assignee is "([^"]+)", actor is "[^"]*"; reclai
 // on it by a sweep or another session, so a close that claim refuses runs again
 // in the holder's name. It does not use --force, which would also close a
 // parent with open children, and a refused close leaves the claim as it was.
-// A bead this repo's bd does not hold is closed in the repo beside it whose
-// prefix it has, as a cc-plugins PR closes a mnemd bead (sdlc-qzd0). When dk
+// A bead this repo's bd does not hold is closed in dk's repo whose prefix it
+// has (beadHome), as a cc-plugins PR closes a mnemd bead (sdlc-qzd0). When dk
 // said go on p (dkWent), the open needs-dk questions under id are closed
 // first, as his go answered them (sdlc-7flv); qs is those closed. A bead
 // with a clause p leaves unticked stays open, and err is or wraps an unmet.
@@ -747,7 +749,7 @@ func closeBead(ctx context.Context, p pr, id string) (qs []string, err error) {
 	if err != nil {
 		dir := beadHome(ctx, id)
 		if dir == "" {
-			return qs, fmt.Errorf("#%d merged, but %s is not closed: no repo beside this one holds it: %w", p.Number, id, err)
+			return qs, fmt.Errorf("#%d merged, but %s is not closed: %w: %w", p.Number, id, noHome(id), err)
 		}
 		if qs, holder, err = closeIn(ctx, dir, p, id); err != nil {
 			return qs, fmt.Errorf("#%d merged, but %s is not closed in %s: %w%s", p.Number, id, dir, err, heldStep(holder, dir, id))
@@ -878,10 +880,11 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 	return qs, holder, err
 }
 
-// beadHome is the checkout beside this repo's whose bd prefix id has, the
-// longest when several do, or "" when none does: dk keeps his repos side by
-// side, ~/Projects/dk/<repo>, and a bead id is its repo's prefix, "-" and a
-// hash.
+// beadHome is the checkout whose bd prefix id has, the longest when several
+// do, or "" when none does: one beside this repo, else any of dk's, this one
+// too, as he keeps those of one owner side by side, ~/Projects/<owner>/<repo>,
+// and a PR here can close a bead of another owner's repo (sdlc-c6hh). A bead
+// id is its repo's prefix, "-" and a hash.
 func beadHome(ctx context.Context, id string) string {
 	common, err := commonDir(ctx)
 	if err != nil {
@@ -895,7 +898,17 @@ func beadHome(ctx context.Context, id string) string {
 			beside = append(beside, dir)
 		}
 	}
-	return homeOf(prefixes(ctx, beside), id)
+	if dir := homeOf(prefixes(ctx, beside), id); dir != "" {
+		return dir
+	}
+	return homeOf(beadHomes(ctx), id)
+}
+
+// noHome says which repo beadHome looked for and did not find: the one with
+// id's prefix, and where it looked.
+func noHome(id string) error {
+	prefix := id[:max(strings.LastIndex(id, "-"), 0)]
+	return fmt.Errorf("no repo with the bead prefix %s beside this one or in %s", cmp.Or(prefix, id), projectsDir())
 }
 
 // prefixes is each of dirs, repos with beads, by its bead prefix, all asked

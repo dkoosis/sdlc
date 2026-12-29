@@ -60,7 +60,7 @@ type owed struct {
 // oldest first, then each repo not read; with count, only the number past
 // due. It reads bd's fields, never a bead's words (R24), and changes nothing.
 func dueStatus(ctx context.Context, out io.Writer, count bool) error {
-	all, notes := dueIn(ctx, filepath.Join(os.Getenv("HOME"), "Projects"), clockNow())
+	all, notes := dueIn(ctx, projectsDir(), clockNow())
 	if count {
 		err := write(out, strconv.Itoa(pastDue(all))+"\n")
 		// a repo not read is said on stderr, so the number is not taken for whole
@@ -109,7 +109,7 @@ const maxDue = 8
 func dueContext(ctx context.Context, dir, vault string) <-chan []owed {
 	ch := make(chan []owed, 1)
 	go func() {
-		root := filepath.Join(os.Getenv("HOME"), "Projects")
+		root := projectsDir()
 		client := sessionClient(dir, vault, root)
 		repos := slices.DeleteFunc(beadRepos(root), func(repo string) bool { return !shown(repo, client) })
 		ch <- dueRead(ctx, dueHookWait, repos, func(ctx context.Context, repo string) []owed {

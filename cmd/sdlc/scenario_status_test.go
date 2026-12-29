@@ -148,7 +148,7 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	open, err := os.ReadFile(w.dir + "/gh/pr-list-open")
 	must(t, err)
 	w.write("gh/pr-list-open", `[{"number":12,"title":"feat: notes list shows newest first","headRefName":"ex-e.2-notes-list-shows-newest","headRefOid":"h12","statusCheckRollup":[{"context":"sdlc/gate","state":"FAILURE"}]}]`)
-	const reason = "waits for dk, then sdlc merge 12 --dk '<his words>': Makefile it costs more"
+	const reason = "ask dk in one line, then sdlc merge 12 --dk '<his words>': Makefile it costs more"
 	w.write("gh/gate", reason)
 	for _, args := range [][]string{{"status"}, {"status", "ex-e"}} {
 		if got, err := w.sdlc("", args...); err != nil || !strings.Contains(got, "#12") || !strings.Contains(got, "; sdlc/gate fails: "+reason) {
