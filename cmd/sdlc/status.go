@@ -125,13 +125,13 @@ func readStatus(ctx context.Context, id string) (r statusReads, err error) {
 		// the sweep passes over a bead in a PR elsewhere or in a merged one
 		wg.Go(func() {
 			var err error
-			if r.elsewhere, err = elsewherePRs(ctx, mergedWait); err != nil {
+			if r.elsewhere, err = elsewherePRs(ctx, shownWait); err != nil {
 				r.elsewhereLate = err.Error()
 			}
 		})
 		wg.Go(func() {
 			var merged []pr
-			merged, r.mergedLate = mergedPRs(ctx)
+			merged, r.mergedLate = mergedPRs(ctx, shownWait)
 			<-allRead
 			var unread string
 			if r.unclosed, unread = mergedOpen(ctx, merged, r.bs.all); unread != "" {
@@ -173,9 +173,9 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 	}
 	wait := 4 * sourceWait
 	if s.ID != "" {
-		wait = 10 * sourceWait // its merged PRs take up to mergedWait, then each closed bead's PR about 2s, 16 at once
+		wait = 10 * sourceWait // its merged PRs take up to shownWait, then each closed bead's PR about 2s, 16 at once
 	}
-	ctx, cancel := context.WithTimeoutCause(ctx, wait, errors.New("no answer in "+wait.String()))
+	ctx, cancel := within(ctx, wait)
 	defer cancel()
 	if s.ID == "" {
 		return repoStatus(ctx, common, out, s.Verbose)
@@ -197,7 +197,7 @@ func (s Status) bead(ctx context.Context, out io.Writer) error {
 	wg.Go(func() {
 		blockedLate, blockedErr = inTime(ctx, "bd blocked", func(ctx context.Context) error { return bdJSON(ctx, &blocked, "blocked") })
 	})
-	wg.Go(func() { f.merged, f.mergedUnread = mergedPRs(ctx) }) // a bead it misses is read alone (readPRs)
+	wg.Go(func() { f.merged, f.mergedUnread = mergedPRs(ctx, shownWait) }) // a bead it misses is read alone (readPRs)
 	r, err := readStatus(ctx, s.ID)
 	wg.Wait()
 	// each of these settles a bead's state, so without one no bead's is said

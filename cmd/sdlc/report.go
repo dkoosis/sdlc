@@ -326,7 +326,7 @@ func report(ctx context.Context, star link) (view, error) {
 	// a bead it closed, freed or set waiting is read again
 	freed := freeReopened(ctx, bs.open())
 	open := bs.open()
-	notes, unclosed, _ := closeMerged(ctx, g.merged, open)
+	notes, unclosed, _ := closeMerged(ctx, g.merged, open, sourceWait)
 	v.notes = notes
 	waiting := slices.ContainsFunc(open, func(b bead) bool { return unclosed[b.ID] && waitsFor(b) == "" })
 	if freed || waiting || slices.ContainsFunc(v.notes, func(n string) bool { return strings.HasPrefix(n, "closed ") }) {
@@ -342,7 +342,7 @@ func report(ctx context.Context, star link) (view, error) {
 	}
 	v.prs = g.prs
 	v.aside = reviewNotes(time.Now())
-	s.prs, s.elsewhere, s.benched, s.red = v.prs, g.elsewhere, benched(time.Now()), g.red
+	s.prs, s.elsewhere, s.benched, s.red, s.unclosed = v.prs, g.elsewhere, benched(time.Now()), g.red, unclosed
 	for i := range s.prs {
 		s.prs[i].Unreplayed, s.prs[i].ReplayProse, _ = unreplayed(ctx, s.prs[i], bs.all)
 	}
@@ -421,7 +421,7 @@ func readGitHub(ctx context.Context) <-chan github {
 		})
 		var merged []pr
 		var mergedNote string
-		wg.Go(func() { merged, mergedNote = mergedPRs(ctx) })
+		wg.Go(func() { merged, mergedNote = mergedPRs(ctx, shownWait) })
 		go func() { findings <- mergedFindings(ctx, time.Now()) }()
 		wg.Go(func() { g.red = mainRed(ctx) })
 		wg.Go(func() {

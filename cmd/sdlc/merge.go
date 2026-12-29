@@ -428,7 +428,7 @@ func sayGate(ctx context.Context, out io.Writer, p pr, threads []thread) {
 		return
 	}
 	if p.RatingUnread {
-		gh, cancel := mergedRead(ctx)
+		gh, cancel := within(ctx, shownWait)
 		defer cancel()
 		if r := gateReason(gh, p); r != "" {
 			_ = write(out, "#"+strconv.Itoa(p.Number)+strings.TrimPrefix(r, ";")+"\n")

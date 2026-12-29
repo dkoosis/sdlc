@@ -49,8 +49,8 @@ func slow(note string) bool {
 // nothing is built: one of them would be built again. Given an id, it
 // reads only the merged PRs of inScope's beads, and closes only those.
 func closeMergedBeads(ctx context.Context, id string) (said []string, unclosed map[string]bool, err error) {
-	merged, note := mergedPRs(ctx)
-	if note = retrySlow(ctx, note, func() (n string) { merged, n = mergedPRs(ctx); return n }); note != "" {
+	merged, note := mergedPRs(ctx, mergedWait)
+	if note = retrySlow(ctx, note, func() (n string) { merged, n = mergedPRs(ctx, mergedWait); return n }); note != "" {
 		return nil, nil, errors.New(note)
 	}
 	var open []bead
@@ -70,7 +70,7 @@ func closeMergedBeads(ctx context.Context, id string) (said []string, unclosed m
 		})
 	}
 	freeReopened(ctx, open)
-	said, kept, ok := closeMerged(ctx, merged, open)
+	said, kept, ok := closeMerged(ctx, merged, open, mergedWait) // a history took 7.3s on a loaded Mac
 	unclosed = map[string]bool{}
 	maps.Copy(unclosed, kept)
 	for i := range open { // one whose PR merged before those mergedPRs reads
