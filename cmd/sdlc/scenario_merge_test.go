@@ -92,10 +92,10 @@ func TestScenarioSweepListsOpenPRsAgain(t *testing.T) {
 			"no bead left to build"}, true, false},
 		"it fails each try of the opening pass as time runs out": {3, []string{"sweep", "-t", "1s"}, []string{
 			"; this pass is skipped\n",
-			"#7 feat: x: merged\ntime's up"}, false, false},
+			"#7 feat: x: merged\ntime's up, nothing merged in 1s"}, false, false},
 		"it fails in the time's-up pass too": {6, []string{"sweep", "-t", "1s"}, []string{
 			"; this pass is skipped\n",
-			"open PRs not read: gh pr list --state open --limit 1000 --json number,isDraft: exit status 1: HTTP 502: Bad Gateway; only those it shipped are seen to\ntime's up"}, true, false},
+			"open PRs not read: gh pr list --state open --limit 1000 --json number,isDraft: exit status 1: HTTP 502: Bad Gateway; only those it shipped are seen to\ntime's up, nothing merged in 1s"}, true, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)

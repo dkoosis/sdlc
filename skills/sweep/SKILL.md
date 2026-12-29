@@ -7,7 +7,11 @@ description: Merges every open PR sdlc allows, then builds ready beads. sdlc mer
 
 With no argument, run `sdlc sweep`. With a time (`/sdlc:sweep 30m`, or
 "sweep for two hours"), run `sdlc sweep -t <time>`; `/sdlc:sweep 0` runs
-`sdlc sweep -t 0`, which merges PRs and builds nothing.
+`sdlc sweep -t 0`, which merges PRs and builds nothing. The time, two hours
+by default, is the longest it goes on with no PR merged: each merge starts it
+again, so a sweep that lands work runs until no bead is left. It works from
+a worktree of its own, so start it in any checkout of the repo, one with
+uncommitted or untracked files too.
 
 Run it in the background, detached from the Bash tool, with an ordinary
 Bash call that returns at once. The tool's own background runs end at two
@@ -24,10 +28,13 @@ echo "pid $! output $out"
 Headless (`claude -p`, as `sdlc health` runs Bruce), do not detach it: a
 sweep that outlives its session spends money no one counts. Use the Bash
 tool's background run at its longest timeout (7200000 ms), as
-`sdlc sweep … -t 25m 2>&1; echo "sweep exited: $?"`: 25 minutes to start
-beads and the last builder's 90 fit in its two hours. A run to ship what
-a late builder left may be cut off there; the builder's work is already
-committed. On `time's up`, start it again.
+`sdlc sweep … --within 25m 2>&1; echo "sweep exited: $?"`: that call ends at
+two hours whatever merges, and 25 minutes to start beads and the last
+builder's 90 fit in it. A run to ship what a late builder left may be cut
+off there; the builder's work is already committed. When its last line says
+`--within limit reached`, the call ran out, not the sweep: when it merged a
+PR, make the call again. When it merged none, do not: find what held the
+merges in its lines.
 
 The output file either names holds every line and ends with `sweep exited:`.
 Then start a Monitor on that path, at its longest timeout, with the
@@ -40,7 +47,7 @@ sdlc watch "<path>"
 
 It prints only what needs dk or you: a PR held, a bead stopped, failed or
 with no PR, any line it does not know, why the sweep stopped (as
-`time's up`) and `sweep exited:`. A bead building, a PR shipped and a PR merged stay in the output
+`time's up, nothing merged in 2h0m0s`) and `sweep exited:`. A bead building, a PR shipped and a PR merged stay in the output
 file, with the builder's narration (the lines indented two spaces) and the
 `waiting` lines: the board above the prompt shows them in a session with
 the mod, and `sdlc status` anywhere. Every 30 minutes it prints one status

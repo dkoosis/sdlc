@@ -235,7 +235,7 @@ func TestScenarioSweepFailedBuilderSaysWhy(t *testing.T) {
 // first makes way for in time runs (sdlc-hb87).
 func TestScenarioSweepLock(t *testing.T) {
 	w := newWorld(t)
-	w.script("gh", `if [ "$1 $2" = "pr list" ] && [ "$PWD" = "$WORLD/work" ] && [ ! -e "$WORLD/release" ]; then
+	w.script("gh", `if [ "$1 $2" = "pr list" ] && [ "$(git rev-parse --path-format=absolute --git-common-dir)" = "$WORLD/work/.git" ] && [ ! -e "$WORLD/release" ]; then
   touch "$WORLD/running"
   while [ ! -e "$WORLD/release" ]; do sleep 0.05; done
 fi

@@ -103,7 +103,12 @@ happening" runs Status alone.
    them; the board above the prompt, or `sdlc status`, shows those;
    headless (`claude -p` from `sdlc health`), no one
    reads the relay, so relay nothing. Act on the sweep only when it exits, from its lines and `sdlc status <epic>`. Every bead landed:
-   close the epic (step 3). It ended with `time's up`: start it again.
+   close the epic (step 3). It ended with
+   `time's up, nothing merged in …`: a full time limit passed with no merge, so
+   do not start it again; find what held the merges in its lines and
+   `sdlc status <epic>`, and settle that. It ended with
+   `--within limit reached`, headless only: make the call again if it merged a
+   PR; if it merged none, treat it as a time limit passed with no merge.
    It ended with `stopped at the usage limit`: ask dk nothing; start it
    again once the reset time in that line has passed.
    The sweep itself waits for a PR's CI and checks the epic again after

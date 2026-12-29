@@ -73,7 +73,7 @@ func TestScenarioSweepRetriesATimedOutFetch(t *testing.T) {
 			_, bead := w.epic()
 			w.script("git", `if [ "$*" = "fetch -q origin +main:refs/remotes/origin/main" ]; then
   echo x >> "$WORLD/fetches"
-  [ "$(wc -l < "$WORLD/fetches")" -le `+strconv.Itoa(tt.fails)+` ] &&
+  [ "$(wc -l < "$WORLD/fetches")" -le `+strconv.Itoa(tt.fails+1)+` ] && # the first is the sweep's own worktree's
     { echo "ssh: connect to host github.com port 22: Connection timed out" >&2; exit 128; }
 fi
 exec `+realGit+` "$@"`)
@@ -843,10 +843,24 @@ func TestScenarioSweepStartsNoneAfterItsEnd(t *testing.T) {
 	// passes and only the re-read after the checks can stop the start
 	w.script("bd", `[ "$1" = ready ] && { sleep 2; touch "$WORLD/checked"; }; PATH=${PATH#"$WORLD/bin:"} exec bd "$@"`)
 	got, err := w.sdlc("", "sweep", "-t", "1s")
-	if _, checked := os.Stat(filepath.Join(w.dir, "checked")); err != nil || checked != nil || strings.Contains(got, "building, limit") || strings.TrimSpace(got) != "time's up" {
+	if _, checked := os.Stat(filepath.Join(w.dir, "checked")); err != nil || checked != nil || strings.Contains(got, "building, limit") || strings.TrimSpace(got) != "time's up, nothing merged in 1s" {
 		t.Fatalf("got %v, bd ready ran: %v\n%s", err, checked == nil, got)
 	}
 }
+
+// filedPRs starts a fake gh, or a stub builder, whose PRs are files:
+// prs/open/N.json until a merge moves it to prs/merged. filePR, after it in
+// a builder, opens one that is green and closes bead $id.
+const filedPRs = `regen() { for s in open merged; do jq -s . "$WORLD"/prs/$s/*.json > "$WORLD/gh/pr-list-$s" 2>/dev/null || echo '[]' > "$WORLD/gh/pr-list-$s"; done
+  jq -s . "$WORLD"/prs/*/*.json > "$WORLD/gh/pr-list-all" 2>/dev/null || echo '[]' > "$WORLD/gh/pr-list-all"; }
+if [ "$1 $2" = "pr merge" ]; then mkdir -p "$WORLD/prs/merged"
+  jq -c '.state="MERGED"|.mergedAt="2026-11-13T00:00:00Z"' "$WORLD/prs/open/$3.json" > "$WORLD/prs/merged/$3.json" && rm "$WORLD/prs/open/$3.json"; cp "$WORLD/prs/merged/$3.json" "$WORLD/gh/pr-view-$3"; regen; fi
+`
+
+const filePR = `n=$(( $(cat "$WORLD/next-pr" 2>/dev/null || echo 10) + 1 )); echo $n > "$WORLD/next-pr"; mkdir -p "$WORLD/prs/open"
+title=$(bd show "$id" --json | jq -r '(if type=="array" then .[0] else . end).title')
+jq -nc --argjson n $n --arg t "feat: $title" --arg b "Closes: $id" '{number:$n,title:$t,state:"OPEN",headRefName:("pr-\($n)"),baseRefName:"main",statusCheckRollup:[{status:"COMPLETED",conclusion:"SUCCESS"}],files:[{path:"cmd/x.go",additions:1}],body:$b}' > "$WORLD/prs/open/$n.json"
+cp "$WORLD/prs/open/$n.json" "$WORLD/gh/pr-view-$n"; regen`
 
 // Bruce's demo: a three-bead epic lands through sdlc sweep <epic> with a stub
 // builder. The sweep is killed while a builder runs and started again; one
@@ -861,16 +875,10 @@ func TestScenarioBruceDemo(t *testing.T) {
 		w.bd("create", title, "--id", id, "--force", "-p", strconv.Itoa(i), "--silent")
 		w.bd("update", id, "--parent", "ex-e")
 	}
-	// gh's PRs are files: prs/open/N.json until a merge moves it to prs/merged
-	regen := `regen() { for s in open merged; do jq -s . "$WORLD"/prs/$s/*.json > "$WORLD/gh/pr-list-$s" 2>/dev/null || echo '[]' > "$WORLD/gh/pr-list-$s"; done
-  jq -s . "$WORLD"/prs/*/*.json > "$WORLD/gh/pr-list-all" 2>/dev/null || echo '[]' > "$WORLD/gh/pr-list-all"; }
-`
-	w.script("gh", regen+`if [ "$1 $2" = "pr merge" ]; then mkdir -p "$WORLD/prs/merged"
-  jq -c '.state="MERGED"|.mergedAt="2026-11-13T00:00:00Z"' "$WORLD/prs/open/$3.json" > "$WORLD/prs/merged/$3.json" && rm "$WORLD/prs/open/$3.json"; cp "$WORLD/prs/merged/$3.json" "$WORLD/gh/pr-view-$3"; regen; fi
-`+fakes["gh"])
+	w.script("gh", filedPRs+fakes["gh"])
 	// the stub builder ships a PR per bead; ex-e.2 runs past the limit twice,
 	// and ex-e.3's first builder hangs until the test kills the sweep
-	w.script("claude", noPlugins+regen+`p=$(cat); id=$(printf %s "$p" | sed -n '1s/^[A-Za-z]* [a-z]* \([^ ]*\) .*/\1/p')
+	w.script("claude", noPlugins+filedPRs+`p=$(cat); id=$(printf %s "$p" | sed -n '1s/^[A-Za-z]* [a-z]* \([^ ]*\) .*/\1/p')
 result() { echo '{"type":"result","result":"done","total_cost_usd":'"$1"'}'; }
 case "$p" in
 "Triage bead "*) bd label remove "$id" stopped-twice >/dev/null; result 0.05; exit;;
@@ -880,10 +888,8 @@ grep -qs "Closes: $id\"" "$WORLD"/prs/*/*.json && echo "$id" >> "$WORLD/rebuilt"
 echo "$id" >> "$WORLD/builds"
 if [ "$id" = ex-e.2 ] && [ "$(grep -c ex-e.2 "$WORLD/builds")" -le 2 ]; then sleep 30; fi
 if [ "$id" = ex-e.3 ] && [ ! -e "$WORLD/killed" ]; then echo $$ > "$WORLD/hung"; sleep 60; fi
-n=$(( $(cat "$WORLD/next-pr" 2>/dev/null || echo 10) + 1 )); echo $n > "$WORLD/next-pr"; mkdir -p "$WORLD/prs/open"
-title=$(bd show "$id" --json | jq -r '(if type=="array" then .[0] else . end).title')
-jq -nc --argjson n $n --arg t "feat: $title" --arg b "Closes: $id" '{number:$n,title:$t,state:"OPEN",headRefName:("pr-\($n)"),baseRefName:"main",statusCheckRollup:[{status:"COMPLETED",conclusion:"SUCCESS"}],files:[{path:"cmd/x.go",additions:1}],body:$b}' > "$WORLD/prs/open/$n.json"
-cp "$WORLD/prs/open/$n.json" "$WORLD/gh/pr-view-$n"; regen; result 0.10`)
+`+filePR+`
+result 0.10`)
 	sweep := reaped(t, exec.Command(sdlcBin, "sweep", "ex-e", "--minutes", "0.05"))
 	var first bytes.Buffer
 	sweep.Dir, sweep.Env, sweep.Stdout, sweep.Stderr = w.work, w.env, &first, &first
@@ -938,5 +944,99 @@ cp "$WORLD/prs/open/$n.json" "$WORLD/gh/pr-view-$n"; regen; result 0.10`)
 	status, err := w.sdlc("", "status", "ex-e")
 	if err != nil || !strings.HasPrefix(status, "ex-e notes app saves and lists notes: 3 of 3 landed") || strings.Count(status, ": landed as #") != 3 || strings.Contains(status, "not on GitHub") {
 		t.Errorf("sdlc status after the run: %v\n%s", err, status)
+	}
+}
+
+// -t is time without a merge, there to stop a stuck sweep (sdlc-l9ng): a
+// merge inside it starts it again, whole, so a sweep that lands work goes on
+// past its first end with beads left. A full -t with nothing merged stops
+// it, a bead still ready, and its last line says so. So does --within's end.
+func TestScenarioSweepTimeLimitIsTimeWithoutAMerge(t *testing.T) {
+	for name, tt := range map[string]struct {
+		args   []string
+		naps   string // how the nth builder waits, ships or not
+		builds int
+		merges int
+		last   string // "" where it turns on the machine's speed
+	}{
+		// the first merges inside -t; the second ends past -t's first end
+		"a merge starts it again": {[]string{"-t", "30s"}, `1) sleep 6;; 2) till 31; exit 0;; *) exit 0;;`, 3, 1, ""},
+		"nothing merged stops it": {[]string{"-t", "10s"}, `*) till 11; exit 0;;`, 1, 0, "time's up, nothing merged in 10s"},
+		"--within stops it":       {[]string{"--within", "1ms"}, `*) ;;`, 0, 0, "time's up, its --within limit reached"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epics(nil, 3)
+			w.script("gh", filedPRs+fakes["gh"])
+			w.script("claude", noPlugins+filedPRs+`till() { while [ $(date +%s) -lt $(( $(cat "$WORLD/began") + $1 )) ]; do sleep 0.2; done; }
+p=$(cat); id=$(printf %s "$p" | sed -n '1s/^Build bead \([^ ]*\) .*/\1/p')
+[ -n "$id" ] || exit 0
+echo "$id" >> "$WORLD/builds"
+case $(wc -l < "$WORLD/builds" | tr -d ' ') in `+tt.naps+` esac
+`+filePR)
+			w.write("began", strconv.FormatInt(time.Now().Unix(), 10))
+			got, err := w.sdlc("", append([]string{"sweep"}, tt.args...)...)
+			builds, _ := os.ReadFile(w.dir + "/builds")
+			lines := strings.Split(got, "\n")
+			if n := strings.Count(string(builds), "\n"); err != nil || n != tt.builds || strings.Count(w.calls(), "pr merge ") != tt.merges || tt.last != "" && lines[len(lines)-1] != tt.last {
+				t.Errorf("built %d, want %d built, %d merged and the last line %q: %v\n%s", n, tt.builds, tt.merges, tt.last, err, got)
+			}
+		})
+	}
+}
+
+// A sweep started in a checkout with edits, staged and not, and an untracked
+// file runs from a worktree of its own at origin/main, removed as it ends,
+// and leaves those files as they are, also when main moves in the very file
+// edited: git then refuses to move the checkout, and the PR's line says so
+// (sdlc-l9ng).
+func TestScenarioSweepFromDirtyCheckout(t *testing.T) {
+	for name, moved := range map[string]string{"main moves in another file": "other.go", "main moves in the edited file": "main.go"} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.branch()
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+			w.write("gh/pr-view-5", pull(5, ""))
+			w.must(w.dir, "git", "clone", "-q", "-b", "main", w.dir+"/origin.git", "peer")
+			w.write("peer/"+moved, "package main\n// moved\n")
+			w.must(w.dir+"/peer", "git", "add", "-A")
+			w.must(w.dir+"/peer", "git", "commit", "-q", "-m", "moved")
+			w.must(w.dir+"/peer", "git", "push", "-q", "origin", "main")
+			tip := w.must(w.dir+"/peer", "git", "rev-parse", "HEAD")
+			files := map[string]string{"main.go": "package main\n// another session's edit\n", "staged.go": "package main\n// staged\n", "HANDOFF.md": "untracked\n"}
+			for f, body := range files {
+				w.write("work/"+f, body)
+			}
+			w.git("add", "staged.go")
+			before := w.git("status", "--porcelain", "--", ".", ":!.claude") // builders' worktrees
+			w.script("gh", `echo "$PWD $(git rev-parse HEAD)" >> "$WORLD/from"
+`+fakes["gh"])
+			w.script("claude", noPlugins+`cat > /dev/null; touch "$WORLD/built"`)
+			got, err := w.sdlc("", "sweep")
+			if err != nil || !strings.Contains(got, "#5 feat: x: merged") || !strings.Contains(got, bead+" Build it: building") || !exists(w.dir+"/built") {
+				t.Fatalf("the sweep did not merge #5 and build %s: %v\n%s", bead, err, got)
+			}
+			if refused := strings.Contains(got, "main is not fast-forwarded"); refused != (moved == "main.go") {
+				t.Errorf("said main was not fast-forwarded: %v\n%s", refused, got)
+			}
+			for f, body := range files {
+				if b, err := os.ReadFile(w.work + "/" + f); err != nil || string(b) != body {
+					t.Errorf("%s is now %q, %v", f, b, err)
+				}
+			}
+			if after := w.git("status", "--porcelain", "--", ".", ":!.claude"); after != before {
+				t.Errorf("git status was\n%s\nand is\n%s", before, after)
+			}
+			from, _ := os.ReadFile(w.dir + "/from")
+			for l := range strings.Lines(string(from)) {
+				if dir, at, _ := strings.Cut(strings.TrimSpace(l), " "); dir == w.work || at != tip {
+					t.Fatalf("the sweep ran gh from %s at %s, want its own worktree at %s", dir, at, tip)
+				}
+			}
+			if list := w.git("worktree", "list"); len(from) == 0 || strings.Contains(list, "sdlc-sweep-") {
+				t.Errorf("the sweep left its worktree:\n%s", list)
+			}
+		})
 	}
 }

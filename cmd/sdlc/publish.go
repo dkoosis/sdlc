@@ -75,7 +75,7 @@ func freshen(ctx context.Context) []string {
 			said = append(said, fmt.Sprintf("✗ %s not refreshed: claude plugin marketplace update: %v", m.Name, err))
 		}
 	}
-	cwd, _ := os.Getwd()
+	cwd := startedIn()
 	have, _ := installedPlugins(ctx, cwd) // none read, none updated
 	want := map[string]string{}
 	for _, m := range markets {
@@ -94,7 +94,7 @@ func freshen(ctx context.Context) []string {
 			if have[id].Project != "" {
 				update = append(update, "-s", have[id].Scope)
 			}
-			if _, err := command(ctx, "claude", update...); err != nil {
+			if _, err := commandIn(ctx, startDir, "claude", update...); err != nil {
 				said = append(said, fmt.Sprintf("✗ %s not updated to %s: %v", id, v, err))
 				continue
 			}
@@ -224,7 +224,7 @@ func touched(plugins []owned, diff string) []owned {
 // applies only to its own project, where it wins over the user's.
 func installedPlugins(ctx context.Context, dir string) (map[string]installed, error) {
 	var list []installed
-	raw, err := command(ctx, "claude", "plugin", "list", "--json")
+	raw, err := commandIn(ctx, startDir, "claude", "plugin", "list", "--json")
 	if err == nil && (decode(raw, &list) != nil || list == nil || slices.ContainsFunc(list, func(i installed) bool { return i.ID == "" })) {
 		err = errors.New("claude plugin list --json: its output is not the list")
 	}

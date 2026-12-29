@@ -63,7 +63,7 @@ func TestScenarioSweepActionsBudgetTimesUp(t *testing.T) {
 echo '[{"name":"check","bucket":"pass"}]'; exit 0;; esac
 `+fakes["gh"])
 	got, err := w.sdlc("", "sweep", "-t", "15s", "--replay", "15s")
-	if err != nil || !strings.Contains(got, "#5 feat: x: waiting for its CI") || !strings.Contains(got[strings.LastIndex(got, "\n")+1:], "time's up: no bead built: $50.00 spent of the organization's $50.00") {
+	if err != nil || !strings.Contains(got, "#5 feat: x: waiting for its CI") || !strings.Contains(got[strings.LastIndex(got, "\n")+1:], "time's up, nothing merged in 15s: no bead built: $50.00 spent of the organization's $50.00") {
 		t.Errorf("want the spend as the last line: %v\n%s", err, got)
 	}
 }

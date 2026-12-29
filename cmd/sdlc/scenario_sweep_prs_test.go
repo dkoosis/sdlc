@@ -847,6 +847,9 @@ func TestScenarioSweepRestartsStuckCI(t *testing.T) {
 			w.epic()
 			w.branch()
 			w.write("work/.github/workflows/check.yml", c.workflow)
+			w.git("add", ".github")
+			w.git("commit", "-q", "-m", "ci")
+			w.git("push", "-q", "origin", "main")
 			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 			green5 := strings.Replace(pull(5, ""), `"number":5`, `"number":5,"headRefOid":"h5","mergeable":"MERGEABLE"`, 1)
 			w.write("gh/pr-view-5", strings.Replace(green5, green, `[{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
@@ -1844,7 +1847,7 @@ func TestScenarioSweepNamesWhatItShippedAndLeftOpen(t *testing.T) {
 		want                  string // how its last line starts
 	}{
 		"its CI runs on":                   {want: "no bead left to build: " + running},
-		"its CI runs on past -t":           {args: []string{"-t", "5s"}, late: true, want: "time's up: " + running},
+		"its CI runs on past -t":           {args: []string{"-t", "5s"}, late: true, want: "time's up, nothing merged in 5s: " + running},
 		"a sweep of one id":                {args: []string{"@BEAD@"}, want: "no bead left to build: " + running},
 		"an epic check's Spec PR":          {spec: true, want: "no bead left to build: " + running},
 		"a failed check's Spec PR":         {spec: true, fails: true, want: "no bead left to build: #8: open when the builder of "},
