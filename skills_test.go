@@ -324,8 +324,8 @@ func TestScenariosRunOnPRsAndDaily(t *testing.T) {
 		"go": `echo "go SDLC_GH=${SDLC_GH:-} $*"
 case "$GO_DOES" in
 fail) exit 1;;
-skip) echo "--- SKIP: TestBeadPRContract (0.00s)"; echo "--- SKIP: TestMergedForContract (0.00s)";;
-*) echo "--- PASS: TestBeadPRContract (1.00s)"; echo "--- PASS: TestMergedForContract (1.00s)";;
+skip) echo "--- SKIP: TestBeadPRContract (0.00s)"; echo "--- SKIP: TestMergedForContract (0.00s)"; echo "--- SKIP: TestOwnerTypeContract (0.00s)";;
+*) echo "--- PASS: TestBeadPRContract (1.00s)"; echo "--- PASS: TestMergedForContract (1.00s)"; echo "--- PASS: TestOwnerTypeContract (1.00s)";;
 esac`,
 		"gh":   `exit 0`,
 		"make": `echo "make $* SDLC_GH=${SDLC_GH:-}"`,
@@ -344,8 +344,8 @@ esac`,
 	}{
 		{"no token", "", "", "true", []string{"set the repo secret GH_CONTRACT_TOKEN", "make audit SDLC_GH=\n"}, nil, false},
 		{"a contract test fails", "t", "fail", "true", []string{"make audit SDLC_GH=\n"}, nil, false},
-		{"both skip", "t", "skip", "true", []string{"TestBeadPRContract did not pass", "TestMergedForContract did not pass", "make audit SDLC_GH=\n"}, nil, false},
-		{"both pass", "t", "", "true", []string{"--- PASS: TestMergedForContract", "go SDLC_GH=" + filepath.Join(bin, "gh") + " test -count=1 -v -run ^(TestBeadPRContract|TestMergedForContract)$ ./cmd/sdlc\n", "make audit SDLC_GH=\n"}, []string{"make vuln"}, true},
+		{"both skip", "t", "skip", "true", []string{"TestBeadPRContract did not pass", "TestMergedForContract did not pass", "TestOwnerTypeContract did not pass", "make audit SDLC_GH=\n"}, nil, false},
+		{"both pass", "t", "", "true", []string{"--- PASS: TestMergedForContract", "go SDLC_GH=" + filepath.Join(bin, "gh") + " test -count=1 -v -run ^(TestBeadPRContract|TestMergedForContract|TestOwnerTypeContract)$ ./cmd/sdlc\n", "make audit SDLC_GH=\n"}, []string{"make vuln"}, true},
 		// main unchanged: the contract tests still run, then make vuln alone.
 		{"unchanged main", "t", "", "false", []string{"go SDLC_GH=" + filepath.Join(bin, "gh") + " test ", "make vuln SDLC_GH=\n"}, []string{"make audit"}, true},
 		{"unchanged main, a contract test fails", "t", "fail", "false", []string{"make vuln SDLC_GH=\n"}, []string{"make audit"}, false},
