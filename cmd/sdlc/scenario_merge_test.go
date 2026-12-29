@@ -315,6 +315,12 @@ func TestScenarioMergedHeldBeadStaysOpen(t *testing.T) {
 			if got, _ := w.sdlc("", "sweep"); !strings.Contains(got, want) || closed() == (tc.late || tc.asks) || exists(filepath.Join(w.dir, "built")) {
 				t.Errorf("with the hold off, want %q and no build; got\n%s", want, got)
 			}
+			if tc.args[0] == "merge" { // run again, it leaves a closed bead closed
+				w.bd("label", "add", bead, "hold")
+				if got, err := w.sdlc("", tc.args...); err != nil || strings.Contains(got, "stays open") || !closed() {
+					t.Errorf("a second merge did not leave %s closed: %v\n%s", bead, err, got)
+				}
+			}
 		})
 	}
 }

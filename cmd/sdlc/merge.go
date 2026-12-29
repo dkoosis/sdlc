@@ -818,6 +818,9 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 		return nil, "", fmt.Errorf("bd show %s showed no bead", id)
 	}
 	b := bs[0]
+	if b.Status == statusClosed { // as a person closed it before this merge was run again
+		return nil, "", nil
+	}
 	waits, claimant := strings.Join(unticked(p.Body, b, othersClauses(ctx, p, id)), "; "), b.Assignee
 	held, was := slices.Contains(b.Labels, hold), waitsFor(b)
 	read := was != "" && b.Metadata[waitsPR] == p.name() // p's wait is on the bead
