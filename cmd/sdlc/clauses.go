@@ -47,11 +47,15 @@ func standsFor(box string, clauses []string) string {
 }
 
 // unticked is each acceptance clause of b that an unticked box of a PR's body
-// stands for. others is the clauses of the other beads the PR closes: a box
-// that stands for a longer one of those is that bead's, and leaves b's own
-// clause ticked when a ticked box stands for it. A clause two beads share
-// word for word, ticked once and unticked once, is unticked for both, as the
-// body does not say whose box is whose.
+// stands for, or that the body lacks, as one reworded or added since the PR
+// was written: no box of it says that clause is met (sdlc-r0by). A clause the
+// body gives outside a box counts as met, as checkBody takes it so; a Replay
+// or Golden line names a command or a file, and is none. others is the
+// clauses of the other beads the PR closes: a box that stands for a longer
+// one of those is that bead's, and leaves b's own clause ticked when a ticked
+// box stands for it. A clause two beads share word for word, ticked once and
+// unticked once, is unticked for both, as the body does not say whose box is
+// whose.
 func unticked(body string, b bead, others []string) []string {
 	mine := acceptance(b)
 	all := slices.Concat(mine, others)
@@ -66,6 +70,11 @@ func unticked(body string, b bead, others []string) []string {
 			continue
 		}
 		left = append(left, c)
+	}
+	for _, c := range mine {
+		if !strings.Contains(body, c) && !slices.Contains(left, c) && !replayLine.MatchString(c) && !goldenLine.MatchString(c) {
+			left = append(left, c)
+		}
 	}
 	return left
 }
@@ -89,6 +98,10 @@ func othersClauses(ctx context.Context, p pr, id string) []string {
 // unticked. It parks the bead (parkedBy) past the 14 days of merged PRs a
 // sweep reads (mergedPRs).
 const waitsKey = "waits_for"
+
+// heldWait is what waitsKey holds for a bead whose merged PR ticks every
+// clause while the bead is labelled hold.
+const heldWait = "the bead is no longer labelled " + hold
 
 // waitsSince is the bead metadata that dates waitsKey: a bead closed since
 // and open again is in another round (freeReopened).
@@ -126,7 +139,8 @@ func waitsFor(b bead) string {
 	return s
 }
 
-// unmet is why a merged PR's bead stays open: a clause the PR left unticked.
+// unmet is why a merged PR's bead stays open: a clause the PR left unticked,
+// or the bead's hold label.
 type unmet struct{ line string }
 
 func (u unmet) Error() string { return u.line }
