@@ -202,6 +202,41 @@ func TestScenarioGate(t *testing.T) {
 			t.Fatalf("dk's go did not clear the hold: %v\n%s", err, got)
 		}
 	})
+	// an unticked line by which the builder marks a decision as dk's holds the
+	// PR, in the template's box or an acceptance clause, until his words on it
+	// are recorded or it is ticked; the label ship put on the PR holds it when
+	// a later body drops the line (sdlc-765w)
+	t.Run("a decision the builder marked as dk's", func(t *testing.T) {
+		const box, line = "x\n\n> [!IMPORTANT]\n> **dk decides:** keep the split? I would.\r\n", "dk decides: keep the split? I would."
+		const labelled = `"labels":[{"name":"dk-reads"}],`
+		said := func(why string) string {
+			return `"comments":[{"author":{"login":"dkoosis"},"body":"dk said go on ` + why + `: yes"}],`
+		}
+		w := fresh(t)
+		for _, c := range []struct{ name, body, more, why string }{
+			{"the box", box, "", line},
+			{"an unticked clause", "- [ ] dk decides the name first.\n", "", "dk decides the name first."},
+			{"his go on another line", box, labelled + said("dk decides: the name."), line},
+			{"a label whose line is gone", "x", labelled, dkLabelled},
+			{"his go", box, labelled + said(line), ""},
+			{"a ticked clause", "- [x] dk decides the name first.\n", labelled, ""},
+			{"a label whose line went after his go", "x", labelled + said(line), ""},
+			{"nothing to decide", "> dk decides: nothing new.\n", "", ""},
+			{"prose", "The rows stay until\ndk decides on them.\n", "", ""},
+		} {
+			view := strings.Replace(fmt.Sprintf(medium, "aaa", reviewed), "{", `{"author":{"login":"dkoosis"},`+c.more, 1)
+			w.write("gh/pr-view-7", strings.Replace(view, `"body":""`, `"body":`+strconv.Quote(c.body), 1))
+			was := strings.Count(w.calls(), "pr merge 7")
+			got, err := merge(w)
+			merged := strings.Count(w.calls(), "pr merge 7") > was
+			if c.why == "" && (err != nil || !merged) {
+				t.Errorf("%s: not merged: %v\n%s", c.name, err, got)
+			}
+			if c.why != "" && (err == nil || merged || !strings.Contains(got, "it waits for dk: "+c.why+onceHeSays)) {
+				t.Errorf("%s: merged, or the refusal does not give %q: %v\n%s", c.name, c.why, err, got)
+			}
+		}
+	})
 	// a gate in the same state with other words is written again
 	t.Run("new words", func(t *testing.T) {
 		w := fresh(t)

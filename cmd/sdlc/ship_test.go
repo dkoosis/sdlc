@@ -305,6 +305,36 @@ func TestScenarioShipHoldsForDKReads(t *testing.T) {
 	}
 }
 
+// A PR whose builder left a line for dk to decide unticked is labelled
+// dk-reads by ship, and the sweep leaves it open with that line; a body with
+// no such line gets no label (sdlc-765w). TestScenarioGate holds each form of the
+// line, and what releases it.
+func TestScenarioShipHoldsForDKDecides(t *testing.T) {
+	const box = "> [!IMPORTANT]\n> **dk decides:** whether a tie is enough. I recommend keeping it.\n\n" + shape
+	const line = "dk decides: whether a tie is enough. I recommend keeping it."
+	w, bead := gateWorld(t, `{"findings":0}`)
+	mark := "pr edit " + bead + "-gate --add-label " + dkReads
+	for _, c := range []struct {
+		body   string
+		labels int
+	}{{"> dk decides: nothing new.\n\n" + shape, 0}, {box, 1}} {
+		readAnswers(w, 0.12, `{"findings":0}`)
+		if got, err := w.sdlc(c.body, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil {
+			t.Fatalf("%v\n%s", err, got)
+		}
+		if n := strings.Count(w.calls(), mark); n != c.labels {
+			t.Fatalf("ship labelled the PR %d times, want %d, for the body\n%s\ncalls:\n%s", n, c.labels, c.body, w.calls())
+		}
+	}
+	view := strings.Replace(pull(9, box), `"feat"`, `"`+bead+`-gate"`, 1)
+	w.write("gh/pr-list-open", "["+view+"]")
+	w.write("gh/pr-view-9", view)
+	got, _ := w.sdlc("", "sweep", "-t", "20s", "--replay", "1s")
+	if want := "left for dk: it waits for dk: " + line + onceHeSays; !strings.Contains(got, want) || strings.Contains(w.calls(), "pr merge 9") {
+		t.Errorf("the sweep did not leave the PR for dk, want %q in\n%s", want, got)
+	}
+}
+
 // A root plugin.json, which agy reads, moves with its .claude-plugin twin
 // only when it named the twin's old version; a lone twin or a drifted root
 // is left alone.

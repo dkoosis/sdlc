@@ -48,7 +48,7 @@ var doNotMerge = regexp.MustCompile(`(?i)^[^\pL]*(?:\pL+:[^\pL]*)?(?:please,? )?
 // body may quote one.
 func holdLine(body string) string {
 	for l := range strings.SplitSeq(body, "\n") {
-		l = strings.TrimSpace(strings.TrimLeft(strings.ReplaceAll(strings.ReplaceAll(l, "**", ""), "__", ""), "#>*_ \t"))
+		l = unmarked(l)
 		if l == "" {
 			continue
 		}
@@ -60,9 +60,44 @@ func holdLine(body string) string {
 	return ""
 }
 
-// forDK is the reason a review gave for dk to judge the PR before it
-// merges, or "" when none did or dk has said go (dkSaid): a body that opens
-// with a do-not-merge line (holdLine), a review thread of
+// unmarked is a line of markdown without its emphasis and the heading,
+// quote and space marks it opens with.
+func unmarked(l string) string {
+	return strings.TrimSpace(strings.TrimLeft(strings.ReplaceAll(strings.ReplaceAll(l, "**", ""), "__", ""), "#>*_ \t"))
+}
+
+// dkDecides is a line, its marks dropped (unmarked), by which a builder marks
+// a decision as dk's: the PR template's box, "dk decides: …", or an acceptance
+// clause's checkbox, "- [ ] dk decides …", its tick the first group.
+var dkDecides = regexp.MustCompile(`(?i)^(?:[-+] )?(?:\[([ x])\]\s*(dk decides\b.*)|(dk decides:.*))$`)
+
+// dkNothing is a dkDecides line that says there is nothing to decide.
+var dkNothing = regexp.MustCompile(`(?i)^dk decides:?\s*nothing\b`)
+
+// decisions is each line of a PR body that marks a decision as dk's and is
+// not ticked (dkDecides), and whether the body has any such line, ticked or not.
+func decisions(body string) (open []string, marked bool) {
+	for l := range strings.SplitSeq(body, "\n") {
+		m := dkDecides.FindStringSubmatch(unmarked(l))
+		if len(m) != 4 || dkNothing.MatchString(m[2]+m[3]) {
+			continue
+		}
+		marked = true
+		if !strings.EqualFold(m[1], "x") {
+			open = append(open, m[2]+m[3])
+		}
+	}
+	return open, marked
+}
+
+// dkLabelled is the reason a PR labelled dkReads waits for dk when its body
+// no longer has the line that earned the label.
+const dkLabelled = "it is labelled " + dkReads
+
+// forDK is the reason a review or the PR's builder gave for dk to judge the
+// PR before it merges, or "" when none did or dk has said go (dkSaid): a body
+// that opens with a do-not-merge line (holdLine) or has an unticked line that
+// marks a decision as his (decisions), the label dkReads, a review thread of
 // severity dk, resolved or not, or a pre-push finding of severity dk in the body.
 func (p pr) forDK(threads []thread) string {
 	if w := p.dkWaits(threads); len(w) > 0 {
@@ -72,11 +107,19 @@ func (p pr) forDK(threads []thread) string {
 }
 
 // dkWaits is each reason forDK reads that dk has not said go on: the body's
-// hold line (holdLine), then each finding for dk.
+// hold line (holdLine), each decision its builder marked as his (decisions),
+// then each finding for dk. The label dkReads is a reason only when the body
+// has neither line and dk has said go on nothing, so a body rewritten without
+// its line still waits.
 func (p pr) dkWaits(threads []thread) []string {
 	var reasons []string
 	if line := holdLine(p.Body); line != "" {
 		reasons = append(reasons, line)
+	}
+	open, marked := decisions(p.Body)
+	reasons = append(reasons, open...)
+	if len(reasons) == 0 && !marked && slices.ContainsFunc(p.Labels, func(l label) bool { return l.Name == dkReads }) && !p.saidGo("") {
+		reasons = append(reasons, dkLabelled)
 	}
 	for _, t := range threads {
 		if why := t.forDK(); why != "" { // resolving its thread is not his go: only dkSaid is
@@ -86,11 +129,15 @@ func (p pr) dkWaits(threads []thread) []string {
 	for _, m := range dkLine.FindAllStringSubmatch(p.Body, -1) {
 		reasons = append(reasons, m[1]+" "+m[2]) // the line moves with each push; the reason does not
 	}
+	return slices.DeleteFunc(reasons, func(why string) bool { return p.saidGo(why + ": ") })
+}
+
+// saidGo reports whether a comment of p's holds dk's go (dkSaid) on
+// a reason that begins with why.
+func (p pr) saidGo(why string) bool {
 	owner := p.owner() // dk's login: sdlc merge --dk posts from it
-	return slices.DeleteFunc(reasons, func(why string) bool {
-		return slices.ContainsFunc(p.Comments, func(c say) bool {
-			return (c.Author.Login == p.Author.Login || c.Author.Login == owner) && strings.HasPrefix(c.Body, dkSaid+why+": ")
-		})
+	return slices.ContainsFunc(p.Comments, func(c say) bool {
+		return (c.Author.Login == p.Author.Login || c.Author.Login == owner) && strings.HasPrefix(c.Body, dkSaid+why)
 	})
 }
 
