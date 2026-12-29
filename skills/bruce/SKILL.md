@@ -94,15 +94,15 @@ happening" runs Status alone.
    (`bd label add <bead> dk-reads`): it builds as any other, its PR opens
    with a line that holds it for him, and the sweep leaves that PR open
    until his go. Add the label only on his word.
-   Then start `sdlc sweep <epic>` in the background and watch it with a
-   Monitor, as `${CLAUDE_PLUGIN_ROOT}/skills/sweep/SKILL.md` runs it. In a
-   session, relay each milestone and each status line the watch prints to
-   dk in the sweep skill's form, one line each, as it comes, and nothing
-   between: the watch drops the builder's narration, the waiting lines
-   and each bead building, shipped or merged, so you do not wake for
-   them; the board above the prompt, or `sdlc status`, shows those;
-   headless (`claude -p` from `sdlc health`), no one
-   reads the relay, so relay nothing. Act on the sweep only when it exits, from its lines and `sdlc status <epic>`. Every bead landed:
+   Then start `sdlc sweep <epic>` in the background and, in a session,
+   watch it with `sdlc watch`, both as
+   `${CLAUDE_PLUGIN_ROOT}/skills/sweep/SKILL.md` runs them. Relay each line
+   the watch prints to dk in the sweep skill's form, one line each, as it
+   comes, and nothing between: the watch wakes you only for news, a PR
+   merged among it, and leaves out the builder's narration, the waiting lines
+   and each bead building or shipped; the board above the prompt, or
+   `sdlc status`, shows those. Headless (`claude -p` from `sdlc health`),
+   no one reads the relay, so start no watch and relay nothing. Act on the sweep only when it exits, from its lines and `sdlc status <epic>`. Every bead landed:
    close the epic (step 3). It ended with
    `time's up, nothing merged in …`: a full time limit passed with no merge, so
    do not start it again; find what held the merges in its lines and
@@ -156,7 +156,7 @@ happening" runs Status alone.
    <epic> "kept open until <YYYY-MM-DD>: <what has not run, and when it
    will>"`; the sweep checks it again on that day. A bead or check that is not met goes back
    to the sweep as a bead, not to dk.
-4. Report. While the sweep runs, relay each milestone and each status line
+4. Report. While the sweep runs, relay each line the watch prints
    in a session (step 1), not each event.
    Mail Trixi only the closing message below, never a milestone; a hold or
    stop that ends the sweep is that closing question, filed as a needs-dk

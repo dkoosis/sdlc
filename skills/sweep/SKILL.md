@@ -34,46 +34,50 @@ builder's 90 fit in it. A run to ship what a late builder left may be cut
 off there; the builder's work is already committed. When its last line says
 `--within limit reached`, the call ran out, not the sweep: when it merged a
 PR, make the call again. When it merged none, do not: find what held the
-merges in its lines.
+merges in its lines. Start no watch there: the call's own end wakes you.
 
 The output file either names holds every line and ends with `sweep exited:`.
-Then start a Monitor on that path, at its longest timeout, with the
-description `sweep` (the harness prints it after every event), and end the
-turn:
+In a session, then run the watch on that path with the Bash tool's
+`run_in_background`, at its longest timeout (7200000 ms), with the
+description `sweep`, and end the turn:
 
 ```sh
 sdlc watch "<path>"
 ```
 
-It prints only what needs dk or you: a PR held, a bead stopped, failed or
-with no PR, any line it does not know, why the sweep stopped (as
-`time's up, nothing merged in 2h0m0s`) and `sweep exited:`. A bead building, a PR shipped and a PR merged stay in the output
-file, with the builder's narration (the lines indented two spaces) and the
+It exits, which wakes you, only when there is news, and prints it: a PR
+merged or held, a bead stopped, failed or with no PR, gaps filed, any line
+it does not know, a sweep that has printed nothing for 30 minutes (said
+once), why the sweep stopped (as `time's up, nothing merged in 2h0m0s`) and
+`sweep exited:`. A bead building and a PR shipped stay in the output file,
+with the builder's narration (the lines indented two spaces) and the
 `waiting` lines: the board above the prompt shows them in a session with
-the mod, and `sdlc status` anywhere. Every 30 minutes it prints one status
-line: how long the sweep has run and what it builds, or, when the file has
-not grown since the last, that it has printed nothing. It stays at 30
-minutes because each line wakes you for a turn, and the Monitor's
-30-minute expiry wakes you then anyway. It exits after the `sweep exited:`
-line, so nothing is left running. When the Monitor expires while the sweep
-still runs, start it again with the same command and write nothing: the
-watch keeps its place in `<path>.watch`, so it relays only lines it has
-not, and its status lines keep the sweep's clock. Quitting the session may
-stop the sweep too, as it ends on a hangup. To stop it, run
-`pkill -TERM -P <pid>` with the pid printed at its start: it stops its
-builders and keeps their work, and the Monitor ends on the `sweep exited:`
+the mod, and `sdlc status` anywhere. Do not use a
+Monitor: it expires within 30 minutes, and each expiry wakes you for
+nothing.
+
+Each time the watch ends, in one step read what it printed and run it again
+the same way, then relay the news. It keeps its place in `<path>.watch`, so
+it repeats nothing and misses nothing. Do not run it again once it has
+printed `sweep exited:`, or when it exits with an error or prints nothing:
+then read the output file for why. When the Bash tool stopped it at two
+hours, with the sweep still running, run it again and write nothing.
+
+Quitting the session may stop the sweep too, as it ends on a hangup. To stop
+it, run `pkill -TERM -P <pid>` with the pid printed at its start: it stops
+its builders and keeps their work, and the watch ends on the `sweep exited:`
 line.
 
-Relay each milestone and each status line to dk, one line each, and nothing
-between. dk has already seen the raw line, so do not echo it: rewrite it as
-one markdown line, a glyph, the state in bold, the bead or PR as a link,
-then the sweep's reason whole. Drop the `fix:` or `feat:`, the model, cost,
-duration and time limit.
+Relay each line of news to dk, one line each, and nothing between. Rewrite
+it as one markdown line, a glyph, the state in bold, the bead or PR as a
+link, then the sweep's reason whole. Drop the `fix:` or `feat:`, the model,
+cost, duration and time limit.
 
+- `✓ **merged** [#1278](<pr>) sdlc watch exits on news`
 - `▲ **held** [#898](<pr>) CI failed twice on TestScenarioBanner; left for dk`
 - `✗ **no PR**`, `✗ **stopped**` or `✗ **failed** [mn-pddk](<bead>) the builder ended without opening a PR, see mn-pddk.log`
-- `· sweep 30m in, building mn-tpf1.6`, the status line; when it printed
-  nothing, `▲ **quiet 34m** building mn-0dzi: check the Mac is awake and the sweep is running`
+- `✓ **checked** [mn-3ss2](<bead>) gaps filed: mn-3ss2.5`
+- `▲ **quiet 34m** building mn-0dzi: check the Mac is awake and the sweep is running`
 - a line of another shape: `▲` and the line as it is
 
 `<bead>` is `http://127.0.0.1:7777/?repo=<repo path, URL-encoded>&bead=<id>`

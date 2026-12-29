@@ -785,8 +785,8 @@ func sweepLine(ctx context.Context) (common, line string) {
 const boardDone = 3
 
 // quietAfter is how long a sweep may print nothing before its board's
-// header warns: the interval of sdlc watch's status line, whose "printed
-// nothing" alarm fires after as long.
+// header warns, as long as sdlc watch waits before it says the sweep has
+// printed nothing.
 const quietAfter = 30 * time.Minute
 
 // minutes is d to the minute: "32m" under an hour, else "1h04m".

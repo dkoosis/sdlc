@@ -10,18 +10,17 @@ import (
 	"time"
 )
 
-// Watch relays the lines of a running sweep that need dk or the session,
-// from the file its output goes to, and a status line each interval, for a Monitor to wake Claude on. It
-// keeps its place in <path>.watch, so when the Monitor expires while the
-// sweep runs, Claude re-arms it with the same command: it picks up at the
-// first line it has not relayed, and its status lines keep their clock
-// (sdlc-w9rh).
+// Watch waits for news from a running sweep, in the file its output goes to,
+// prints it and exits, so a session that runs it in the background spends a
+// turn only on news: a line that is not routine, or a sweep that has gone
+// quiet. It keeps its place in <path>.watch, so the same command run again
+// picks up at the first line it has not relayed (sdlc-ism0.23).
 type Watch struct {
 	Path  string        `arg:"" help:"The file the sweep's output goes to."`
-	Every time.Duration `default:"30m" hidden:"" help:"How often to print a status line."`
+	Quiet time.Duration `default:"30m" hidden:"" help:"How long the file may stay unchanged before the watch says so, once."`
 }
 
-var _ = addCommand(85, "watch", "Relay the lines of a running sweep that need dk, from the file its output goes to, and a status line every 30 minutes, until the sweep exits. Run it again after a Monitor expires: it picks up where it stopped.", func() cmd { return &Watch{} })
+var _ = addCommand(85, "watch", "Wait for a running sweep's next news, from the file its output goes to, print it and exit: a PR merged or held, a bead stopped, gaps filed, 30 minutes with nothing printed, the sweep's end. Run it again for the next: it picks up where it stopped.", func() cmd { return &Watch{} })
 
 var (
 	ansi = regexp.MustCompile("\x1b\\[[0-9;]*m")
@@ -29,21 +28,16 @@ var (
 	// line, which may name a waiting PR, is relayed (sdlc-cnj4)
 	waiting   = regexp.MustCompile(`^(\S*#\d+ .*|batch of #.*|next bead): (waiting(: | for its CI)|bringing it up to main( and waiting for its CI)?$)`)
 	sweepEnds = regexp.MustCompile(`^(sweep exited: |\[killed\])`)
-	// calm is a bead building or checked, or a PR shipped or merged (alone,
-	// in a batch or while its builder ran): the
-	// board above the prompt and sdlc status show these, so they stay in
-	// the file. Any other line, a shape not seen before among them, is
-	// relayed, so no failure is silent.
-	calm = regexp.MustCompile(`: (building, limit \S+|checking|\S+: (shipped|merged) as \S+( \([^)]*\))?|merged, on its batch's one CI run in #[0-9]+)$|[:;] merged$`)
+	// calm is a bead building or checked, or a PR shipped: the board above
+	// the prompt and sdlc status show these, so they stay in the file. Any
+	// other line, a shape not seen before among them, is relayed, so no
+	// failure is silent.
+	calm = regexp.MustCompile(`: (building, limit \S+|checking|\S+: shipped as \S+( \([^)]*\))?)$`)
 )
 
-// watchState is the watch's place: when the sweep's watch first ran, when
-// it last printed a status line and how many lines the file had then, and
-// how many lines it has relayed.
-type watchState struct {
-	start, saidAt   int64
-	saidLines, seen int
-}
+// watchState is the watch's place: how many lines it has read, and how many
+// the file had when it last said the sweep was quiet, so it says so once.
+type watchState struct{ seen, quietAt int }
 
 // watchTick is how often a watch reads the file again; a test shortens it.
 var watchTick = time.Second
@@ -66,7 +60,7 @@ func (w Watch) run(ctx context.Context, e env) error {
 		lines = lines[:len(lines)-1]
 		// The end is looked for in the whole file, so a watch re-armed after
 		// it relayed the sweep's last line ends too.
-		ended := false
+		ended, news := false, false
 		for i, l := range lines {
 			l = ansi.ReplaceAllString(strings.TrimSuffix(l, "\n"), "")
 			ended = ended || sweepEnds.MatchString(l)
@@ -76,19 +70,21 @@ func (w Watch) run(ctx context.Context, e env) error {
 			if err := write(e.out, l+"\n"); err != nil {
 				return err
 			}
+			news = true
 		}
 		st.seen = len(lines)
-		if ended {
-			w.save(st)
-			return nil
-		}
-		if now := time.Now(); now.Unix() >= st.saidAt+int64(w.Every.Seconds()) {
-			if err := write(e.out, w.status(now, st, lines)+"\n"); err != nil {
-				return err
+		if fi, err := os.Stat(w.Path); err == nil && !ended && !news && st.quietAt != len(lines) {
+			if quiet := time.Since(fi.ModTime()); quiet >= w.Quiet {
+				if err := write(e.out, quietLine(quiet, lines)+"\n"); err != nil {
+					return err
+				}
+				st.quietAt, news = len(lines), true
 			}
-			st.saidAt, st.saidLines = now.Unix(), len(lines)
 		}
 		w.save(st)
+		if ended || news {
+			return nil
+		}
 		select {
 		case <-ctx.Done():
 			return nil
@@ -97,23 +93,14 @@ func (w Watch) run(ctx context.Context, e env) error {
 	}
 }
 
-// status is how long the sweep has run and what it builds, or, when the
-// file has not grown since the last status line, that it printed nothing.
-func (w Watch) status(now time.Time, st watchState, lines []string) string {
-	last := now
-	if fi, err := os.Stat(w.Path); err == nil {
-		last = fi.ModTime()
-	}
-	quiet := int(now.Sub(last).Minutes())
-	at := now.Format("15:04")
+// quietLine says that the sweep has printed nothing for quiet, and what it
+// builds.
+func quietLine(quiet time.Duration, lines []string) string {
 	building := strings.Join(stillBuilding(lines), ", ")
 	if building == "" {
 		building = "nothing"
 	}
-	if len(lines) > st.saidLines {
-		return fmt.Sprintf("sweep running %dm, at %s: building %s; it last printed %dm ago.", (now.Unix()-st.start)/60, at, building, quiet)
-	}
-	return fmt.Sprintf("sweep has printed nothing for %dm, at %s, while building %s: check the Mac is awake and the sweep is running; if both are, wait for the next report.", quiet, at, building)
+	return fmt.Sprintf("sweep has printed nothing for %dm, at %s, while building %s: check the Mac is awake and the sweep is running.", int(quiet.Minutes()), time.Now().Format("15:04"), building)
 }
 
 // stillBuilding is each bead whose `building` line has no later line of its
@@ -148,18 +135,21 @@ func stillBuilding(lines []string) []string {
 	return out
 }
 
+// placeFormat is the state file's one line. Its words keep a file an older
+// watch wrote, four bare numbers, from being misread as this one's.
+const placeFormat = "read %d quiet %d\n"
+
 func (w Watch) load() watchState {
 	var st watchState
 	if b, err := os.ReadFile(w.Path + ".watch"); err == nil {
-		if _, err := fmt.Sscan(string(b), &st.start, &st.saidAt, &st.saidLines, &st.seen); err == nil {
+		if _, err := fmt.Sscanf(string(b), placeFormat, &st.seen, &st.quietAt); err == nil {
 			return st
 		}
 	}
-	now := time.Now().Unix()
-	return watchState{start: now, saidAt: now}
+	return watchState{quietAt: -1}
 }
 
 func (w Watch) save(st watchState) {
-	// Whole or not at all: a Monitor that expires kills the watch mid-save.
-	_ = writeWhole(w.Path+".watch", fmt.Appendf(nil, "%d %d %d %d\n", st.start, st.saidAt, st.saidLines, st.seen))
+	// Whole or not at all: the harness may kill the watch mid-save.
+	_ = writeWhole(w.Path+".watch", fmt.Appendf(nil, placeFormat, st.seen, st.quietAt))
 }
