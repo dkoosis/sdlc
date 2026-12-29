@@ -380,7 +380,7 @@ func isMeasure(name string) bool {
 // it only when it worsens sharply (limitLines).
 const limitPrefix = "limit: "
 
-// limitLines is a line for each limit in now that moved sharpShare or more
+// limitLines is a line for each limit in now that moved sharply (isSharp)
 // against its direction since its reading 7 days before, in earlier. A
 // reading read over 14 days ago is not this week's, so it says nothing.
 func limitLines(now, earlier []ledgerReading, start time.Time) []string {
@@ -398,7 +398,7 @@ func limitLines(now, earlier []ledgerReading, start time.Time) []string {
 			continue
 		}
 		by := against(r.direction, a, b)
-		if by <= 0 || a != 0 && by/math.Abs(a) < sharpShare {
+		if by <= 0 || !isSharp(name, before.value, r.value) {
 			continue
 		}
 		line := fmt.Sprintf("North Star limit: %s worsened from %s to %s in a week", name, before.value, r.value)
