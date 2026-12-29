@@ -558,7 +558,8 @@ func unansweredMerged(prs []mergedPR, now time.Time) []string {
 // so which beads it closes is not settled. sdlc
 // merge closes a PR's beads, but dk merges on GitHub, where nothing does,
 // so the report does it. A bead closed since its PR merged and open
-// again, reopened for another round, stays open (reopened). Such a PR whose rating called for a bot, with no
+// again, reopened for another round, stays open (reopenedSince), and so does
+// one whose history bd did not give. Such a PR whose rating called for a bot, with no
 // bot review, says so on the PR (unreviewed); while it cannot, or cannot
 // read the rating, its beads stay open, so the next report tries again. A PR merged into a branch
 // other than main shipped nothing (R2), so it is passed over; one in
@@ -570,7 +571,8 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 	type viewed struct {
 		p      pr
 		ids    []string
-		failed string // why its view failed, or ""
+		failed string            // why its view failed, or ""
+		unread map[string]string // the ids whose history bd did not give, each with why
 	}
 	vs := make([]viewed, len(merged))
 	var wg sync.WaitGroup
@@ -586,7 +588,14 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 		view := len(v.ids) > 0 && !p.Elsewhere
 		if len(v.ids) > 0 && !p.MergedAt.IsZero() {
 			wg.Go(func() { // a bead reopened since is an earlier round's
-				v.ids = slices.DeleteFunc(v.ids, func(id string) bool { return reopened(ctx, id, p.MergedAt) })
+				v.unread = map[string]string{}
+				v.ids = slices.DeleteFunc(v.ids, func(id string) bool {
+					again, unread := reopenedSince(ctx, id, p.MergedAt)
+					if unread != "" {
+						v.unread[id] = unread
+					}
+					return again
+				})
 			})
 		}
 		if view {
@@ -631,6 +640,11 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 			if slices.ContainsFunc(merged, func(q pr) bool {
 				return q.Base == branchMain && q.MergedAt.After(p.MergedAt) && slices.Contains(closes(q.Body), id)
 			}) {
+				continue
+			}
+			if u := v.unread[id]; u != "" { // it may be reopened for more work, and the next pass asks again (sdlc-da2v)
+				said = append(said, id+" stays open: whether it was reopened since "+p.ref()+" merged: not read: bd history: "+u)
+				unclosed[id] = true
 				continue
 			}
 			qs, err := closeBead(ctx, p, id)
@@ -743,17 +757,16 @@ func openUnder(ctx context.Context, id string, in ...string) (ids []string) {
 // reopened is whether bead id was closed at or after at, its PR's merge,
 // and is open again: a bead reopened for another round, whose merge is an
 // earlier round's, as beadPR passes it over. bd's history says; an edit
-// alone is no reopening. When bd cannot say, it is not reopened.
+// alone is no reopening. When bd cannot say, it is not reopened, so a caller
+// that would close the bead asks reopenedSince.
 func reopened(ctx context.Context, id string, at time.Time) bool {
 	again, _ := reopenedSince(ctx, id, at)
 	return again
 }
 
-// reopenedSince is reopened, with why bd could not say, "" when it could. bd
-// gets three times sourceWait: a history took 7.3s beside eleven other bd
-// calls, and one not read closes a bead reopened for more work (sdlc-da2v).
+// reopenedSince is reopened, with why bd could not say, "" when it could.
 func reopenedSince(ctx context.Context, id string, at time.Time) (again bool, unread string) {
-	bd, cancel := within(ctx, 3*sourceWait)
+	bd, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	var snaps []struct{ Issue bead }
 	if err := bdJSON(bd, &snaps, "history", id); err != nil {

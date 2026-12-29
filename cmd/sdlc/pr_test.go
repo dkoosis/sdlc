@@ -124,9 +124,9 @@ func TestMergedReadsEachHaveTheirOwnWait(t *testing.T) {
 		list, search string // seconds each takes
 		want         string // "" for a read that succeeds
 	}{
-		"a slow list, then the search": {3 * time.Second, "2", "1.5", ""},
-		"a list that never answers":    {time.Second, "20", "0", "merged PRs unavailable, so a bead they closed may still show open: no answer in 1s"},
-		"a search that never answers":  {time.Second, "0", "20", "merged PRs in other repos unavailable, so a bead they closed may still show open: no answer in 1s"},
+		"a slow list, then the search": {5 * time.Second, "3", "3", ""},
+		"a list that never answers":    {2 * time.Second, "20", "0", "merged PRs unavailable, so a bead they closed may still show open: no answer in 2s"},
+		"a search that never answers":  {2 * time.Second, "0", "20", "merged PRs in other repos unavailable, so a bead they closed may still show open: no answer in 2s"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			shorten(t, &mergedWait, tt.wait)
@@ -150,15 +150,25 @@ func TestMergedReadsEachHaveTheirOwnWait(t *testing.T) {
 	}
 }
 
-// bd's history of a bead that takes twice sourceWait, as one did on a loaded
-// Mac, is still read, so the sweep does not close a bead reopened since its PR
-// merged. The delay is injected.
-func TestReopenedWaitsForSlowHistory(t *testing.T) {
+// A bead whose history bd does not give in time stays open though a PR that
+// closes it merged, said and kept from the build, as it may be reopened for
+// more work: a history took 7.3s on a loaded Mac (sdlc-da2v). The delay is
+// injected, and the wait shortened.
+func TestCloseMergedLeavesABeadWhoseHistoryIsUnread(t *testing.T) {
 	shorten(t, &sourceWait, time.Second)
 	bin := t.TempDir()
-	must(t, linkFake(bin, "bd", `sleep 2; echo '[{"Issue":{"id":"ex-r","closed_at":"2026-12-28T12:00:00Z"}}]'`))
+	log := filepath.Join(bin, "log")
+	must(t, linkFake(bin, "bd", `echo "$*" >> "`+log+`"; [ "$1" = history ] && exec sleep 20; echo '[]'`))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if again, unread := reopenedSince(t.Context(), "ex-r", time.Date(2026, 12, 28, 11, 0, 0, 0, time.UTC)); !again || unread != "" {
-		t.Errorf("got %v, %q; want reopened", again, unread)
+	// merged in another repo, so its own report, not this one, reads its rating
+	p := pr{Number: 7, Base: branchMain, Body: "Closes: ex-r", MergedAt: time.Now(), Elsewhere: true, URL: "https://github.com/o/plugins/pull/7"}
+	said, unclosed, ok := closeMerged(t.Context(), []pr{p}, []bead{{ID: "ex-r"}})
+	if want := "ex-r stays open: whether it was reopened since plugins#7 merged: not read: bd history: no answer in 1s"; !slices.Equal(said, []string{want}) || !unclosed["ex-r"] || !ok {
+		t.Errorf("got %q, %v, %v; want %q", said, unclosed, ok, want)
+	}
+	calls, err := os.ReadFile(log)
+	must(t, err)
+	if strings.Contains(string(calls), "close ") {
+		t.Errorf("the bead was closed:\n%s", calls)
 	}
 }
