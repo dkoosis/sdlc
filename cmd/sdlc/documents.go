@@ -84,6 +84,9 @@ var (
 	// docSpan is a backtick span, docLink a Markdown link's target.
 	docSpan = regexp.MustCompile("`([^`\n]+)`")
 	docLink = regexp.MustCompile(`\]\(([^)\s]+)\)`)
+	// optionalFile is a file a document says only some repos hold: "in a
+	// repo with `docs/voice.md`", which may break across lines.
+	optionalFile = regexp.MustCompile("(?i)\\bin a\\s+repo\\s+with\\s+`([^`\n]+)`")
 	// ruleRef is a rule number; ruleDef its definition in a SPEC.
 	ruleRef = regexp.MustCompile(`\bR(\d+[a-z]?)\b`)
 	ruleDef = regexp.MustCompile(`\*\*R(\d+[a-z]?)\.\*\*`)
@@ -118,6 +121,10 @@ func deadReferences(dir string) dead {
 			d.unread = append(d.unread, fmt.Sprintf("%s: not read: %v", file, err))
 			continue
 		}
+		optional := map[string]bool{}
+		for _, m := range optionalFile.FindAllStringSubmatch(string(data), -1) {
+			optional[m[1]] = true
+		}
 		fenced := false
 		for n, line := range strings.Split(string(data), "\n") {
 			if strings.HasPrefix(strings.TrimSpace(line), "```") {
@@ -127,7 +134,7 @@ func deadReferences(dir string) dead {
 			if fenced {
 				continue
 			}
-			for _, why := range lineDead(dir, file, line, rules, model) {
+			for _, why := range lineDead(dir, file, line, optional, rules, model) {
 				d.found = append(d.found, fmt.Sprintf("%s:%d: %s", file, n+1, why))
 			}
 		}
@@ -136,7 +143,9 @@ func deadReferences(dir string) dead {
 }
 
 // lineDead is each dead reference on one line of file, as "<reference>: <why>".
-func lineDead(dir, file, line string, rules map[string]bool, model *kong.Node) []string {
+// A span naming a path in optional, the files the document says only some
+// repos hold, is none; a link to one is, as a link must lead somewhere.
+func lineDead(dir, file, line string, optional, rules map[string]bool, model *kong.Node) []string {
 	var found []string
 	for _, m := range docSpan.FindAllStringSubmatch(line, -1) {
 		text := m[1]
@@ -144,7 +153,7 @@ func lineDead(dir, file, line string, rules map[string]bool, model *kong.Node) [
 			found = append(found, callDead(text, model)...)
 			continue
 		}
-		if p, ok := pathRef(text); ok && !goSymbol(p) && !docExists(dir, filepath.Dir(file), p) {
+		if p, ok := pathRef(text); ok && !optional[p] && !goSymbol(p) && !docExists(dir, filepath.Dir(file), p) {
 			found = append(found, "`"+text+"`: no such file")
 		}
 	}
