@@ -32,8 +32,9 @@ tool's background run at its longest timeout (7200000 ms), as
 two hours whatever merges, and 25 minutes to start beads and the last
 builder's 90 fit in it. A run to ship what a late builder left may be cut
 off there; the builder's work is already committed. When its last line says
-`--within limit reached`, the call ran out, not the sweep: make the call
-again.
+`--within limit reached`, the call ran out, not the sweep: when it merged a
+PR, make the call again. When it merged none, do not: find what held the
+merges in its lines.
 
 The output file either names holds every line and ends with `sweep exited:`.
 Then start a Monitor on that path, at its longest timeout, with the

@@ -107,7 +107,8 @@ happening" runs Status alone.
    `time's up, nothing merged in …`: a full time limit passed with no merge, so
    do not start it again; find what held the merges in its lines and
    `sdlc status <epic>`, and settle that. It ended with
-   `--within limit reached`, headless only: make the call again.
+   `--within limit reached`, headless only: make the call again if it merged a
+   PR; if it merged none, treat it as a time limit passed with no merge.
    It ended with `stopped at the usage limit`: ask dk nothing; start it
    again once the reset time in that line has passed.
    The sweep itself waits for a PR's CI and checks the epic again after

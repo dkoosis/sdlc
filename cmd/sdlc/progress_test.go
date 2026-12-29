@@ -244,6 +244,10 @@ func TestProgressClock(t *testing.T) {
 					most = began.Add(tt.within)
 				}
 				p.timed(began.Add(tt.first), 2*h, most)
+				var handedOn progress // reads it before any PR or bead is done
+				if err := readJSON(sweepStatus(p.Common), &handedOn); err != nil || handedOn.Limit != 2*h {
+					t.Errorf("a hand-on reads a limit of %s, %v; want 2h", handedOn.Limit, err)
+				}
 				for _, at := range tt.merges {
 					time.Sleep(time.Until(began.Add(at)))
 					p.done(item{Kind: "pr", ID: "1", Outcome: outcomeMerged})

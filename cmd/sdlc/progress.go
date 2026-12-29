@@ -106,6 +106,7 @@ func (p *progress) timed(end time.Time, limit time.Duration, most time.Time) {
 	if !most.IsZero() && most.Before(end) {
 		p.until = most
 	}
+	p.save() // a hand-on may come before anything else is saved
 }
 
 // merged starts the clock again, whole, as a PR merged: the limit is there to
