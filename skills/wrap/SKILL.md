@@ -32,7 +32,8 @@ For each change wrap listed, apply the five lenses and say keep, simplify
 or delete, with one reason; then do it. A line added to always-on context
 is listed, not refused. dk reads an `AGENTS.md` line after merge, in the
 weekly digest of rule changes in his review queue (R12); that digest skips
-`CLAUDE.md` and `.claude/rules`, so name each line added there in the reply.
+`CLAUDE.md` and, in a repo with `.claude/rules`, the files there, so name
+each line added to either in the reply.
 Then tell dk, in a few lines, what was added, and what was removed or refused.
 
 Then read the "how the session went" block: context size and what filled

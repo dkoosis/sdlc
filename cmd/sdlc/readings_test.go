@@ -413,7 +413,11 @@ func TestScenarioHealthDeadReferences(t *testing.T) {
 		"Written at runtime, so no paths: `garden.jsonl`, [meta](meta.json).\n")
 	w.write("projects/dk/docs/skills/x/references/exemplar.md", "Another repo's `docs/index.go`.\n")
 	w.write("projects/dk/docs/skills/x/assets/template.md", "Fill in `docs/yours.md`.\n")
+	w.write("projects/dk/docs/skills/x/SKILL.md", "In a repo with `docs/voice.md`, write in that voice.\nReview the words in\na repo with\n`docs/words.md`; the engine never writes `docs/voice.md` or `docs/words.md`.\n") // optional files
 	w.write("projects/dk/specs/SPEC.md", "**R1.** A rule.\n")
+	w.write("projects/dk/specs/docs/kept.md", "kept\n")
+	w.write("projects/dk/specs/CLAUDE.md", "In a repo with `docs/voice.md`, read `docs/voice.md`, not `docs/voise.md` or [the voice](docs/voice.md).\n") // a mistyped path and a link still count
+	w.write("projects/dk/specs/REVIEWERS.md", "```\nIn a repo with `docs/voice.md`\n```\nRead `docs/voice.md`.\n")                                       // optional only in the document that says so, outside a fence
 	w.write("projects/dk/specs/spec/sub/more.md", "**R2.** A nested rule.\n")
 	w.write("projects/dk/specs/AGENTS.md", "R1 holds; R12 does not.\nsdlc SPEC R61 is another repo's.\nRun `sdlc nosuch`.\nSee SPEC.md R13 and R2, and `./missing.md`, `./gone.tsx`.\nPer SPEC R14; `sdlc status | sdlc ship --gone`.\n")
 	alpha := root + "/dk/docs"
@@ -451,12 +455,13 @@ func TestScenarioHealthDeadReferences(t *testing.T) {
 	if r := got["docs"]; len(r) != 6 || r[0] != "2" || r[1] != "down" || r[3] != "repo documents" || r[4] != evidence("docs") {
 		t.Errorf("docs row: %v", r)
 	}
-	if r := got["specs"]; len(r) != 6 || r[0] != "7" {
+	if r := got["specs"]; len(r) != 6 || r[0] != "10" {
 		t.Errorf("specs row, a repo with no target: %v", r)
 	}
 	for repo, want := range map[string]string{
-		"docs":  "README.md:4: `docs/layout.md`: no such file\nREADME.md:5: `sdlc ship --no-review`: sdlc ship has no --no-review flag\n",
-		"specs": "AGENTS.md:1: R12: no rule R12 in SPEC.md or spec/\nAGENTS.md:3: `sdlc nosuch`: sdlc has no nosuch command\nAGENTS.md:4: `./missing.md`: no such file\nAGENTS.md:4: `./gone.tsx`: no such file\nAGENTS.md:4: R13: no rule R13 in SPEC.md or spec/\nAGENTS.md:5: `sdlc ship --gone`: sdlc ship has no --gone flag\nAGENTS.md:5: R14: no rule R14 in SPEC.md or spec/\n",
+		"docs": "README.md:4: `docs/layout.md`: no such file\nREADME.md:5: `sdlc ship --no-review`: sdlc ship has no --no-review flag\n",
+		"specs": "AGENTS.md:1: R12: no rule R12 in SPEC.md or spec/\nAGENTS.md:3: `sdlc nosuch`: sdlc has no nosuch command\nAGENTS.md:4: `./missing.md`: no such file\nAGENTS.md:4: `./gone.tsx`: no such file\nAGENTS.md:4: R13: no rule R13 in SPEC.md or spec/\nAGENTS.md:5: `sdlc ship --gone`: sdlc ship has no --gone flag\nAGENTS.md:5: R14: no rule R14 in SPEC.md or spec/\n" +
+			"CLAUDE.md:1: `docs/voise.md`: no such file\nCLAUDE.md:1: `docs/voice.md`: no such file\nREVIEWERS.md:4: `docs/voice.md`: no such file\n",
 	} {
 		if b, _ := os.ReadFile(evidence(repo)); string(b) != want {
 			t.Errorf("%s evidence:\n%s\nwant:\n%s", repo, b, want)
