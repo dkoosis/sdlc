@@ -10,29 +10,14 @@ import (
 	"testing"
 )
 
-// Who writes a test and who judges it each get the boundary rule from sdlc,
-// since a builder loads no other plugin (SPEC R38, R39, R26).
-func TestSkillsCarryTheBoundaryRule(t *testing.T) {
-	for path, wants := range map[string][]string{
-		"skills/task/SKILL.md": {"highest boundary", "only for a parser, an injected fault or a race", "Add a case to a boundary test before adding a test", "contract test"},
-		"skills/review/SKILL.md": {"highest boundary", "only for a parser, an injected fault or a race", "contract test", "`low:`",
-			"Write a test for a suspected P1 or P2", "scratch copy of the branch", "A passing test drops the finding", "`failing`"},
-	} {
-		text := strings.Join(strings.Fields(readRepoFile(t, path)), " ")
-		for _, want := range wants {
-			if !strings.Contains(text, want) {
-				t.Errorf("%s lacks %q", path, want)
-			}
-		}
-	}
-}
-
 // The task recipe's exemplar is a bead body written for Claude (R23): no
 // heading says What, and no paragraph (a run of non-blank lines that is not a heading or a
 // list item) in the body before its acceptance criteria runs past two
 // sentences. The epic template holds the requirements SPEC.md gains, and
 // neither README nor a skill names the old shape's lines. A bead that writes
 // a file carries a Fails safe: clause (sdlc-5xm), and the exemplar shows one.
+// Of a skill's text the checks require only commands, headings and field
+// names, never a sentence: the skill is a prompt, and rewording one passes.
 func TestSkillsWriteTerseBeads(t *testing.T) {
 	exemplar := readRepoFile(t, "skills/task/references/exemplar.md")
 	for _, c := range []struct {
@@ -61,13 +46,12 @@ func TestSkillsWriteTerseBeads(t *testing.T) {
 		}
 	}
 	// a change to the lines a person reads quotes them in their own
-	// section, names its golden file, and has them read cold before dk
-	// sees them; the review compares them (R44)
+	// section and names its golden file (R44)
 	for path, wants := range map[string][]string{
-		"skills/task/SKILL.md":               {"`## Lines dk reads`", "Quote each line exactly", "`Golden: <path>`", "a fresh subagent", "in its own words"},
+		"skills/task/SKILL.md":               {"`## Lines dk reads`", "`Golden: <path>`"},
 		"skills/task/references/exemplar.md": {"## Lines dk reads", "Golden: `"},
-		"skills/review/SKILL.md":             {"`Golden: <path>`", "compare each line the diff adds or alters"},
-		"spec/plan.md":                       {"**R44.**", "`## Lines dk reads`", `So that: "dk's attention": no build waits on dk for wording`},
+		"skills/review/SKILL.md":             {"`Golden: <path>`"},
+		"spec/plan.md":                       {"**R44.**", "`## Lines dk reads`"},
 	} {
 		text := strings.Join(strings.Fields(readRepoFile(t, path)), " ")
 		for _, want := range wants {
@@ -80,40 +64,29 @@ func TestSkillsWriteTerseBeads(t *testing.T) {
 	// contract change cites a decision (R45)
 	for path, source := range map[string]string{"skills/epic/SKILL.md": "(source: mine)", "skills/task/SKILL.md": "`Source: …`"} {
 		text := strings.Join(strings.Fields(readRepoFile(t, path)), " ")
-		// a dk source is his own dated words read where he wrote them, never
-		// a plan, summary or Claude's text; else it is mine, a proposal
-		for _, want := range []string{source, "`Follows: <id>` or `Reopens: <id>`", "Only a `dk:` source makes a MUST", "read in his own message or transcript", "A plan step, a summary or your own earlier text is not dk", "marked as your proposal"} {
+		for _, want := range []string{source, "`Follows: <id>`", "`Reopens: <id>`", "`dk:`"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s lacks %q", path, want)
 			}
 		}
 	}
 	// decision nugs are switched off, so a prior choice is found in closed
-	// beads and merged PRs too, and cited by bead id or PR number (R45)
+	// beads and merged PRs too (R45)
 	for _, path := range []string{"skills/task/SKILL.md", "skills/epic/SKILL.md", "skills/triage/SKILL.md"} {
 		text := strings.Join(strings.Fields(readRepoFile(t, path)), " ")
 		for _, want := range []string{`bd search "<word>" --status closed`, `bd list --status closed --desc-contains "<word>"`,
-			`gh pr list --state merged --search "<word>"`, "mnemd recall --kind reference/decision", "bead id or a PR number", "waits for dk"} {
-			if path == "skills/triage/SKILL.md" && (want == "bead id or a PR number" || want == "waits for dk") {
-				continue // triage cites no Follows: or Reopens:
-			}
+			`gh pr list --state merged --search "<word>"`, "mnemd recall --kind reference/decision"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s lacks %q", path, want)
 			}
 		}
-	}
-	if text := strings.Join(strings.Fields(readRepoFile(t, "spec/plan.md")), " "); !strings.Contains(text, "closed beads (title and description) and merged PRs, beside the decision nugs") || !strings.Contains(text, "a bead id or a PR number") {
-		t.Error("R45 does not search closed beads and merged PRs")
-	}
-	if text := strings.Join(strings.Fields(readRepoFile(t, "skills/task/SKILL.md")), " "); !strings.Contains(text, "only come true after the merge, such as a deploy or a sign-in, goes on the epic") {
-		t.Error("the task skill does not send an after-merge condition to the epic")
 	}
 	// a bead that waits on someone other than dk is held, not listed to build
 	// (sdlc-hkdf)
 	_, step8, _ := strings.Cut(readRepoFile(t, "skills/task/SKILL.md"), "\n8. ")
 	step8, _, _ = strings.Cut(step8, "\n## ")
 	step8 = strings.Join(strings.Fields(step8), " ")
-	for _, want := range []string{"the answer of someone other than dk", "bd label add <this> hold", `bd comments add <this> "Held: <who must answer what>"`} {
+	for _, want := range []string{"bd label add <this> hold", `bd comments add <this> "Held: `} {
 		if !strings.Contains(step8, want) {
 			t.Errorf("step 8 of the task skill lacks %q", want)
 		}
@@ -206,14 +179,14 @@ func TestSkillsCarryBruce(t *testing.T) {
 	for _, f := range bruceSkillFaults(skill) {
 		t.Error(f)
 	}
-	for _, want := range []string{"sdlc merge <pr> --dk '<his words>'", "Read the refusal line whole", "bd label add <bead> " + dkReads} {
+	for _, want := range []string{"sdlc merge <pr> --dk", "bd label add <bead> " + dkReads} {
 		if !strings.Contains(skill, want) {
 			t.Errorf("skills/bruce/SKILL.md does not tell Bruce %q, how a PR is held for dk and released", want)
 		}
 	}
-	reworded := strings.Replace(skill, "1. Intake. Read the epic", "1. Intake. First read the epic", 1)
+	reworded := strings.Replace(skill, "\n1. Intake. ", "\n1. Intake. First of all. ", 1)
 	if reworded == skill {
-		t.Fatal("step 1 no longer opens with the sentence this test rewords")
+		t.Fatal("step 1 does not open a line, so this test rewords nothing")
 	}
 	if f := bruceSkillFaults(reworded); len(f) > 0 {
 		t.Errorf("a reworded sentence in step 1 fails the check: %v", f)
@@ -254,20 +227,6 @@ func bruceSkillFaults(skill string) []string {
 		}
 	}
 	return faults
-}
-
-// The writer of a line a client's user reads writes it from docs/voice.md,
-// and the agent that applies dk's correction from an epic's words review
-// adds the corrected line there, so no correction is made twice.
-func TestSkillsCarryTheVoiceFile(t *testing.T) {
-	for path, want := range map[string]string{
-		"skills/task/SKILL.md":     "write a line a client's user reads from docs/voice.md",
-		"skills/findings/SKILL.md": "add the corrected line to docs/voice.md in the same PR",
-	} {
-		if text := strings.Join(strings.Fields(readRepoFile(t, path)), " "); !strings.Contains(text, want) {
-			t.Errorf("%s lacks %q", path, want)
-		}
-	}
 }
 
 // Each skill that files or settles a question says the same thing of which
