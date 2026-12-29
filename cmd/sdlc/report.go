@@ -421,7 +421,7 @@ func readGitHub(ctx context.Context) <-chan github {
 		})
 		var merged []pr
 		var mergedNote string
-		wg.Go(func() { merged, mergedNote = mergedPRs(ctx) })
+		wg.Go(func() { merged, mergedNote = mergedPRs(ctx, shownWait) })
 		go func() { findings <- mergedFindings(ctx, time.Now()) }()
 		wg.Go(func() { g.red = mainRed(ctx) })
 		wg.Go(func() {

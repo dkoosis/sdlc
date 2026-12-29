@@ -177,9 +177,15 @@ var sourceWait = func() time.Duration {
 	return 3 * time.Second
 }()
 
-// mergedWait is sourceWait for the merged PRs' reads: GitHub takes about 6s
-// to give twenty PRs' checks, files and reviews.
-var mergedWait = 12 * time.Second
+// mergedWait is how long the sweep, which no one waits on, gives each read of
+// a long list of PRs: 14 days of a busy repo's merged PRs, 1.6 MB, took 3s to
+// 5s on a quiet Mac and over 12s with three builders running (sdlc-da2v).
+var mergedWait = 30 * time.Second
+
+// shownWait is mergedWait for a read someone waits on: the banner, inside its
+// hook's 30s, sdlc status or one PR's lookup. GitHub takes about 6s to give
+// twenty PRs' checks, files and reviews.
+var shownWait = 12 * time.Second
 
 // openPRs reads the repo's open PRs from GitHub. When gh cannot answer, it
 // returns a one-line note instead, so the banner still prints.
@@ -209,10 +215,9 @@ const prUnread = "its PR on GitHub not read: "
 // text names b, as a PR on a branch its builder named itself. A PR merged
 // before since is an earlier round's, as a bead reopened after its PR
 // merged, and is passed over. unread says why it could not tell, "" when
-// it could. Its two reads take about 2s; it runs once a build, so it waits
-// as long as the merged PRs' read does.
+// it could. Its two reads take about 2s; it runs once a build, so it waits shownWait.
 func beadPR(ctx context.Context, b bead, since time.Time) (p *pr, unread string) {
-	gh, cancel := mergedRead(ctx)
+	gh, cancel := within(ctx, shownWait)
 	defer cancel()
 	reads := [][]string{{"--head", branchName(b)}, {"--search", `"` + b.ID + `"`}}
 	found := make([]pr, 0, len(reads))
@@ -282,7 +287,7 @@ func searchPRsIn[T any](ctx context.Context, dir, q, fields string) ([]T, error)
 // built beads already in review elsewhere (sdlc-khxw). With an error it
 // still gives the PRs that one of its two searches found.
 func elsewherePRs(ctx context.Context, wait time.Duration) ([]pr, error) {
-	gh, cancel := context.WithTimeoutCause(ctx, wait, errors.New("no answer in "+wait.String()))
+	gh, cancel := within(ctx, wait)
 	defer cancel()
 	prs, err := searchElsewhereIn(gh, "", "is:open")
 	for i := range prs {
@@ -462,21 +467,35 @@ func workflowRed(gh context.Context, wf string) (string, int) {
 // a count (sdlc-8okz.7). It reads only what says which beads; closeMerged
 // reads the rest of a PR that closes one (about 2s for 240 PRs, against
 // 10s with reviews and checks). When gh cannot answer, it returns a
-// one-line note instead, so the banner says it could not check.
-func mergedPRs(ctx context.Context) ([]pr, string) {
-	gh, cancel := mergedRead(ctx)
-	defer cancel()
-	var prs []pr
+// one-line note instead, so the banner says it could not check. Its two
+// reads run side by side, each with all of wait, so a slow list takes no time
+// from the search of other repos (sdlc-da2v).
+func mergedPRs(ctx context.Context, wait time.Duration) ([]pr, string) {
+	var prs, elsewhere []pr
+	var elsewhereNote string
 	since := "merged:>=" + time.Now().Add(-14*24*time.Hour).UTC().Format(time.DateOnly)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		// a bead of this repo shipped from another closes when that PR merges
+		// on GitHub, where nothing closes it (sdlc-qzd0)
+		gh, cancel := within(ctx, wait)
+		defer cancel()
+		var err error
+		if elsewhere, err = searchElsewhereIn(gh, "", "is:merged "+since); err != nil {
+			elsewhereNote = "merged PRs in other repos unavailable, so a bead they closed may still show open: " + why(gh, err)
+		}
+	})
+	gh, cancel := within(ctx, wait)
+	defer cancel()
 	// 1000 is the most a GitHub search returns
-	if err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--search", since, "--limit", "1000", "--json", "number,body,baseRefName,mergedAt,headRefName,headRefOid"); err != nil {
-		return nil, "merged PRs unavailable, so a bead they closed may still show open: " + why(gh, err)
-	}
-	// a bead of this repo shipped from another closes when that PR merges
-	// on GitHub, where nothing closes it (sdlc-qzd0)
-	elsewhere, err := searchElsewhereIn(gh, "", "is:merged "+since)
+	err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--search", since, "--limit", "1000", "--json", "number,body,baseRefName,mergedAt,headRefName,headRefOid")
+	note := ""
 	if err != nil {
-		return nil, "merged PRs in other repos unavailable, so a bead they closed may still show open: " + why(gh, err)
+		note = "merged PRs unavailable, so a bead they closed may still show open: " + why(gh, err)
+	}
+	wg.Wait()
+	if note = cmp.Or(note, elsewhereNote); note != "" {
+		return nil, note
 	}
 	return slices.Concat(prs, elsewhere), ""
 }
@@ -496,10 +515,10 @@ type mergedPR struct {
 	} `json:"reviewThreads"`
 }
 
-// mergedRead is ctx for a merged PRs' read: it ends after mergedWait, and why
-// then names that wait.
-func mergedRead(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeoutCause(ctx, mergedWait, errors.New("no answer in "+mergedWait.String()))
+// within is ctx for one read: it ends after wait, and why then names that
+// wait.
+func within(ctx context.Context, wait time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeoutCause(ctx, wait, errors.New("no answer in "+wait.String()))
 }
 
 // mergedFindings is one line for each PR merged in the 14 days before now
@@ -507,7 +526,7 @@ func mergedRead(ctx context.Context) (context.Context, context.CancelFunc) {
 // a finding posted after the merge, or a PR dk merged first, would
 // otherwise go unanswered. When gh cannot answer, it returns a note.
 func mergedFindings(ctx context.Context, now time.Time) []string {
-	gh, cancel := mergedRead(ctx)
+	gh, cancel := within(ctx, shownWait)
 	defer cancel()
 	// the search finds only PRs merged in the window, so its pages are few
 	q := "repo:{owner}/{repo} is:pr is:merged merged:>=" + now.Add(-14*24*time.Hour).UTC().Format(time.DateOnly)
@@ -730,9 +749,11 @@ func reopened(ctx context.Context, id string, at time.Time) bool {
 	return again
 }
 
-// reopenedSince is reopened, with why bd could not say, "" when it could.
+// reopenedSince is reopened, with why bd could not say, "" when it could. bd
+// gets three times sourceWait: a history took 7.3s beside eleven other bd
+// calls, and one not read closes a bead reopened for more work (sdlc-da2v).
 func reopenedSince(ctx context.Context, id string, at time.Time) (again bool, unread string) {
-	bd, cancel := context.WithTimeout(ctx, sourceWait)
+	bd, cancel := within(ctx, 3*sourceWait)
 	defer cancel()
 	var snaps []struct{ Issue bead }
 	if err := bdJSON(bd, &snaps, "history", id); err != nil {

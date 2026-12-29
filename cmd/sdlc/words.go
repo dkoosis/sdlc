@@ -118,7 +118,7 @@ func reviewWords(ctx context.Context, dir string, e bead, all []bead) (said stri
 // PR merged in another repo is passed over: its number is that repo's, and
 // would pick this repo's PR of the same number.
 func epicPRs(ctx context.Context, bs []bead) (map[int]bool, string) {
-	merged, _ := mergedPRs(ctx) // a bead it misses is read alone
+	merged, _ := mergedPRs(ctx, mergedWait) // a bead it misses is read alone
 	nums := map[int]bool{}
 	for i := range bs {
 		found := false
