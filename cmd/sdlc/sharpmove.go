@@ -32,17 +32,14 @@ var sharpSaid = fmt.Sprintf("%.0f%% or more (and by at least %d, for a percent o
 // enough to mean something: sharpShare of before or more and, for a percent
 // or a whole number, sharpPoints or more. Any move off 0 passes the share.
 func isSharp(name, before, after string) bool {
-	a, okA := figure(before)
-	b, okB := figure(after)
-	if !okA || !okB || a == b {
-		return false
-	}
+	a, _ := figure(before)
+	b, _ := figure(after)
 	by := math.Abs(b - a)
 	whole := !strings.Contains(number.FindString(before)+number.FindString(after), ".")
 	if (whole || strings.Contains(name+before+after, "%")) && by < sharpPoints {
 		return false
 	}
-	return a == 0 || by/math.Abs(a) >= sharpShare
+	return by/math.Abs(a) >= sharpShare // off 0 it is +Inf, and 0 to 0 is NaN, never sharp
 }
 
 // sharpTitle is the title of the question on the repo at dir's measures.
