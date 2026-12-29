@@ -18,13 +18,40 @@ import (
 // sits in that gap, so the noise of a small figure asks nothing.
 const sharpShare = 0.3
 
+// sharpPoints is the least a percent or a count must also move to be sharp
+// (R69), since one point off a figure near 0 is a large share of it. In the
+// ledger to 2026-12-27 the replies that only confirmed (%) moved one point a
+// week between 0 and 3, and lands as meant (%) moved 2; the smallest percent
+// move of 30% or more that was no such noise was rework (%), 12 to 16.
+const sharpPoints = 3
+
+// sharpSaid is what counts as a sharp move, in the words dk reads.
+var sharpSaid = fmt.Sprintf("%.0f%% or more (and by at least %d, for a percent or a count)", sharpShare*100, sharpPoints)
+
+// isSharp is whether name's move from before to after, either way, is large
+// enough to mean something: sharpShare of before or more and, for a percent
+// or a whole number, sharpPoints or more. Any move off 0 passes the share.
+func isSharp(name, before, after string) bool {
+	a, okA := figure(before)
+	b, okB := figure(after)
+	if !okA || !okB || a == b {
+		return false
+	}
+	by := math.Abs(b - a)
+	whole := !strings.Contains(number.FindString(before)+number.FindString(after), ".")
+	if (whole || strings.Contains(name+before+after, "%")) && by < sharpPoints {
+		return false
+	}
+	return a == 0 || by/math.Abs(a) >= sharpShare
+}
+
 // sharpTitle is the title of the question on the repo at dir's measures.
 func sharpTitle(dir string) string {
 	return "Take health's recommendation on " + filepath.Base(dir) + "'s North Star measures?"
 }
 
 // askSharp files one needs-dk bead under the repo at dir's health epic when
-// a reading in now moved sharpShare or more against its direction since a
+// a reading in now moved sharply (isSharp) against its direction since a
 // week before (R69). The bead names each, its before and
 // after, and health's recommendation on it with a confidence, so dk answers
 // yes or no. It files none in a repo with no beads or while an earlier one
@@ -47,9 +74,9 @@ func (h Health) askSharp(ctx context.Context, dir string, start time.Time, now, 
 	}
 	day := runDay(start)
 	_, moves := rankLine(now, earlier, start)
-	moves = slices.DeleteFunc(moves, func(m move) bool { return m.share < sharpShare })
+	moves = slices.DeleteFunc(moves, func(m move) bool { return !isSharp(now[m.i].name, m.then, now[m.i].value) })
 	if len(moves) == 0 {
-		return fmt.Sprintf("North Star: no reading moved %.0f%% or more against its direction in a week; dk not asked.", sharpShare*100)
+		return "North Star: no reading moved " + sharpSaid + " against its direction in a week; dk not asked."
 	}
 	var names []string
 	for _, m := range moves {
@@ -85,7 +112,7 @@ func (h Health) askSharp(ctx context.Context, dir string, start time.Time, now, 
 
 // recommend is health's recommendation on name after a sharp move, from its
 // weekly moves in earlier before day: rewrite a measure that moved
-// sharpShare or more either way in at least half of them, since one week's
+// sharply (isSharp) either way in at least half of them, since one week's
 // move cannot show a change in it; else it stands, with low confidence on
 // fewer than three moves.
 func recommend(name string, earlier []ledgerReading, day time.Time) string {
@@ -98,13 +125,11 @@ func recommend(name string, earlier []ledgerReading, day time.Time) string {
 	runs := slices.SortedFunc(maps.Keys(byDay), time.Time.Compare)
 	n, big := 0, 0
 	for i := 1; i < len(runs); i++ {
-		a, _ := figure(byDay[runs[i-1]])
-		b, _ := figure(byDay[runs[i]])
 		if !sameSet(byDay[runs[i-1]], byDay[runs[i]]) {
 			continue
 		}
 		n++
-		if a == 0 && b != 0 || a != 0 && math.Abs(b-a)/math.Abs(a) >= sharpShare {
+		if isSharp(name, byDay[runs[i-1]], byDay[runs[i]]) {
 			big++
 		}
 	}
@@ -113,9 +138,9 @@ func recommend(name string, earlier []ledgerReading, day time.Time) string {
 	case n < 3:
 		return fmt.Sprintf("%s stands: too few weekly readings to tell noise from a change, so read it again next week. Confidence: low; checked: %s.", name, checked)
 	case big*2 >= n:
-		return fmt.Sprintf("rewrite %s: it moved %.0f%% or more in %d of its %d earlier weeks, so one week's move cannot show a change; read it over more cases or a longer window. Confidence: medium; checked: %s.", name, sharpShare*100, big, n, checked)
+		return fmt.Sprintf("rewrite %s: it moved %s in %d of its %d earlier weeks, so one week's move cannot show a change; read it over more cases or a longer window. Confidence: medium; checked: %s.", name, sharpSaid, big, n, checked)
 	}
-	return fmt.Sprintf("%s stands: it moved %.0f%% or more in only %d of its %d earlier weeks, so this move reads as a real change. Confidence: medium; checked: %s.", name, sharpShare*100, big, n, checked)
+	return fmt.Sprintf("%s stands: it moved %s in only %d of its %d earlier weeks, so this move reads as a real change. Confidence: medium; checked: %s.", name, sharpSaid, big, n, checked)
 }
 
 // shareSaid is how far a move went against its direction, as a share of

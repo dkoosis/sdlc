@@ -15,7 +15,7 @@ So that: "dk's attention": one command tells any reader where a repo's North Sta
 
 So that: "dk's attention": the measure that most needs work is named each week without dk reading a report.
 
-**R93.** (changes R61 and R62) A readings line whose short name starts `limit: ` is a limit. `sdlc health` MUST keep it in the ledger and show it on the day line (R68) and in `sdlc status`, and MUST NOT name it the worst measure, rank it, or ask dk about it under R69. When a limit moved against its direction by 30% or more since its reading 7 days before, health's North Star line MUST say so: "North Star limit: cost worsened from 3.23 to 4.50 in a week (39%)."
+**R93.** (changes R61 and R62) A readings line whose short name starts `limit: ` is a limit. `sdlc health` MUST keep it in the ledger and show it on the day line (R68) and in `sdlc status`, and MUST NOT name it the worst measure, rank it, or ask dk about it under R69. When a limit moved against its direction as sharply as R69 asks (30% or more, and at least 3 for a percent or a whole number) since its reading 7 days before, health's North Star line MUST say so: "North Star limit: cost worsened from 3.23 to 4.50 in a week (39%)."
 (source: dk said: "yes, as you recommend", 2026-12-20, approving lead time and cost as limits, which the nug defines as "a limit: it can stop work and cannot justify it"; the prefix and the 30%, reused from R69: mine)
 
 So that: "lands as meant": speed and spend can stop work and cannot steer it. Check: a health scenario whose cost reading rose 40% names another measure as worst and prints the limit line.

@@ -17,7 +17,8 @@ import (
 // most earlier weeks, keep the one that held steady. The banner shows it; a
 // run while it is open files none and says so; --dry-run files nothing.
 // A limit is never ranked or asked about: after the worst's line health
-// says when it worsened 30% or more in a week (R92, R93).
+// says when it worsened 30% or more in a week (R92, R93). A percent or a
+// count that moved under 3 is no sharp move, however large its share.
 func TestScenarioHealthAsksOnSharpMove(t *testing.T) {
 	setup := func(t *testing.T, readings string) (*world, string, func(...string) string, func() []bead) {
 		t.Helper()
@@ -67,7 +68,7 @@ func TestScenarioHealthAsksOnSharpMove(t *testing.T) {
 		if n := len(asks()); n != 0 {
 			t.Errorf("readings within 30%% of a week before: want no question, got %d:\n%s", n, out)
 		}
-		if want := "dk/app: North Star: no reading moved 30% or more against its direction in a week; dk not asked.\n"; strings.Count(out, want) != 1 {
+		if want := "dk/app: North Star: no reading moved 30% or more (and by at least 3, for a percent or a count) against its direction in a week; dk not asked.\n"; strings.Count(out, want) != 1 {
 			t.Errorf("want the line %q once:\n%s", want, out)
 		}
 	})
@@ -99,7 +100,7 @@ func TestScenarioHealthAsksOnSharpMove(t *testing.T) {
 		for _, want := range []string{
 			"dk/app: North Star: every reading holds.\n",
 			"dk/app: North Star limit: lead time for changes (hours) worsened from 0.4 to 0.9 in a week (125%).\n",
-			"dk/app: North Star: no reading moved 30% or more against its direction in a week; dk not asked.\n",
+			"dk/app: North Star: no reading moved 30% or more (and by at least 3, for a percent or a count) against its direction in a week; dk not asked.\n",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("want %q:\n%s", want, out)
@@ -107,6 +108,45 @@ func TestScenarioHealthAsksOnSharpMove(t *testing.T) {
 		}
 		if n := len(asks()); n != 0 {
 			t.Errorf("only a limit moved: want no question, got %d:\n%s", n, out)
+		}
+	})
+
+	t.Run("a point or two off a figure near 0", func(t *testing.T) {
+		w, app, health, asks := setup(t,
+			starLine("replies that only confirmed (%)", "1", "down", "")+starLine("dead references", "2", "down", "")+
+				starLine("repeats (%)", "2.5", "down", "")+starLine("limit: idle (%)", "1", "down", ""))
+		w.write("state/sdlc/health/readings.tsv", ledgerFor(app, row(8, "replies that only confirmed (%)", "0", "down"),
+			row(8, "dead references", "1", "down"), row(8, "repeats (%)", "0.5", "down"), row(8, "limit: idle (%)", "0", "down")))
+		out := health()
+		if n := len(asks()); n != 0 {
+			t.Errorf("moves of one or two points: want no question, got %d:\n%s", n, out)
+		}
+		if strings.Contains(out, "North Star limit:") {
+			t.Errorf("a limit's move of one point is flagged:\n%s", out)
+		}
+	})
+
+	t.Run("a percent that doubled from 10", func(t *testing.T) {
+		w, app, health, asks := setup(t, starLine("replies that only confirmed (%)", "20", "down", "")+starLine("dead references", "3", "down", ""))
+		rows := make([]string, 0, 6)
+		rows = append(rows, row(8, "dead references", "0", "down"))
+		for i, v := range []string{"2", "1", "2", "1", "10"} { // one sharp move, 1 to 10
+			rows = append(rows, row(36-7*i, "replies that only confirmed (%)", v, "down"))
+		}
+		w.write("state/sdlc/health/readings.tsv", ledgerFor(app, rows...))
+		out := health()
+		asked := asks()
+		if len(asked) != 1 {
+			t.Fatalf("10 to 20 against its direction: want one question, got %d:\n%s", len(asked), out)
+		}
+		for _, want := range []string{
+			"replies that only confirmed (%): 10 on " + days(8) + " to 20 on " + days(0) + ", 100% against its direction.\n",
+			"replies that only confirmed (%) stands: it moved 30% or more (and by at least 3, for a percent or a count) in only 1 of its 4 earlier weeks",
+			"dead references: 0 on " + days(8) + " to 3 on " + days(0) + ", against its direction from 0.\n",
+		} {
+			if !strings.Contains(asked[0].Description, want) {
+				t.Errorf("the question's body lacks %q:\n%s", want, asked[0].Description)
+			}
 		}
 	})
 
@@ -141,8 +181,8 @@ func TestScenarioHealthAsksOnSharpMove(t *testing.T) {
 			t.Errorf("the question is not under the health epic: %+v", parent)
 		}
 		for _, want := range []string{
-			"vault hit rate: 0.84 on " + days(8) + " to 0.50 on " + days(0) + ", 40% against its direction.\nRecommendation: vault hit rate stands: it moved 30% or more in only 0 of its 4 earlier weeks, so this move reads as a real change. Confidence: medium; checked: its 4 earlier weekly moves in the readings ledger.\n",
-			"offer coverage: 0.4 on " + days(8) + " to 0.2 on " + days(0) + ", 50% against its direction.\nRecommendation: rewrite offer coverage: it moved 30% or more in 3 of its 4 earlier weeks, so one week's move cannot show a change; read it over more cases or a longer window. Confidence: medium; checked: its 4 earlier weekly moves in the readings ledger.\n",
+			"vault hit rate: 0.84 on " + days(8) + " to 0.50 on " + days(0) + ", 40% against its direction.\nRecommendation: vault hit rate stands: it moved 30% or more (and by at least 3, for a percent or a count) in only 0 of its 4 earlier weeks, so this move reads as a real change. Confidence: medium; checked: its 4 earlier weekly moves in the readings ledger.\n",
+			"offer coverage: 0.4 on " + days(8) + " to 0.2 on " + days(0) + ", 50% against its direction.\nRecommendation: rewrite offer coverage: it moved 30% or more (and by at least 3, for a percent or a count) in 3 of its 4 earlier weeks, so one week's move cannot show a change; read it over more cases or a longer window. Confidence: medium; checked: its 4 earlier weekly moves in the readings ledger.\n",
 		} {
 			if !strings.Contains(q.Description, want) {
 				t.Errorf("the question's body lacks %q:\n%s", want, q.Description)
