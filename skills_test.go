@@ -136,8 +136,8 @@ func TestSweepBuildsByDefault(t *testing.T) {
 	if !strings.Contains(body, "With no argument, run `sdlc sweep`.") {
 		t.Error("skills/sweep/SKILL.md: a bare /sdlc:sweep must run `sdlc sweep` with no -t")
 	}
-	if !strings.Contains(body, "Monitor") {
-		t.Error("skills/sweep/SKILL.md: the sweep runs in the background and a Monitor relays its lines to dk as they come")
+	if !strings.Contains(body, "Do not use a\nMonitor") {
+		t.Error("skills/sweep/SKILL.md: a background sdlc watch wakes the session on news; a Monitor also wakes it each time it expires")
 	}
 }
 
