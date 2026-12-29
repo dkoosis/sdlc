@@ -70,7 +70,7 @@ func closeMergedBeads(ctx context.Context, id string) (said []string, unclosed m
 		})
 	}
 	freeReopened(ctx, open)
-	said, kept, ok := closeMerged(ctx, merged, open)
+	said, kept, ok := closeMerged(ctx, merged, open, mergedWait) // a history took 7.3s on a loaded Mac
 	unclosed = map[string]bool{}
 	maps.Copy(unclosed, kept)
 	for i := range open { // one whose PR merged before those mergedPRs reads

@@ -80,7 +80,7 @@ esac`,
 		{"another repo's", pr{Number: 8, Body: "Closes: sdlc-x", Base: branchMain, MergedAt: at, URL: "https://github.com/o/cc/pull/8", Elsewhere: true}, "closed sdlc-x: cc#8 merged"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			said, unclosed, ok := closeMerged(t.Context(), []pr{tc.p}, []bead{{ID: "sdlc-x"}})
+			said, unclosed, ok := closeMerged(t.Context(), []pr{tc.p}, []bead{{ID: "sdlc-x"}}, sourceWait)
 			if want := []string{tc.want}; !ok || len(unclosed) > 0 || !slices.Equal(said, want) {
 				t.Errorf("closeMerged = %q, %v; want %q, true", said, ok, want)
 			}
@@ -153,16 +153,15 @@ func TestMergedReadsEachHaveTheirOwnWait(t *testing.T) {
 // A bead whose history bd does not give in time stays open though a PR that
 // closes it merged, said and kept from the build, as it may be reopened for
 // more work: a history took 7.3s on a loaded Mac (sdlc-da2v). The delay is
-// injected, and the wait shortened.
+// injected.
 func TestCloseMergedLeavesABeadWhoseHistoryIsUnread(t *testing.T) {
-	shorten(t, &sourceWait, time.Second)
 	bin := t.TempDir()
 	log := filepath.Join(bin, "log")
 	must(t, linkFake(bin, "bd", `echo "$*" >> "`+log+`"; [ "$1" = history ] && exec sleep 20; echo '[]'`))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	// merged in another repo, so its own report, not this one, reads its rating
 	p := pr{Number: 7, Base: branchMain, Body: "Closes: ex-r", MergedAt: time.Now(), Elsewhere: true, URL: "https://github.com/o/plugins/pull/7"}
-	said, unclosed, ok := closeMerged(t.Context(), []pr{p}, []bead{{ID: "ex-r"}})
+	said, unclosed, ok := closeMerged(t.Context(), []pr{p}, []bead{{ID: "ex-r"}}, time.Second)
 	if want := "ex-r stays open: whether it was reopened since plugins#7 merged: not read: bd history: no answer in 1s"; !slices.Equal(said, []string{want}) || !unclosed["ex-r"] || !ok {
 		t.Errorf("got %q, %v, %v; want %q", said, unclosed, ok, want)
 	}
@@ -170,5 +169,20 @@ func TestCloseMergedLeavesABeadWhoseHistoryIsUnread(t *testing.T) {
 	must(t, err)
 	if strings.Contains(string(calls), "close ") {
 		t.Errorf("the bead was closed:\n%s", calls)
+	}
+}
+
+// The sweep gives bd's history mergedWait, not the banner's sourceWait: one
+// slower than sourceWait is read, so the bead it shows reopened is neither
+// closed nor kept from the build (sdlc-da2v). The delay is injected.
+func TestSweepWaitsForSlowHistory(t *testing.T) {
+	shorten(t, &sourceWait, time.Second)
+	bin := t.TempDir()
+	must(t, linkFake(bin, "gh", `case "$1 $2" in "pr list") echo '[{"number":7,"baseRefName":"main","mergedAt":"2026-12-28T11:00:00Z","body":"Closes: ex-r"}]';; "pr view") echo '{"number":7,"baseRefName":"main"}';; *) echo '[]';; esac`))
+	must(t, linkFake(bin, "bd", `case "$1" in history) sleep 2; echo '[{"Issue":{"id":"ex-r","closed_at":"2026-12-28T12:00:00Z"}}]';; list) echo '[{"id":"ex-r","status":"open"}]';; *) echo '[]';; esac`))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Chdir(t.TempDir())
+	if said, unclosed, err := closeMergedBeads(t.Context(), ""); len(said) > 0 || len(unclosed) > 0 || err != nil {
+		t.Errorf("got %q, %v, %v; want the bead left to build", said, unclosed, err)
 	}
 }

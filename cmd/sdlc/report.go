@@ -326,7 +326,7 @@ func report(ctx context.Context, star link) (view, error) {
 	// a bead it closed, freed or set waiting is read again
 	freed := freeReopened(ctx, bs.open())
 	open := bs.open()
-	notes, unclosed, _ := closeMerged(ctx, g.merged, open)
+	notes, unclosed, _ := closeMerged(ctx, g.merged, open, sourceWait)
 	v.notes = notes
 	waiting := slices.ContainsFunc(open, func(b bead) bool { return unclosed[b.ID] && waitsFor(b) == "" })
 	if freed || waiting || slices.ContainsFunc(v.notes, func(n string) bool { return strings.HasPrefix(n, "closed ") }) {
