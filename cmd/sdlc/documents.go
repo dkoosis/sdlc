@@ -86,7 +86,7 @@ var (
 	docLink = regexp.MustCompile(`\]\(([^)\s]+)\)`)
 	// optionalFile is a file a document says only some repos hold: "in a
 	// repo with `docs/voice.md`", which may break across lines.
-	optionalFile = regexp.MustCompile("(?i)\\bin a\\s+repo\\s+with\\s+`([^`\n]+)`")
+	optionalFile = regexp.MustCompile("(?i)\\bin\\s+a\\s+repo\\s+with\\s+`([^`\n]+)`")
 	// ruleRef is a rule number; ruleDef its definition in a SPEC.
 	ruleRef = regexp.MustCompile(`\bR(\d+[a-z]?)\b`)
 	ruleDef = regexp.MustCompile(`\*\*R(\d+[a-z]?)\.\*\*`)
@@ -121,19 +121,20 @@ func deadReferences(dir string) dead {
 			d.unread = append(d.unread, fmt.Sprintf("%s: not read: %v", file, err))
 			continue
 		}
+		lines := strings.Split(string(data), "\n")
+		fenced := false
+		for n, line := range lines { // a fenced example is blanked, so nothing in it is read
+			fence := strings.HasPrefix(strings.TrimSpace(line), "```")
+			if fence || fenced {
+				lines[n] = ""
+			}
+			fenced = fenced != fence
+		}
 		optional := map[string]bool{}
-		for _, m := range optionalFile.FindAllStringSubmatch(string(data), -1) {
+		for _, m := range optionalFile.FindAllStringSubmatch(strings.Join(lines, "\n"), -1) {
 			optional[m[1]] = true
 		}
-		fenced := false
-		for n, line := range strings.Split(string(data), "\n") {
-			if strings.HasPrefix(strings.TrimSpace(line), "```") {
-				fenced = !fenced
-				continue
-			}
-			if fenced {
-				continue
-			}
+		for n, line := range lines {
 			for _, why := range lineDead(dir, file, line, optional, rules, model) {
 				d.found = append(d.found, fmt.Sprintf("%s:%d: %s", file, n+1, why))
 			}
