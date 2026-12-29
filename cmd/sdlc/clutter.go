@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -168,6 +169,13 @@ func (h Health) clearRepo(ctx context.Context, dir string) *clutterReport {
 			r.left = append(r.left, fmt.Sprintf("left worktree %s: locked (%s)", rel(w.path), w.reason))
 		}
 	}
+	// read once, and only for a worktree with work to ask about
+	beads := sync.OnceValues(func() ([]bead, error) {
+		if !exists(filepath.Join(dir, ".beads")) {
+			return nil, nil // no beads, so no build
+		}
+		return repoBeads(ctx, dir, false)
+	})
 	t.occupied = func(wt, branch string) bool {
 		if branch != "" && open[branch] {
 			return true // its PR is open: in progress
@@ -178,6 +186,18 @@ func (h Health) clearRepo(ctx context.Context, dir string) *clutterReport {
 			return true
 		}
 		if len(files) > 0 { // refs/wip is local: a save there is not GitHub
+			bs, err := beads()
+			if err != nil { // it may be being built: ask on a run that can tell
+				r.left = append(r.left, fmt.Sprintf("left worktree %s: beads not read: %s", rel(wt), oneLine(err.Error())))
+				return true
+			}
+			// a live claim: a sweep or a session is at work there
+			if i := slices.IndexFunc(bs, func(b bead) bool {
+				return strings.HasPrefix(branch, b.ID+"-") && b.Status == statusInProgress && claimLive(b, time.Now())
+			}); i >= 0 {
+				r.left = append(r.left, fmt.Sprintf("left worktree %s: %s is being built (claimed by %s)", rel(wt), bs[i].ID, bs[i].Assignee))
+				return true
+			}
 			r.kept = append(r.kept, keptItem{rel(wt), "worktree", len(files)})
 			return true
 		}
