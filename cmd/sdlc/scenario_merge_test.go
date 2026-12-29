@@ -220,6 +220,85 @@ func TestScenarioMergeKeepsBeadOverUntickedClause(t *testing.T) {
 	}
 }
 
+// A bead whose acceptance is reworded after its PR merged stays open, whether
+// the sweep reads the new words first or had noted the old ones, as mnemd's
+// friction log of dw-20ml tells: no box of the PR holds the new words
+// (sdlc-r0by). A list mark the rewording changes is no rewording.
+func TestScenarioSweepKeepsRewordedBead(t *testing.T) {
+	const met, owed, reworded = "the page loads.", "dk signs in.", "dk signs in on the live site, once."
+	for _, tc := range []struct {
+		name, acceptance, want string // want "" closes the bead
+		noted                  bool   // a sweep read the PR before the rewording
+	}{
+		{"reworded before a sweep", "- [ ] " + met + "\n- [ ] " + reworded, reworded, false},
+		{"reworded after a sweep noted it", "- [ ] " + met + "\n- [ ] " + reworded, reworded, true},
+		{"owed clause dropped after a sweep noted it", "- [ ] " + met, owed, true},
+		{"bullets changed", "• " + met + "\n• " + owed, owed, false},
+		{"a clause met, its bullet changed", "• " + met, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.bd("update", bead, "--acceptance", "- [ ] "+met+"\n- [ ] "+owed)
+			merged := pull(7, "What.\n\n- [x] "+met+"\n- [ ] "+owed+"\n\nCloses: "+bead+"\n")
+			w.write("gh/pr-view-7", merged)
+			w.write("gh/pr-list-merged", "["+merged+"]")
+			w.script("claude", noPlugins+`grep -q "^Build bead" && touch "$WORLD/built"`)
+			if tc.noted {
+				_, _ = w.sdlc("", "sweep")
+			}
+			w.bd("update", bead, "--acceptance", tc.acceptance)
+			for range 2 { // the second reads what the first noted
+				got, _ := w.sdlc("", "sweep")
+				show := w.bd("show", bead, "--json")
+				if tc.want == "" {
+					if !strings.Contains(show, `"status": "closed"`) {
+						t.Errorf("%s is open:\n%s", bead, got)
+					}
+					return
+				}
+				if !strings.Contains(got, "#7 merged, but "+bead+" stays open until this is true: "+tc.want+";") || strings.Contains(show, `"status": "closed"`) {
+					t.Errorf("want %s open until %q; got\n%s", bead, tc.want, got)
+				}
+				if !strings.Contains(show, `"waits_for": "`+tc.want+`"`) {
+					t.Errorf("waits_for is not %q:\n%s", tc.want, show)
+				}
+			}
+			if exists(filepath.Join(w.dir, "built")) {
+				t.Errorf("the sweep built %s, whose PR merged", bead)
+			}
+		})
+	}
+}
+
+// A bead labelled hold stays open though its merged PR ticks every clause,
+// at a sweep and at a merge, and closes once the label is off (sdlc-r0by).
+func TestScenarioMergedHeldBeadStaysOpen(t *testing.T) {
+	for _, args := range [][]string{{"sweep"}, {"merge", "7"}} {
+		t.Run(args[0], func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.bd("update", bead, "--acceptance", "- [ ] dk signs in.")
+			w.bd("label", "add", bead, "hold")
+			merged := pull(7, "What.\n\n- [x] dk signs in.\n\nCloses: "+bead+"\n")
+			w.branch()
+			w.git("push", "-q", "origin", "feat:main")
+			w.write("gh/pr-view-7", merged)
+			w.write("gh/pr-list-merged", "["+merged+"]")
+			w.script("claude", noPlugins)
+			closed := func() bool { return strings.Contains(w.bd("show", bead, "--json"), `"status": "closed"`) }
+			want := "#7 merged, but " + bead + " stays open, as it is labelled hold; once nothing holds it: bd label remove " + bead + " hold, and sdlc then closes it\n"
+			if got, _ := w.sdlc("", args...); !strings.Contains(got, want) || closed() {
+				t.Errorf("want %s open and\n%s\ngot\n%s", bead, want, got)
+			}
+			w.bd("label", "remove", bead, "hold")
+			if got, _ := w.sdlc("", "sweep"); !strings.Contains(got, "closed "+bead+": #7 merged") || !closed() {
+				t.Errorf("%s is not closed once its hold is off:\n%s", bead, got)
+			}
+		})
+	}
+}
+
 // blockedBead leaves bead open behind an open blocker, or over an open child,
 // and gives the line sdlc says of it once PR 7, which closes it, merges. in
 // is bd's flags for a bead held in another repo.

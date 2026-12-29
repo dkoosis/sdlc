@@ -514,9 +514,9 @@ func linesDkReads(b bead) string {
 func acceptance(b bead) []string {
 	var cs []string
 	for c := range strings.SplitSeq(b.Acceptance, "\n") {
-		c = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(c), "- "))
-		for _, box := range []string{"[ ] ", "[x] ", "[X] "} {
-			c = strings.TrimSpace(strings.TrimPrefix(c, box))
+		c = strings.TrimSpace(c)
+		for _, mark := range []string{"- ", "* ", "• ", "[ ] ", "[x] ", "[X] "} {
+			c = strings.TrimSpace(strings.TrimPrefix(c, mark))
 		}
 		if c != "" {
 			cs = append(cs, c)

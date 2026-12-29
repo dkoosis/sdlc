@@ -47,11 +47,15 @@ func standsFor(box string, clauses []string) string {
 }
 
 // unticked is each acceptance clause of b that an unticked box of a PR's body
-// stands for. others is the clauses of the other beads the PR closes: a box
-// that stands for a longer one of those is that bead's, and leaves b's own
-// clause ticked when a ticked box stands for it. A clause two beads share
-// word for word, ticked once and unticked once, is unticked for both, as the
-// body does not say whose box is whose.
+// stands for, or that the body lacks, as one reworded or added since the PR
+// was written: no box of it says that clause is met (sdlc-r0by). A clause the
+// body gives outside a box counts as met, as checkBody takes it so; a Replay
+// or Golden line names a command or a file, and is none. others is the
+// clauses of the other beads the PR closes: a box that stands for a longer
+// one of those is that bead's, and leaves b's own clause ticked when a ticked
+// box stands for it. A clause two beads share word for word, ticked once and
+// unticked once, is unticked for both, as the body does not say whose box is
+// whose.
 func unticked(body string, b bead, others []string) []string {
 	mine := acceptance(b)
 	all := slices.Concat(mine, others)
@@ -66,6 +70,11 @@ func unticked(body string, b bead, others []string) []string {
 			continue
 		}
 		left = append(left, c)
+	}
+	for _, c := range mine {
+		if !strings.Contains(body, c) && !slices.Contains(left, c) && !replayLine.MatchString(c) && !goldenLine.MatchString(c) {
+			left = append(left, c)
+		}
 	}
 	return left
 }
@@ -126,7 +135,8 @@ func waitsFor(b bead) string {
 	return s
 }
 
-// unmet is why a merged PR's bead stays open: a clause the PR left unticked.
+// unmet is why a merged PR's bead stays open: a clause the PR left unticked,
+// or the bead's hold label.
 type unmet struct{ line string }
 
 func (u unmet) Error() string { return u.line }
@@ -139,6 +149,16 @@ func staysUntil(dir, id, waits string) string {
 		args = append(args, "-C", dir)
 	}
 	return id + " stays open until this is true: " + waits + "; then close it: " + shellWords(append(args, "close", id))
+}
+
+// staysHeld says that bead id, held by bd in dir, "" for this checkout, is
+// labelled hold, and the step after which sdlc closes it.
+func staysHeld(dir, id string) string {
+	args := []string{"bd"}
+	if dir != "" {
+		args = append(args, "-C", dir)
+	}
+	return id + " stays open, as it is labelled " + hold + "; once nothing holds it: " + shellWords(append(args, "label", "remove", id, hold)) + ", and sdlc then closes it"
 }
 
 // tickedTests is each test a ticked clause of body names in backticks,

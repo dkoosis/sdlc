@@ -69,6 +69,7 @@ func TestCloseMergedClosesOpenBead(t *testing.T) {
 esac`,
 		"bd": `case "$1" in
 history) echo '[]';;
+show) echo '[{"id":"sdlc-x"}]';;
 esac`,
 	})
 	at := time.Now().Add(-time.Hour)
