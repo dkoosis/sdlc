@@ -99,12 +99,14 @@ once you have read that behaviour.
 | P3 | worth a line, not a block | an error is wrapped without the command's output, so the message says less than it could |
 
 One finding of severity `dk` leaves the PR for dk, and is the one finding
-that is not a defect. Print it only for a reason he could check: the change
-turns on his priorities, sends a person a message, adds lasting work he did
-not ask for, reverses a decision he recorded (`mnemd recall`), changes what
-he pays or a security posture, or cannot be undone. A choice he has not
-ruled on is not a reason by itself. Its title is that reason in a few words. A file
-or path is never the reason: a Makefile or CI change is reviewed like code.
+that is not a defect. Print it only when the change turns on one of the four
+kinds of decision that are his, and name it in `kind`: `priorities`, his own;
+`money`, what he pays; `person`, a message sent to a person; or `addition`,
+lasting work he did not ask for (a new model, dependency, port, service or
+cost). Its title is the reason, one he could check, in a few words. Every other
+design choice is the builder's to settle: `dk` with no such `kind` is read as a
+P2. A file or path is never the reason: a Makefile or CI change is reviewed
+like code.
 
 A defect on a path no test reaches (`snipe tests`) is one step more
 severe: a P2 becomes a P1.
@@ -138,7 +140,7 @@ Print only this, as your last message: one JSON object a line, nothing
 before or after, no code fence. `path` is from the repo root, `line` is in
 HEAD's file, `title` is the defect in a few words, and `body` is its
 trigger, what goes wrong and the line quoted. A finding proved in a scratch copy
-adds `failing`. A clause's line copies the
+adds `failing`, and one of severity `dk` adds `kind`. A clause's line copies the
 clause word for word; `proof` names the test, output or line that shows
 it, or what is missing; `tests` is `fit`, or `under:`, `over:` or `low:` and why.
 A clause no test could check, such as a doc's wording, is `fit`; any other

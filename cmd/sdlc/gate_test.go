@@ -113,7 +113,7 @@ func TestScenarioGate(t *testing.T) {
 		w.write("gh/pr-view-7", view)
 		w.write("gh/threads", strings.Replace(fmt.Sprintf(thread, finder), "P2 · a wrong sum", "dk · it reverses a decision he made", 1))
 		got, err := merge(w)
-		if err == nil || !strings.Contains(got, "it waits for dk: "+why+"; once he says go: sdlc merge 7 --dk '<his words>'") {
+		if err == nil || !strings.Contains(got, "it waits for dk: "+why+"; ask dk in one line, and once he says go: sdlc merge 7 --dk '<his words>'") {
 			t.Fatalf("merged a PR left for dk, or the refusal does not name the command that clears it: %v\n%s", err, got)
 		}
 		last(t, w, "aaa", "failure "+golden[4])
@@ -145,7 +145,7 @@ func TestScenarioGate(t *testing.T) {
 		view := strings.Replace(fmt.Sprintf(medium, "bbb", reviewed), "{", `{"author":{"login":"dkoosis"},`, 1)
 		w.write("gh/pr-view-7", view)
 		w.write("gh/threads", strings.Replace(strings.Replace(fmt.Sprintf(thread, replier), "P2 · a wrong sum", "dk · it reverses a decision he made", 1), `"isResolved":false`, `"isResolved":true`, 1))
-		if got, err := merge(w); err == nil || !strings.Contains(got, "once he says go: sdlc merge 7 --dk") {
+		if got, err := merge(w); err == nil || !strings.Contains(got, "ask dk in one line, and once he says go: sdlc merge 7 --dk") {
 			t.Fatalf("a resolved thread cleared the wait for dk, or the refusal names no release:\n%v\n%s", err, got)
 		}
 		w.write("gh/pr-view-7", strings.Replace(view, `"reviews":`, `"comments":[{"author":{"login":"dkoosis"},"body":"dk said go on cmd/x.go it reverses a decision he made: ship it"}],"reviews":`, 1))
@@ -165,7 +165,7 @@ func TestScenarioGate(t *testing.T) {
 		}
 		w.write("gh/pr-view-7", body(two))
 		got, err := merge(w)
-		on := regexp.MustCompile(`it waits for dk: Makefile it costs more; ci.yml it opens a secret; once he says go: sdlc merge 7 --dk '<his words>' --on (\w+)`).FindStringSubmatch(got)
+		on := regexp.MustCompile(`it waits for dk: Makefile it costs more; ci.yml it opens a secret; ask dk in one line, and once he says go: sdlc merge 7 --dk '<his words>' --on (\w+)`).FindStringSubmatch(got)
 		if err == nil || on == nil {
 			t.Fatalf("the refusal does not name both reasons for dk and the command that answers them:\n%v\n%s", err, got)
 		}

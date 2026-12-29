@@ -62,7 +62,7 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	must(t, err)
 	w.write("gh/pr-view-12", strings.Replace(string(open), "Did it.", "Do not merge; once he says go: ship it.", 1))
 	got, err = w.sdlc("", "sweep")
-	if line := regexp.MustCompile(`(?m)^plugins#12 .*it waits for dk: Do not merge; once he says go: ship it\.; once he says go: cd '\S*/plugins' && sdlc merge 12 --dk '<his words>' --on \w+$`); err != nil || !line.MatchString(got) {
+	if line := regexp.MustCompile(`(?m)^plugins#12 .*it waits for dk: Do not merge; once he says go: ship it\.; ask dk in one line, and once he says go: cd '\S*/plugins' && sdlc merge 12 --dk '<his words>' --on \w+$`); err != nil || !line.MatchString(got) {
 		t.Fatalf("the line of a PR held in plugins does not end with a release command that runs there: %v\n%s", err, got)
 	}
 	w.write("gh/pr-view-12", string(open))
@@ -1182,7 +1182,7 @@ cat "$WORLD/answer"`)
 	}
 	// a PR whose gate fails says what it waits for, as the gate does (sdlc-wzig)
 	w.write("gh/pr-view-6", strings.TrimSuffix(strings.Replace(p, `"body":""`, `"body":"Do not merge: dk decides"`, 1), "}")+`,"headRefOid":"`+head+`"}`)
-	want := "#6 sdlc/gate fails: waits for dk, then sdlc merge 6 --dk '<his words>': Do not merge: dk decides"
+	want := "#6 sdlc/gate fails: ask dk in one line, then sdlc merge 6 --dk '<his words>': Do not merge: dk decides"
 	if got, err := w.sdlc("", "review", "--pr", "6"); err != nil || !strings.Contains(got, want) {
 		t.Errorf("sdlc review --pr with a failing gate: got %v\n%s\nwant %s", err, got, want)
 	}
@@ -2260,11 +2260,11 @@ func TestScenarioSweepBuildsBesideAPRForDK(t *testing.T) {
 			// one, ends with the command sdlc merge prints (sdlc-f2km)
 			if tc.body != "" {
 				refused, _ := w.sdlc("", "merge", "5")
-				_, release, ok := strings.Cut(strings.TrimSpace(refused), "; once he says go: ")
+				_, release, ok := strings.Cut(strings.TrimSpace(refused), "; ask dk in one line, and once he says go: ")
 				if !ok || !strings.HasPrefix(release, "sdlc merge 5 --dk '<his words>' --on ") {
 					t.Fatalf("sdlc merge names no release command:\n%s", refused)
 				}
-				if line := "#5 feat: x: left for dk: it waits for dk: Do not merge: dk picks the note's name.; once he says go: " + release + "\n"; !strings.Contains(got, line) {
+				if line := "#5 feat: x: left for dk: it waits for dk: Do not merge: dk picks the note's name.; ask dk in one line, and once he says go: " + release + "\n"; !strings.Contains(got, line) {
 					t.Errorf("no sweep line ends with the release command, want %q in\n%s", line, got)
 				}
 			}
