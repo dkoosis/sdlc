@@ -323,16 +323,12 @@ func report(ctx context.Context, star link) (view, error) {
 		return v, listErr
 	}
 	// the tidy-up a merge on GitHub needs, before the beads are counted;
-	// a bead it closed, freed or set waiting is read again
+	// they are read again when it may have changed one
 	freed := freeReopened(ctx, bs.open())
 	open := bs.open()
 	notes, unclosed, _ := closeMerged(ctx, g.merged, open, sourceWait)
 	v.notes = notes
-	waiting := slices.ContainsFunc(open, func(b bead) bool { // its wait is new, or reworded since
-		w := waitsFor(b)
-		return unclosed[b.ID] && (w == "" || !slices.ContainsFunc(notes, func(n string) bool { return strings.Contains(n, b.ID+" stays open until this is true: "+w+";") }))
-	})
-	if freed || waiting || slices.ContainsFunc(v.notes, func(n string) bool { return strings.HasPrefix(n, "closed ") }) {
+	if freed || len(notes) > 0 { // each bead closed or set waiting has its note
 		if bs, err = readBeads(ctx); err != nil {
 			return v, err
 		}

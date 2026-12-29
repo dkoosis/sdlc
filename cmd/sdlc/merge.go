@@ -90,15 +90,11 @@ func decisions(body string) (open, all []string) {
 	return open, all
 }
 
-// dkLabelled is the reason a PR labelled dkReads waits for dk when its body
-// no longer has the line that earned the label.
-const dkLabelled = "it is labelled " + dkReads
-
 // forDK is the reason a review or the PR's builder gave for dk to judge the
 // PR before it merges, or "" when none did or dk has said go (dkSaid): a body
 // that opens with a do-not-merge line (holdLine) or has an unticked line that
-// marks a decision as his (decisions), the label dkReads, a review thread of
-// severity dk, resolved or not, or a pre-push finding of severity dk in the body.
+// marks a decision as his (decisions), a review thread of severity dk,
+// resolved or not, or a pre-push finding of severity dk in the body.
 func (p pr) forDK(threads []thread) string {
 	if w := p.dkWaits(threads); len(w) > 0 {
 		return w[0]
@@ -108,19 +104,14 @@ func (p pr) forDK(threads []thread) string {
 
 // dkWaits is each reason forDK reads that dk has not said go on: the body's
 // hold line (holdLine), each decision its builder marked as his (decisions),
-// then each finding for dk. The label dkReads is a reason only when the body
-// has neither line and dk has said go on nothing, so a body rewritten without
-// its line still waits.
+// then each finding for dk.
 func (p pr) dkWaits(threads []thread) []string {
 	var reasons []string
 	if line := holdLine(p.Body); line != "" {
 		reasons = append(reasons, line)
 	}
-	open, all := decisions(p.Body)
+	open, _ := decisions(p.Body)
 	reasons = append(reasons, open...)
-	if len(reasons) == 0 && len(all) == 0 && slices.ContainsFunc(p.Labels, func(l label) bool { return l.Name == dkReads }) && len(p.goes()) == 0 {
-		reasons = append(reasons, dkLabelled)
-	}
 	for _, t := range threads {
 		if why := t.forDK(); why != "" { // resolving its thread is not his go: only dkSaid is
 			reasons = append(reasons, why)

@@ -72,7 +72,7 @@ echo '[{"name":"check","bucket":"pass"}]'; exit 0;; esac
 // read says why; it builds its bead each time, and sdlc watch relays the line (sdlc-6phd).
 // In a person's repo it reads no budget and says nothing of one (sdlc-0lod).
 func TestScenarioSweepStartSaysActionsBudget(t *testing.T) {
-	const why = "GitHub Actions budget not read (GitHub shows it only to an organization's admin, never for a person's repo): "
+	const why = "GitHub Actions budget not read (GitHub shows it only to an organization's admin): "
 	for name, tc := range map[string]struct {
 		budgets, usage, gh string // gh runs before the fake
 		want               string // "" for no line

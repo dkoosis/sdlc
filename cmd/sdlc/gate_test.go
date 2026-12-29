@@ -204,11 +204,10 @@ func TestScenarioGate(t *testing.T) {
 	})
 	// an unticked line by which the builder marks a decision as dk's holds the
 	// PR, in the template's box or an acceptance clause, until his words on it
-	// are recorded or it is ticked; the label ship put on the PR holds it when
-	// a later body drops the line (sdlc-765w)
+	// are recorded or it is ticked (sdlc-765w); once the builder deletes the
+	// line, the label ship put on the PR for it holds nothing (sdlc-l5uc)
 	t.Run("a decision the builder marked as dk's", func(t *testing.T) {
 		const box, line = "x\n\n> [!IMPORTANT]\n> **dk decides:** keep the split? I would.\r\n", "dk decides: keep the split? I would."
-		const labelled = `"labels":[{"name":"dk-reads"}],`
 		said := func(why string) string {
 			return `"comments":[{"author":{"login":"dkoosis"},"body":"dk said go on ` + why + `: yes"}],`
 		}
@@ -216,13 +215,12 @@ func TestScenarioGate(t *testing.T) {
 		for _, c := range []struct{ name, body, more, why string }{
 			{"the box", box, "", line},
 			{"an unticked clause", "- [ ] dk decides the name first.\n", "", "dk decides the name first."},
-			{"his go on another line", box, labelled + said("dk decides: the name."), line},
+			{"his go on another line", box, said("dk decides: the name."), line},
 			{"his go on a longer line that begins the same", "dk decides: release\ndk decides: release: which date?\n", said("dk decides: release: which date?"), "dk decides: release"},
 			{"his go on a longer line since ticked", "- [ ] dk decides: release\n- [x] dk decides: release: which date?\n", said("dk decides: release: which date?"), "dk decides: release"},
-			{"a label whose line is gone", "x", labelled, dkLabelled},
-			{"his go", box, labelled + said(line), ""},
-			{"a ticked clause", "- [x] dk decides the name first.\n", labelled, ""},
-			{"a label whose line went after his go", "x", labelled + said(line), ""},
+			{"a label whose line is gone", "x", `"labels":[{"name":"dk-reads"}],`, ""},
+			{"his go", box, said(line), ""},
+			{"a ticked clause", "- [x] dk decides the name first.\n", "", ""},
 			{"nothing to decide", "> dk decides: nothing new.\n", "", ""},
 			{"prose", "The rows stay until\ndk decides on them.\n", "", ""},
 		} {

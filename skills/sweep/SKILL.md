@@ -5,17 +5,18 @@ model: sonnet
 description: Merges every open PR sdlc allows, then builds ready beads. sdlc merge decides which PRs merge, and the report gives one line per bead. Use when dk says sweep, clear the PRs, or make progress on the open beads.
 ---
 
-With no argument, run `sdlc sweep`. With a time (`/sdlc:sweep 30m`, or
-"sweep for two hours"), run `sdlc sweep -t <time>`; `/sdlc:sweep 0` runs
-`sdlc sweep -t 0`, which merges PRs and builds nothing. The time, two hours
-by default, is the longest it goes on with no PR merged: each merge starts it
-again, so a sweep that lands work runs until no bead is left. It works from
-a worktree of its own, so start it in any checkout of the repo, one with
-uncommitted or untracked files too.
+With no argument, run `sdlc sweep`. When dk states a time
+(`/sdlc:sweep 30m`, or "sweep for two hours"), run
+`sdlc sweep --within <time>`: it starts no bead past that time, whatever
+merges, and you do not start it again. `/sdlc:sweep 0` runs
+`sdlc sweep -t 0`, which merges PRs and builds nothing. `-t`, two hours by
+default, is the longest it goes on with no PR merged: each merge starts it
+again. The sweep works from a worktree of its own, so start it in any
+checkout of the repo, one with uncommitted or untracked files too.
 
 Run it in the background, detached from the Bash tool, with an ordinary
 Bash call that returns at once. The tool's own background runs end at two
-hours at most, and a builder may run past the sweep's `-t` by up to
+hours at most, and a builder may run past the sweep's time by up to
 `--minutes`, and 30 minutes more to ship what it left, so such a run
 would kill it mid-build:
 
@@ -58,10 +59,10 @@ nothing.
 
 Each time the watch ends, in one step read what it printed and run it again
 the same way, then relay the news. It keeps its place in `<path>.watch`, so
-it repeats nothing and misses nothing. Do not run it again once it has
-printed `sweep exited:`, or when it exits with an error or prints nothing:
-then read the output file for why. When the Bash tool stopped it at two
+it repeats nothing and misses nothing. When the Bash tool stopped it at two
 hours, with the sweep still running, run it again and write nothing.
+Otherwise, do not run it again once it has printed `sweep exited:`, or when
+it exits with an error or prints nothing: read the output file for why.
 
 Quitting the session may stop the sweep too, as it ends on a hangup. To stop
 it, run `pkill -TERM -P <pid>` with the pid printed at its start: it stops

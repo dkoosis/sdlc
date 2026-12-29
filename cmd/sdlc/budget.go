@@ -81,7 +81,7 @@ func budgetLine(ctx context.Context) string {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded) && err != nil:
 		return fmt.Sprintf("GitHub Actions budget not read: GitHub did not answer in %s\n", 2*sourceWait)
 	case err != nil:
-		return "GitHub Actions budget not read (GitHub shows it only to an organization's admin, never for a person's repo): " + oneLine(err.Error()) + "\n"
+		return "GitHub Actions budget not read (GitHub shows it only to an organization's admin): " + oneLine(err.Error()) + "\n"
 	case limit <= 0 || spent < budgetNear*limit-0.005: // as actionsSpent
 		return ""
 	}
