@@ -633,6 +633,61 @@ func TestScenarioHealthArete(t *testing.T) {
 // TestScenarioHealthFailsSafe: with no origin, a failed fetch, a locked
 // worktree or a remote that refuses the delete, the clutter check leaves the
 // item whole and its line says why.
+// TestScenarioHealthCompactsBeads runs sdlc health over two repos with beads,
+// neither changed: a compaction that fails is named in the health log, and
+// the next repo's runs against the real bd, which deletes no bead. A dry run
+// compacts nothing.
+func TestScenarioHealthCompactsBeads(t *testing.T) {
+	w := newWorld(t)
+	w.script("gh", healthGh)
+	bd, err := exec.LookPath("bd")
+	must(t, err)
+	// a's compaction fails as a broken store's would; every other call is the real bd's
+	w.script("bd", `case "$*" in
+*gc*) echo "$*" >>"`+w.dir+`/gc.log"; case "$*" in *"/dk/a "*) echo "store is broken" >&2; exit 1;; esac;;
+esac
+exec `+bd+` "$@"
+`)
+	root := w.dir + "/projects"
+	w.must(w.dir, "mkdir", "-p", root+"/dk/a/.beads")
+	w.must(root+"/dk/a", "git", "init", "-q", "-b", "main")
+	w.must(w.dir, "cp", "-R", w.work, root+"/dk/b")
+	b := root + "/dk/b"
+	done := strings.TrimSpace(w.must(b, "bd", "create", "--silent", "long done"))
+	w.must(b, "bd", "close", done)
+	before := w.must(b, "bd", "list", "--all", "--limit", "0", "--json")
+	health := func(args ...string) string {
+		t.Helper()
+		out, err := w.run(w.work, "", sdlcBin, append([]string{"health", "--root", root}, args...)...)
+		if err != nil {
+			t.Fatalf("sdlc health: %v\n%s", err, out)
+		}
+		return out
+	}
+	health("--dry-run")
+	if exists(w.dir + "/gc.log") {
+		t.Fatal("a dry run compacted")
+	}
+	out := health()
+	if !strings.Contains(out, "dk/a: beads not compacted: ") || !strings.Contains(out, "store is broken") || strings.Contains(out, "dk/b: beads not compacted") {
+		t.Errorf("health said:\n%s", out)
+	}
+	logged, err := os.ReadFile(w.dir + "/state/sdlc/health/log.tsv")
+	if err != nil || !strings.Contains(string(logged), "beads not compacted: ") {
+		t.Errorf("health log (%v):\n%s", err, logged)
+	}
+	gcs, err := os.ReadFile(w.dir + "/gc.log")
+	must(t, err)
+	for _, dir := range []string{"/dk/a", "/dk/b"} {
+		if !strings.Contains(string(gcs), dir+" --sandbox gc --skip-decay --full --force\n") {
+			t.Errorf("no compaction of %s in:\n%s", dir, gcs)
+		}
+	}
+	if after := w.must(b, "bd", "list", "--all", "--limit", "0", "--json"); after != before {
+		t.Errorf("beads changed:\n%s\nwas:\n%s", after, before)
+	}
+}
+
 func TestScenarioHealthFailsSafe(t *testing.T) {
 	w := newWorld(t)
 	w.script("gh", healthGh)
