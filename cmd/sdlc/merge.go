@@ -158,7 +158,7 @@ func (p pr) unsaid(reasons []string) []string {
 		}
 		went[longest] = true
 	}
-	return slices.DeleteFunc(slices.Clone(reasons), func(why string) bool { return went[why] })
+	return slices.DeleteFunc(reasons, func(why string) bool { return went[why] })
 }
 
 // decidedBody is p's body with the box of each decision dk has said go on

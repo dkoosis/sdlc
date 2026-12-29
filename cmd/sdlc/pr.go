@@ -16,7 +16,6 @@ import (
 	"time"
 )
 
-// label is a label on a PR.
 type label struct {
 	Name string `json:"name"`
 }
