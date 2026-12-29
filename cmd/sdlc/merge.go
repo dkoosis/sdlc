@@ -75,19 +75,19 @@ var dkDecides = regexp.MustCompile(`(?i)^(?:[-+] )?(?:\[([ x])\]\s*(dk decides\b
 var dkNothing = regexp.MustCompile(`(?i)^dk decides:?\s*nothing\b`)
 
 // decisions is each line of a PR body that marks a decision as dk's and is
-// not ticked (dkDecides), and whether the body has any such line, ticked or not.
-func decisions(body string) (open []string, marked bool) {
+// not ticked (dkDecides), and all such lines, the ticked ones too.
+func decisions(body string) (open, all []string) {
 	for l := range strings.SplitSeq(body, "\n") {
 		m := dkDecides.FindStringSubmatch(unmarked(l))
 		if len(m) != 4 || dkNothing.MatchString(m[2]+m[3]) {
 			continue
 		}
-		marked = true
+		all = append(all, m[2]+m[3])
 		if !strings.EqualFold(m[1], "x") {
 			open = append(open, m[2]+m[3])
 		}
 	}
-	return open, marked
+	return open, all
 }
 
 // dkLabelled is the reason a PR labelled dkReads waits for dk when its body
@@ -116,9 +116,9 @@ func (p pr) dkWaits(threads []thread) []string {
 	if line := holdLine(p.Body); line != "" {
 		reasons = append(reasons, line)
 	}
-	open, marked := decisions(p.Body)
+	open, all := decisions(p.Body)
 	reasons = append(reasons, open...)
-	if len(reasons) == 0 && !marked && slices.ContainsFunc(p.Labels, func(l label) bool { return l.Name == dkReads }) && len(p.goes()) == 0 {
+	if len(reasons) == 0 && len(all) == 0 && slices.ContainsFunc(p.Labels, func(l label) bool { return l.Name == dkReads }) && len(p.goes()) == 0 {
 		reasons = append(reasons, dkLabelled)
 	}
 	for _, t := range threads {
@@ -146,12 +146,15 @@ func (p pr) goes() []string {
 }
 
 // unsaid is each of reasons that dk has not said go on. One reason may begin
-// another, so a go counts for the longest it names, and for no other.
+// another, so a go counts for the longest it names, a decision since ticked
+// included, and for no other.
 func (p pr) unsaid(reasons []string) []string {
+	_, all := decisions(p.Body)
+	all = append(all, reasons...)
 	went := map[string]bool{}
 	for _, on := range p.goes() {
 		longest := ""
-		for _, why := range reasons {
+		for _, why := range all {
 			if len(why) > len(longest) && strings.HasPrefix(on, why+": ") {
 				longest = why
 			}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -153,19 +154,35 @@ func TestScenarioMerge(t *testing.T) {
 }
 
 // A clause that is dk's to decide is true once his go on it is recorded, so
-// the merge closes the bead though its box is unticked (sdlc-765w).
+// the bead closes though its box is unticked: on sdlc merge, and on the
+// report after a merge on GitHub, in an organization's repo, where only the
+// PR's author names him (sdlc-765w).
 func TestScenarioMergeClosesBeadOverDecidedClause(t *testing.T) {
 	const clause = "dk decides the name first."
-	w := newWorld(t)
-	_, bead := w.epic()
-	w.bd("update", bead, "--acceptance", clause)
-	w.branch()
-	w.git("push", "-q", "origin", "feat:main")
-	w.write("gh/pr-view-7", strings.Replace(pull(7, "- [ ] "+clause+"\n\nCloses: "+bead+"\n"), "{",
-		`{"author":{"login":"dkoosis"},"comments":[{"author":{"login":"dkoosis"},"body":"`+dkSaid+clause+`: call it x"}],`, 1))
-	got, err := w.sdlc("", "merge", "7")
-	if err != nil || strings.Contains(got, "stays open") || !strings.Contains(w.bd("show", bead, "--json"), `"status": "closed"`) {
-		t.Errorf("dk's go on the clause did not close %s: %v\n%s", bead, err, got)
+	for _, how := range []string{"merge", "report"} {
+		t.Run(how, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.bd("update", bead, "--acceptance", clause)
+			w.branch()
+			w.git("push", "-q", "origin", "feat:main")
+			view := strings.Replace(pull(7, "- [ ] "+clause+"\n\nCloses: "+bead+"\n"), "{",
+				`{"url":"https://github.com/acme/r/pull/7","author":{"login":"dkoosis"},"comments":[{"author":{"login":"dkoosis"},"body":"`+dkSaid+clause+`: call it x"}],`, 1)
+			w.write("gh/pr-view-7", view)
+			args := []string{"merge", "7"}
+			if how == "report" {
+				args = nil
+				w.write("gh/pr-list-merged", "["+view+"]")
+			}
+			got, err := w.sdlc("", args...)
+			if strings.Contains(got, "stays open") || !strings.Contains(w.bd("show", bead, "--json"), `"status": "closed"`) {
+				t.Errorf("dk's go on the clause did not close %s: %v\n%s", bead, err, got)
+			}
+			// the fake gives every field, asked for or not
+			if !regexp.MustCompile(`(?m)^pr view 7 --json \S*\bauthor\b`).MatchString(w.calls()) {
+				t.Errorf("the PR's author was not asked for; calls:\n%s", w.calls())
+			}
+		})
 	}
 }
 

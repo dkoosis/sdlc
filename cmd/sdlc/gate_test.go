@@ -218,6 +218,7 @@ func TestScenarioGate(t *testing.T) {
 			{"an unticked clause", "- [ ] dk decides the name first.\n", "", "dk decides the name first."},
 			{"his go on another line", box, labelled + said("dk decides: the name."), line},
 			{"his go on a longer line that begins the same", "dk decides: release\ndk decides: release: which date?\n", said("dk decides: release: which date?"), "dk decides: release"},
+			{"his go on a longer line since ticked", "- [ ] dk decides: release\n- [x] dk decides: release: which date?\n", said("dk decides: release: which date?"), "dk decides: release"},
 			{"a label whose line is gone", "x", labelled, dkLabelled},
 			{"his go", box, labelled + said(line), ""},
 			{"a ticked clause", "- [x] dk decides the name first.\n", labelled, ""},
