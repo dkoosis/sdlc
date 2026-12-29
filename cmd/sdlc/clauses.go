@@ -99,6 +99,10 @@ func othersClauses(ctx context.Context, p pr, id string) []string {
 // sweep reads (mergedPRs).
 const waitsKey = "waits_for"
 
+// heldWait is what waitsKey holds for a bead whose merged PR ticks every
+// clause while the bead is labelled hold.
+const heldWait = "the bead is no longer labelled " + hold
+
 // waitsSince is the bead metadata that dates waitsKey: a bead closed since
 // and open again is in another round (freeReopened).
 const waitsSince = "waits_since"
@@ -149,16 +153,6 @@ func staysUntil(dir, id, waits string) string {
 		args = append(args, "-C", dir)
 	}
 	return id + " stays open until this is true: " + waits + "; then close it: " + shellWords(append(args, "close", id))
-}
-
-// staysHeld says that bead id, held by bd in dir, "" for this checkout, is
-// labelled hold, and the step after which sdlc closes it.
-func staysHeld(dir, id string) string {
-	args := []string{"bd"}
-	if dir != "" {
-		args = append(args, "-C", dir)
-	}
-	return id + " stays open, as it is labelled " + hold + "; once nothing holds it: " + shellWords(append(args, "label", "remove", id, hold)) + ", and sdlc then closes it"
 }
 
 // tickedTests is each test a ticked clause of body names in backticks,

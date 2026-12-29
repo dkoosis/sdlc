@@ -795,9 +795,9 @@ var notHere = regexp.MustCompile(`no issue found matching|no beads database foun
 // works when the clause comes true. A newer PR that leaves the same clause
 // ends its claim too, with no second comment. Once p's wait is recorded, p
 // never closes the bead, however its acceptance is reworded since: the wait
-// takes the new words (sdlc-r0by). A bead labelled hold stays open too, with
-// nothing changed on it. dk's questions under it are closed that
-// once too: a later one his go on p did not answer.
+// takes the new words (sdlc-r0by). A bead labelled hold waits in the same way
+// (heldWait), but p closes it once the label is off. dk's questions under it
+// are closed that once too: a later one his go on p did not answer.
 func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, holder string, err error) {
 	bd := func(args ...string) (string, error) {
 		if dir != "" {
@@ -819,8 +819,8 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 	}
 	b := bs[0]
 	waits, claimant := strings.Join(unticked(p.Body, b, othersClauses(ctx, p, id)), "; "), b.Assignee
-	was := waitsFor(b)
-	if was != "" && b.Metadata[waitsPR] == p.name() {
+	held, was := slices.Contains(b.Labels, hold), waitsFor(b)
+	if was != "" && b.Metadata[waitsPR] == p.name() && (waits != "" || held || was != heldWait) {
 		waits = cmp.Or(waits, was)
 		if waits != was {
 			if _, err := bd("update", id, "--set-metadata", waitsKey+"="+waits); err != nil {
@@ -829,10 +829,11 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 		}
 		return nil, "", unmet{p.ref() + " merged, but " + staysUntil(dir, id, waits)}
 	}
-	noted := waits != "" && waits == was // whether the bead's comments hold the clause already
-	if waits == "" && slices.Contains(b.Labels, hold) {
-		return nil, "", unmet{p.ref() + " merged, but " + staysHeld(dir, id)}
+	how := "with this unticked"
+	if waits == "" && held {
+		waits, how = heldWait, "before this was true"
 	}
+	noted := waits != "" && waits == was // whether the bead's comments hold the clause already
 	if p.dkWent() {
 		out, err := bd("list", "--parent", id, "--label", "needs-dk", "--json")
 		if err != nil {
@@ -844,7 +845,7 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 		}
 		for i := range under {
 			q := &under[i]
-			if q.Status == statusClosed || slices.Contains(q.Labels, hold) {
+			if q.Status == statusClosed {
 				continue
 			}
 			if _, err := bd("close", q.ID, "--reason", "closed with "+id+": "+p.ref()+" merged on dk's go"); err != nil {
@@ -854,7 +855,7 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 		}
 	}
 	if waits != "" {
-		note := p.name() + " merged with this unticked, so the bead stays open: " + waits + "\n\nClose the bead once that is true. No sweep builds it meanwhile; to have one build it again, close it and reopen it."
+		note := p.name() + " merged " + how + ", so the bead stays open: " + waits + "\n\nClose the bead once that is true. No sweep builds it meanwhile; to have one build it again, close it and reopen it."
 		if !noted { // or a pass whose update below failed left it
 			out, err := bd("comments", id, "--json")
 			if err != nil {
