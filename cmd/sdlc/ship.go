@@ -303,9 +303,9 @@ func labelForDK(ctx context.Context, branch, body string) string {
 		_, err = command(ctx, "gh", "pr", "edit", branch, "--add-label", dkReads)
 	}
 	if err != nil {
-		return "not labelled " + dkReads + ": " + err.Error() + "; its line still holds it for dk: " + open[0] + "\n"
+		return "not labelled " + dkReads + ": " + err.Error() + "; its line holds it for dk by itself: " + open[0] + "\n"
 	}
-	return "labelled " + dkReads + ": it waits for dk: " + strings.Join(open, "; ") + "\n"
+	return "labelled " + dkReads + ": it leaves dk to decide: " + strings.Join(open, "; ") + "\n"
 }
 
 // dkReads is the label of a bead whose PR dk has said he wants to read before

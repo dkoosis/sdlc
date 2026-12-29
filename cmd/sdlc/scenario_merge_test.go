@@ -152,6 +152,23 @@ func TestScenarioMerge(t *testing.T) {
 	}
 }
 
+// A clause that is dk's to decide is true once his go on it is recorded, so
+// the merge closes the bead though its box is unticked (sdlc-765w).
+func TestScenarioMergeClosesBeadOverDecidedClause(t *testing.T) {
+	const clause = "dk decides the name first."
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.bd("update", bead, "--acceptance", clause)
+	w.branch()
+	w.git("push", "-q", "origin", "feat:main")
+	w.write("gh/pr-view-7", strings.Replace(pull(7, "- [ ] "+clause+"\n\nCloses: "+bead+"\n"), "{",
+		`{"author":{"login":"dkoosis"},"comments":[{"author":{"login":"dkoosis"},"body":"`+dkSaid+clause+`: call it x"}],`, 1))
+	got, err := w.sdlc("", "merge", "7")
+	if err != nil || strings.Contains(got, "stays open") || !strings.Contains(w.bd("show", bead, "--json"), `"status": "closed"`) {
+		t.Errorf("dk's go on the clause did not close %s: %v\n%s", bead, err, got)
+	}
+}
+
 // A merged PR that leaves one of its bead's clauses unticked, as one only a
 // deploy makes true, keeps the bead open: merge prints the clause and notes
 // it on the bead once, and no later sweep closes or builds that bead, even

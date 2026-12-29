@@ -118,7 +118,7 @@ func (p pr) dkWaits(threads []thread) []string {
 	}
 	open, marked := decisions(p.Body)
 	reasons = append(reasons, open...)
-	if len(reasons) == 0 && !marked && slices.ContainsFunc(p.Labels, func(l label) bool { return l.Name == dkReads }) && !p.saidGo("") {
+	if len(reasons) == 0 && !marked && slices.ContainsFunc(p.Labels, func(l label) bool { return l.Name == dkReads }) && len(p.goes()) == 0 {
 		reasons = append(reasons, dkLabelled)
 	}
 	for _, t := range threads {
@@ -129,16 +129,50 @@ func (p pr) dkWaits(threads []thread) []string {
 	for _, m := range dkLine.FindAllStringSubmatch(p.Body, -1) {
 		reasons = append(reasons, m[1]+" "+m[2]) // the line moves with each push; the reason does not
 	}
-	return slices.DeleteFunc(reasons, func(why string) bool { return p.saidGo(why + ": ") })
+	return p.unsaid(reasons)
 }
 
-// saidGo reports whether a comment of p's holds dk's go (dkSaid) on
-// a reason that begins with why.
-func (p pr) saidGo(why string) bool {
+// goes is what dk said go on in p's comments (dkSaid), each as
+// "<reason>: <his words>".
+func (p pr) goes() []string {
 	owner := p.owner() // dk's login: sdlc merge --dk posts from it
-	return slices.ContainsFunc(p.Comments, func(c say) bool {
-		return (c.Author.Login == p.Author.Login || c.Author.Login == owner) && strings.HasPrefix(c.Body, dkSaid+why)
-	})
+	var said []string
+	for _, c := range p.Comments {
+		if on, ok := strings.CutPrefix(c.Body, dkSaid); ok && (c.Author.Login == p.Author.Login || c.Author.Login == owner) {
+			said = append(said, on)
+		}
+	}
+	return said
+}
+
+// unsaid is each of reasons that dk has not said go on. One reason may begin
+// another, so a go counts for the longest it names, and for no other.
+func (p pr) unsaid(reasons []string) []string {
+	went := map[string]bool{}
+	for _, on := range p.goes() {
+		longest := ""
+		for _, why := range reasons {
+			if len(why) > len(longest) && strings.HasPrefix(on, why+": ") {
+				longest = why
+			}
+		}
+		went[longest] = true
+	}
+	return slices.DeleteFunc(slices.Clone(reasons), func(why string) bool { return went[why] })
+}
+
+// decidedBody is p's body with the box of each decision dk has said go on
+// (decisions) ticked, as his go made that clause true.
+func (p pr) decidedBody() string {
+	open, _ := decisions(p.Body)
+	left := p.unsaid(open)
+	lines := strings.Split(p.Body, "\n")
+	for i, l := range lines {
+		if d, _ := decisions(l); len(d) > 0 && !slices.Contains(left, d[0]) {
+			lines[i] = strings.Replace(l, "[ ]", "[x]", 1)
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // dkKey names the list of reasons dk was shown (dkWaits): its hash's
@@ -838,7 +872,7 @@ var notHere = regexp.MustCompile(`no issue found matching|no beads database foun
 // closeIn closes id with bd in dir, "" for this checkout, retrying in the
 // holder's name when a claim refuses it. holder is that name, "" when no
 // claim refused it. A bead with a clause p leaves unticked it holds open
-// instead, and err is an unmet: the clause goes in a comment and in the
+// instead, unless dk has said go on it (decidedBody), and err is an unmet: the clause goes in a comment and in the
 // bead's metadata (waitsKey), once, and p's claim ends, so a plain bd close
 // works when the clause comes true. A newer PR that leaves the same clause
 // ends its claim too, with no second comment. Once p's wait is recorded, p
@@ -869,7 +903,7 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 	if b.Status == statusClosed { // as a person closed it before this merge was run again
 		return nil, "", nil
 	}
-	waits, claimant := strings.Join(unticked(p.Body, b, othersClauses(ctx, p, id)), "; "), b.Assignee
+	waits, claimant := strings.Join(unticked(p.decidedBody(), b, othersClauses(ctx, p, id)), "; "), b.Assignee
 	held, was := slices.Contains(b.Labels, hold), waitsFor(b)
 	read := was != "" && b.Metadata[waitsPR] == p.name() // p's wait is on the bead
 	if read && (waits != "" || held || was != heldWait) {
