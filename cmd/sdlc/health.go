@@ -193,10 +193,11 @@ func (h Health) run(ctx context.Context, out io.Writer) (err error) {
 			appendHealthLog(start, h.Root, weeklyFailed+err.Error())
 		}
 	}()
-	// The checks, in order: clutter, the North Star readings, the ask check,
+	// The checks, in order: clutter, beads compaction, the North Star readings, the ask check,
 	// the weekly reviews, arete, stay current. Bruce starts after them all, so he builds
 	// what every review filed.
 	h.clutter(ctx, out, start)
+	h.compact(ctx, out, start)
 	h.northStar(ctx, out, start)
 	weeks, state := h.active(ctx, out, start), readHealthState(h.DryRun)
 	var reviewed []repoWeek
@@ -276,6 +277,30 @@ func (h Health) run(ctx context.Context, out io.Writer) (err error) {
 		return write(out, stop+"\n")
 	}
 	return nil
+}
+
+// gcTimeout is the longest one repo's beads compaction may take.
+const gcTimeout = 5 * time.Minute
+
+// compact collects the Dolt garbage in each repo's beads store, changed or not:
+// every bead write stays as loose data until then. --skip-decay keeps bd from
+// deleting beads closed over 90 days ago. Only a failure says anything.
+func (h Health) compact(ctx context.Context, out io.Writer, start time.Time) {
+	if h.DryRun {
+		return
+	}
+	repos, _ := h.repos()
+	for _, dir := range repos {
+		if !exists(filepath.Join(dir, ".beads")) {
+			continue
+		}
+		gc, cancel := context.WithTimeout(ctx, gcTimeout)
+		_, err := command(gc, "bd", "-C", dir, "--sandbox", "gc", "--skip-decay", "--full", "--force")
+		cancel()
+		if err != nil { // one line, as the health log holds it
+			h.say(out, start, dir, "beads not compacted: "+strings.Join(strings.Fields(err.Error()), " "))
+		}
+	}
 }
 
 // active is each repo whose main changed enough to review; it says why each other is skipped.
