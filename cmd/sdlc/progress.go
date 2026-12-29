@@ -37,8 +37,14 @@ type progress struct {
 	Rounds map[int]int     `json:"rounds,omitempty"`
 	Tried  map[string]bool `json:"tried,omitempty"`
 	Budget string          `json:"budget,omitempty"` // why the Actions budget lets no bead start, as last read; "" when one may
-	ledger string          // --total-spent: the file each spend is added to as well
-	usage  string          // the usage limit a builder hit, as hitUsageLimit says it; "" for none
+	// Limit is the sweep's whole -t, which a hand-on keeps though it hands on
+	// only the time left
+	Limit  time.Duration `json:"limit,omitempty"`
+	since  time.Time     // when the time that runs out at until began: the start, or the last merge
+	until  time.Time     // when the sweep stops starting beads; zero, not timed
+	most   time.Time     // --within's end, which until never passes; zero, none
+	ledger string        // --total-spent: the file each spend is added to as well
+	usage  string        // the usage limit a builder hit, as hitUsageLimit says it; "" for none
 	// away is why each PR in another repo is not merged, by its ref (landElsewhere)
 	away map[string]string
 	mu   *sync.Mutex // its builders spend side by side; nil in a copy read back
@@ -49,6 +55,9 @@ const kindBead = "bead"
 
 // outcomeLeft is the outcome of an item the sweep left, for dk or for later.
 const outcomeLeft = "left"
+
+// outcomeMerged is the outcome of a PR the sweep merged.
+const outcomeMerged = "merged"
 
 // item is a PR or bead the sweep is on, with when it started, or is done
 // with, with its outcome: merged, shipped, checked, waiting, left or failed.
@@ -78,12 +87,66 @@ func newProgress(ctx context.Context) *progress {
 	var was progress
 	if readJSON(sweepStatus(common), &was) == nil && was.PID == p.PID && was.Ended == nil {
 		p.Done, p.Spent = append(p.Done, was.Done...), was.Spent
-		p.Budget = was.Budget
+		p.Budget, p.Limit = was.Budget, was.Limit
 		maps.Copy(p.Rounds, was.Rounds)
 		maps.Copy(p.Tried, was.Tried)
 	}
 	p.save()
 	return p
+}
+
+// timed starts the sweep's clock: it stops starting beads at end, or limit
+// after its last merge, and in no case past most, unless that is zero.
+func (p *progress) timed(end time.Time, limit time.Duration, most time.Time) {
+	defer p.hold()()
+	if p.Limit == 0 { // else handed on, with only the time left as its limit
+		p.Limit = limit
+	}
+	p.since, p.until, p.most = time.Now(), end, most
+	if !most.IsZero() && most.Before(end) {
+		p.until = most
+	}
+}
+
+// merged starts the clock again, whole, as a PR merged: the limit is there to
+// stop a sweep that is stuck, not one that lands work (sdlc-l9ng). A merge
+// after the time is up comes too late.
+func (p *progress) merged() {
+	defer p.hold()()
+	p.extend()
+}
+
+// extend is merged with p's lock held.
+func (p *progress) extend() {
+	now := time.Now()
+	if !now.Before(p.until) {
+		return
+	}
+	p.since, p.until = now, now.Add(p.Limit)
+	if !p.most.IsZero() && p.most.Before(p.until) {
+		p.until = p.most
+	}
+	if p.Ends != "" { // build has begun
+		p.Ends = p.until.Format(time.RFC3339)
+	}
+}
+
+// endsAt is when the sweep stops starting beads, or end when it is not timed.
+func (p *progress) endsAt(end time.Time) time.Time {
+	defer p.hold()()
+	if p.until.IsZero() {
+		return end
+	}
+	return p.until
+}
+
+// passed says which limit stopped the sweep once its time is up.
+func (p *progress) passed() string {
+	defer p.hold()()
+	if !p.most.IsZero() && !p.until.Before(p.most) {
+		return ", its --within limit reached"
+	}
+	return ", nothing merged in " + limitText(p.until.Sub(p.since).Round(time.Second))
 }
 
 func (p *progress) ends(t time.Time) {
@@ -101,6 +164,9 @@ func (p *progress) doing(kind, id, title string) {
 func (p *progress) done(d item) {
 	defer p.hold()()
 	p.Doing, p.Done = p.lastBuilder(), append(p.Done, d)
+	if d.Outcome == outcomeMerged {
+		p.extend()
+	}
 	p.save()
 }
 
@@ -149,7 +215,7 @@ func (p *progress) shippedOpen() (open, elsewhere []item) {
 		if !ok {
 			d = item{PR: n, Why: unseen[n]}
 		}
-		if d.Outcome != "merged" {
+		if d.Outcome != outcomeMerged {
 			open = append(open, d)
 		}
 	}

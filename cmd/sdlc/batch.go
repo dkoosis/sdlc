@@ -191,7 +191,7 @@ func (s Sweep) batch(ctx context.Context, out io.Writer, nums []int, only map[in
 			}
 		}
 		why := "merged, on its batch's one CI run in #" + bn + afterMerge(p, msg, err)
-		if err := s.sweptPR(out, at+why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: "merged", Why: why, PR: p.Number}); err != nil {
+		if err := s.sweptPR(ctx, out, at+why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcomeMerged, Why: why, PR: p.Number}); err != nil {
 			return landed, err
 		}
 	}

@@ -32,8 +32,11 @@ const builderDollars = 5
 // the banner give it, then builds the beads the banner would name, up to
 // --builders at once, and says what it did, one line each (epic sdlc-4w6).
 type Sweep struct {
-	ID      string        `arg:"" optional:"" help:"An epic's id: work only on its beads and their PRs, check the epic once they close, and stop; or a bead's id: only that bead and its PR."`
-	T       time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads; 0 merges PRs and builds nothing. A builder may run past it, by up to --minutes, and by 30 minutes more to ship what it left. It is also the longest the sweep first waits for one already running in the repo to exit, and that wait counts against it."`
+	ID string        `arg:"" optional:"" help:"An epic's id: work only on its beads and their PRs, check the epic once they close, and stop; or a bead's id: only that bead and its PR."`
+	T  time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads with no PR merged: each merge before it runs out starts it again, whole. 0 merges PRs and builds nothing. A builder may run past it, by up to --minutes, and by 30 minutes more to ship what it left. It is also the longest the sweep first waits for one already running in the repo to exit, and that wait counts against it."`
+	// Within is for a sweep whose own caller is cut off at a set time, as a
+	// headless Claude's Bash call is: no merge moves it.
+	Within  time.Duration `help:"The longest the sweep keeps starting beads, however many PRs merge; 0, no such limit."`
 	Minutes float64       `default:"90" help:"The longest one builder may run, in minutes."`
 	// PR is how landElsewhere has a sweep in another repo see to a PR there
 	// that closes a bead here: fixed, answered and merged as one of its own
@@ -52,9 +55,9 @@ type Sweep struct {
 	// Total is how sdlc health keeps the sweep Bruce runs within its own
 	// --dollars: it hands the cap down in the environment (sdlc-6oce.9).
 	Total float64 `name:"total-dollars" env:"SDLC_SWEEP_TOTAL_DOLLARS" help:"The most the whole sweep's builders may spend, in dollars; 0, no cap. It starts no builder once less than --dollars is left under it."`
-	// Spent is the file Bruce's sweeps share the cap through: he starts the
-	// sweep again on time's up, and each new one must not get the cap anew.
-	Spent string `name:"total-spent" env:"SDLC_SWEEP_TOTAL_SPENT" hidden:"" help:"A file holding what the sweeps under one --total-dollars have spent; each adds its own."`
+	// Spent is the file Bruce's sweeps share the cap through: he may start
+	// more than one, and each new one must not get the cap anew.
+	Spent string `name:"total-spent" env:"SDLC_SWEEP_TOTAL_SPENT" type:"path" hidden:"" help:"A file holding what the sweeps under one --total-dollars have spent; each adds its own."`
 	// Replay is a replay's own limit: it runs after its builder, so a
 	// measurement of ~40 minutes neither shares nor lengthens the build's
 	// (sdlc-e5w7; dk declined an hour for the build).
@@ -79,7 +82,9 @@ type Sweep struct {
 	ciEnd    time.Time // when a -t 0 sweep's one wait for its PRs' CI ends; zero, not yet begun
 	lock     *os.File  // the repo's sweep lock (holdSweep)
 	vault    string    // where the project's terms are read (--vault)
-	end      time.Time // when it stops starting beads
+	end      time.Time // when it stops starting beads if nothing merges (ends)
+	tree     string    // the worktree of its own it works from (ownTree)
+	leave    func()    // goes back to the checkout it was started in and removes tree
 	// lateWaits is the heads whose CI the sweep waited for once its time
 	// was up, so none is waited for twice
 	lateWaits map[string]bool
@@ -97,25 +102,27 @@ type Sweep struct {
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
-	unclean := errors.New("the checkout has uncommitted changes or is not a git repo: a sweep starts clean")
-	if leftChanges(ctx, ".") {
-		return unclean
-	}
 	if len(s.PR) > 0 {
 		// it builds nothing, and waits for no other sweep: two repos' sweeps
 		// that each land a PR in the other would wait for each other
 		s.T = 0
 	}
 	began := time.Now()
-	held, err := holdSweep(ctx, out, s.T)
+	wait := s.T
+	if s.Within > 0 {
+		wait = min(wait, s.Within)
+	}
+	held, err := holdSweep(ctx, out, wait)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = held.Close() }()
-	if leftChanges(ctx, ".") { // left while it waited
-		return unclean
-	}
 	s.lock = held
+	if s.tree, s.leave, err = ownTree(ctx); err != nil {
+		return err
+	}
+	defer s.leave()
+	limit := s.T // whole again after each merge, whatever the wait took of the first
 	if s.T > 0 { // the wait counts, so the sweep ends when its caller expects; never 0, which builds nothing
 		s.T = max(s.T-time.Since(began), time.Second)
 	}
@@ -134,6 +141,13 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	s.status = newProgress(ctx)
 	s.status.ledger = s.Spent
 	s.end = time.Now().Add(s.T)
+	if s.T > 0 {
+		var most time.Time
+		if s.Within > 0 { // from the start, the wait too, as its caller's own limit runs
+			most = began.Add(s.Within)
+		}
+		s.status.timed(s.end, limit, most)
+	}
 	s.lateWaits, s.shipped, s.fixed = map[string]bool{}, map[int]bool{}, map[int]bool{}
 	s.leftBatch, s.unread = new(atomic.Pointer[string]), new(atomic.Bool)
 	rounds := s.status.Rounds
@@ -161,9 +175,54 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 		}
 		s.status.end(why)
 	case s.status.Ended == nil: // -t 0 builds nothing and says nothing more
-		s.status.end("time's up")
+		s.status.end(timeIsUp)
 	}
 	return err
+}
+
+// ownTree moves this process into a locked worktree of its own at
+// origin/main, so a sweep neither reads nor writes the files of the checkout
+// it was started in, which may hold a session's edits (sdlc-l9ng). leave
+// goes back there and removes the tree; tidy removes one a killed sweep
+// left. A fetch that fails leaves origin/main as last fetched: each
+// builder's worktree fetches its own.
+func ownTree(ctx context.Context) (tree string, leave func(), err error) {
+	home, err := os.Getwd()
+	if err != nil {
+		return "", nil, err
+	}
+	_, _ = command(ctx, "git", "fetch", "-q", "origin", "+main:"+originMain)
+	tree, remove, err := lockedWorktree(ctx, "sdlc-sweep-", originMain)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := os.Chdir(tree); err != nil {
+		remove()
+		return "", nil, err
+	}
+	startDir = home
+	return tree, sync.OnceFunc(func() {
+		_ = os.Chdir(home) // else git runs in the folder it is to remove
+		startDir = ""
+		remove()
+	}), nil
+}
+
+// originMain is origin's main as last fetched.
+const originMain = "refs/remotes/origin/main"
+
+// startDir is the folder a sweep was started in while it works from its own
+// tree, else "", this one: a plugin installed for a project is listed under
+// that project's folder alone.
+var startDir string
+
+// startedIn is startDir, or the current folder when no sweep has left it.
+func startedIn() string {
+	if startDir != "" {
+		return startDir
+	}
+	dir, _ := os.Getwd()
+	return dir
 }
 
 // keepAwake holds the Mac out of idle sleep while the sweep runs: asleep on
@@ -301,7 +360,7 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 			ciLater = append(ciLater, d)
 			continue
 		}
-		if err := s.sweptPR(out, line, d); err != nil {
+		if err := s.sweptPR(ctx, out, line, d); err != nil {
 			return err
 		}
 	}
@@ -310,7 +369,7 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 			return err
 		}
 		line, d := s.sweepPR(ctx, out, strconv.Itoa(n), bench, rounds)
-		if err := s.sweptPR(out, line, d); err != nil {
+		if err := s.sweptPR(ctx, out, line, d); err != nil {
 			return err
 		}
 	}
@@ -335,7 +394,7 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 			}
 		}
 		line, d := sw.sweepPR(ctx, out, d.ID, bench, rounds)
-		if err := s.sweptPR(out, line, d); err != nil {
+		if err := s.sweptPR(ctx, out, line, d); err != nil {
 			return err
 		}
 	}
@@ -351,12 +410,15 @@ const putOff = "put off"
 const ciPutOff = "CI put off"
 
 // sweptPR prints a PR's line and records it; errLeft once its builder left
-// changes.
-func (s Sweep) sweptPR(out io.Writer, line string, d item) error {
+// changes. A merge moves the sweep's own tree up to main.
+func (s Sweep) sweptPR(ctx context.Context, out io.Writer, line string, d item) error {
 	if err := write(out, line+"\n"); err != nil {
 		return err
 	}
 	s.status.done(d)
+	if d.Outcome == outcomeMerged && s.tree != "" { // the merge fetched main
+		_, _ = command(ctx, "git", "-C", s.tree, "switch", "-q", "--detach", originMain)
+	}
 	if d.Why == "stopped: "+errLeft.Error() {
 		return errLeft
 	}
@@ -402,7 +464,14 @@ func (s Sweep) handOn() error {
 	if s.lock != nil {
 		_ = syscall.FcntlFlock(s.lock.Fd(), syscall.F_SETFD, nil) // no close-on-exec; syscall's one exported fcntl
 	}
-	selfHandOff(sweepArgs(os.Args[1:], time.Until(s.end)))
+	if s.leave != nil {
+		s.leave() // the newer copy makes its own
+	}
+	args := os.Args[1:]
+	if s.Within > 0 { // what is left of it; 0 would lift it
+		args = append(slices.Clone(args), "--within", max(time.Until(s.status.most), time.Second).Round(time.Second).String())
+	}
+	selfHandOff(sweepArgs(args, time.Until(s.ends())))
 	return errors.New(old)
 }
 
@@ -418,7 +487,7 @@ func sweepArgs(args []string, left time.Duration) []string {
 // a sweep already running elsewhere would take back each slot it frees and
 // this one would never start another.
 func (s Sweep) awaitSlot(ctx context.Context) (*os.File, error) {
-	wctx, cancel := context.WithDeadline(ctx, s.end)
+	wctx, cancel := context.WithDeadline(ctx, s.ends())
 	defer cancel()
 	f, err := waitSlot(wctx)
 	if ctx.Err() != nil { // a slot taken as the sweep is cancelled is let go
@@ -430,8 +499,8 @@ func (s Sweep) awaitSlot(ctx context.Context) (*os.File, error) {
 	return f, err
 }
 
-// build builds the next beads, each in its own worktree, while s.T has
-// time left: up to --builders at once, each of another epic, one at a time
+// build builds the next beads, each in its own worktree, until s.T passes
+// with nothing merged (ends): up to --builders at once, each of another epic, one at a time
 // for a sweep of one id, and each in one of the machine's builder slots
 // (takeSlot). Each builder gets the whole of s.Minutes, however little of
 // s.T is left: -t bounds when beads start, not when they end (sdlc-ism0.15).
@@ -448,7 +517,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	if shipped == nil {
 		shipped = map[int]bool{}
 	}
-	s.status.ends(s.end)
+	s.status.ends(s.ends())
 	most := max(s.Builders, 1)
 	if s.ID != "" {
 		most = 1 // one epic's beads build one after another
@@ -571,7 +640,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		// waiting line, which the watch does not relay as a milestone
 		if !waitSaid {
 			waitSaid = true
-			if err := write(out, "next bead: waiting: no builder slot free on this machine until "+s.end.Format("15:04:05")+"\n"); err != nil {
+			if err := write(out, "next bead: waiting: no builder slot free on this machine until "+s.ends().Format("15:04:05")+"\n"); err != nil {
 				fail(err)
 				return
 			}
@@ -599,6 +668,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	// is brought up to main, keeps to one --replay from here. why, if any, is what the PRs
 	// and beads it read were left.
 	timesUp := func(why string) error {
+		up := timeIsUp + s.status.passed() // read now: a merge in this pass comes too late to count
 		sw := s
 		sw.ciEnd, sw.final = time.Now().Add(s.Replay), true
 		fixable, rest := map[int]bool{}, map[int]bool{}
@@ -635,13 +705,13 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			return s.stop(ctx, out, "", limit)
 		}
 		if why != "" {
-			return s.stop(ctx, out, "", "time's up: "+why)
+			return s.stop(ctx, out, "", up+": "+why)
 		}
-		return s.stop(ctx, out, "", "time's up")
+		return s.stop(ctx, out, "", up)
 	}
-	told := map[string]bool{}                                   // the lines on merged beads already printed: one bd will not close is tried again each pass
-	waitedRun := 0                                              // the newer run on main the sweep said it waits for
-	for rest := time.Until(s.end); ; rest = time.Until(s.end) { // the PR pass used some
+	told := map[string]bool{}                                         // the lines on merged beads already printed: one bd will not close is tried again each pass
+	waitedRun := 0                                                    // the newer run on main the sweep said it waits for
+	for rest := time.Until(s.ends()); ; rest = time.Until(s.ends()) { // the PR pass used some
 		if why := s.status.limited(); why != "" { // it would end every builder
 			stop(why)
 		}
@@ -818,7 +888,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			return s.stop(ctx, out, "", "no bead left to build")
 		}
 		// the checks above take time too: -t's end, read again, stops a start
-		if time.Until(s.end) <= 0 {
+		if time.Until(s.ends()) <= 0 {
 			release()
 			continue
 		}
@@ -988,10 +1058,19 @@ func (s Sweep) reread(ctx context.Context, out io.Writer, rounds map[int]int) er
 	return s.sweepPRs(ctx, out, only, rounds)
 }
 
+// ends is when the sweep stops starting beads: -t after it began or after
+// its last merge, whichever is later (progress.merged).
+func (s Sweep) ends() time.Time {
+	if s.status == nil { // a Sweep a test builds
+		return s.end
+	}
+	return s.status.endsAt(s.end)
+}
+
 // late says a timed sweep's time is up: no later pass will see to a PR. A
 // sweep of -t 0 waits for its PRs' CI in sweepPRs instead (sdlc-5rqp).
 func (s Sweep) late() bool {
-	return s.T > 0 && !time.Now().Before(s.end)
+	return s.T > 0 && !time.Now().Before(s.ends())
 }
 
 // unclaim gives b back, open and unassigned, while this sweep still holds
@@ -1344,12 +1423,8 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 			return acted, stuck, err
 		}
 		line, d := s.sweepPR(ctx, out, strconv.Itoa(n), bench, rounds)
-		if err := write(out, line+"\n"); err != nil {
+		if err := s.sweptPR(ctx, out, line, d); err != nil {
 			return acted, stuck, err
-		}
-		s.status.done(d)
-		if d.Why == "stopped: "+errLeft.Error() {
-			return acted, stuck, errLeft
 		}
 		seen[key], acted = d.Why, true
 		// a fix stopped once gets its second try here, at the same head: else
@@ -1461,7 +1536,8 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 		// settle fails; the bead it closed holds nothing then
 		var now pr
 		state, serr := commandIn(ctx, dir, "gh", "pr", "view", n, "--json", "state")
-		switch merged := serr == nil && json.Unmarshal([]byte(state), &now) == nil && now.State == prMerged; {
+		merged := serr == nil && json.Unmarshal([]byte(state), &now) == nil && now.State == prMerged
+		switch {
 		case merged && err == nil:
 			landed = true
 		case merged:
@@ -1475,6 +1551,9 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 		}
 		s.status.set(func() { s.status.away[p.ref()] = strings.TrimSpace(said) })
 		seen[key] = said
+		if merged { // a merge there is as much the sweep's as one here
+			s.status.merged()
+		}
 		if err := write(out, head+strings.TrimSpace(said)+"\n"); err != nil {
 			return landed, stuck, err
 		}
@@ -1586,7 +1665,7 @@ func (s Sweep) overTotal(dollars float64) string {
 // is still open, with why it is, unless why names that PR already (sdlc-cnj4).
 func (s Sweep) stop(ctx context.Context, out io.Writer, head, why string) error {
 	sep := "; "
-	if why == "time's up" || why == "no bead left to build" {
+	if strings.HasPrefix(why, timeIsUp) && !strings.Contains(why, ": ") || why == "no bead left to build" {
 		sep = ": "
 	}
 	for _, left := range s.leftOpen(ctx, head+why) {
@@ -1596,6 +1675,9 @@ func (s Sweep) stop(ctx context.Context, out io.Writer, head, why string) error 
 	s.status.end(head + why)
 	return write(out, head+why+"\n")
 }
+
+// timeIsUp starts how a sweep ends when its time limit passed.
+const timeIsUp = "time's up"
 
 // notKnown starts what a builder's line says when GitHub did not say what it shipped.
 const notKnown = "not known if a PR opened"
@@ -2316,7 +2398,7 @@ step:
 		if msg == "" { // land says nothing only when the PR did not merge
 			return said("failed", "not merged: "+err.Error())
 		}
-		return said("merged", strings.Join(append(replayed, "merged"+afterMerge(p, msg, err)), "; "))
+		return said(outcomeMerged, strings.Join(append(replayed, "merged"+afterMerge(p, msg, err)), "; "))
 	case "ask":
 		if b.name == claude.name {
 			if posted != "" { // the next read sees it
@@ -2830,7 +2912,7 @@ func (s Sweep) ciLimit() time.Duration {
 	if !s.ciEnd.IsZero() { // its time is up: the last pass's own wait
 		return min(s.Replay, time.Until(s.ciEnd))
 	}
-	return min(s.Replay, time.Until(s.end))
+	return min(s.Replay, time.Until(s.ends()))
 }
 
 // watchCI waits for PR n's CI as watchChecks does, for ciLimit at most, and

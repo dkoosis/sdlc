@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -211,5 +212,46 @@ func TestSpendSharedLedger(t *testing.T) {
 	wg.Wait()
 	if got := strconv.FormatFloat(readSpent(ledger), 'f', 2, 64); got != "4.00" {
 		t.Errorf("the shared file reads %s, want 4.00", got)
+	}
+}
+
+// A merge starts the sweep's limit again, whole even where a wait for
+// another sweep or a hand-on left less of it; one after the end does not
+// revive it, and none moves it past --within (sdlc-l9ng). The clock is a
+// fake one: the loop that reads it is
+// TestScenarioSweepTimeLimitIsTimeWithoutAMerge's.
+func TestProgressClock(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	const h, m = time.Hour, time.Minute
+	for name, tt := range map[string]struct {
+		first, within time.Duration   // what is left of the 2h -t, and --within
+		merges        []time.Duration // when a PR merged
+		end           time.Duration
+		said          string
+	}{
+		"nothing merged":              {2 * h, 0, nil, 2 * h, ", nothing merged in 2h0m0s"},
+		"a merge starts it again":     {2 * h, 0, []time.Duration{h, 170 * m}, 290 * m, ", nothing merged in 2h0m0s"},
+		"whole after a wait":          {h, 0, []time.Duration{30 * m}, 150 * m, ", nothing merged in 2h0m0s"},
+		"a merge too late":            {2 * h, 0, []time.Duration{121 * m}, 2 * h, ", nothing merged in 2h0m0s"},
+		"--within caps every merge":   {2 * h, 3 * h, []time.Duration{h, 170 * m}, 3 * h, ", its --within limit reached"},
+		"--within shorter than -t":    {2 * h, 25 * m, []time.Duration{20 * m}, 25 * m, ", its --within limit reached"},
+		"-t ends before its --within": {2 * h, 3 * h, nil, 2 * h, ", nothing merged in 2h0m0s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				p, began, most := &progress{Common: "clock"}, time.Now(), time.Time{}
+				if tt.within > 0 {
+					most = began.Add(tt.within)
+				}
+				p.timed(began.Add(tt.first), 2*h, most)
+				for _, at := range tt.merges {
+					time.Sleep(time.Until(began.Add(at)))
+					p.done(item{Kind: "pr", ID: "1", Outcome: outcomeMerged})
+				}
+				if got := p.endsAt(time.Time{}).Sub(began); got != tt.end || p.passed() != tt.said {
+					t.Errorf("it ends after %s%s; want %s%s", got, p.passed(), tt.end, tt.said)
+				}
+			})
+		})
 	}
 }
