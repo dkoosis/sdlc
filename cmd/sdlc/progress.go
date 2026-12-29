@@ -45,6 +45,7 @@ type progress struct {
 	most   time.Time     // --within's end, which until never passes; zero, none
 	ledger string        // --total-spent: the file each spend is added to as well
 	usage  string        // the usage limit a builder hit, as hitUsageLimit says it; "" for none
+	handed bool          // an older sdlc handed this sweep on, so it has said how it starts
 	// away is why each PR in another repo is not merged, by its ref (landElsewhere)
 	away map[string]string
 	mu   *sync.Mutex // its builders spend side by side; nil in a copy read back
@@ -87,7 +88,7 @@ func newProgress(ctx context.Context) *progress {
 	var was progress
 	if readJSON(sweepStatus(common), &was) == nil && was.PID == p.PID && was.Ended == nil {
 		p.Done, p.Spent = append(p.Done, was.Done...), was.Spent
-		p.Budget, p.Limit = was.Budget, was.Limit
+		p.Budget, p.Limit, p.handed = was.Budget, was.Limit, true
 		maps.Copy(p.Rounds, was.Rounds)
 		maps.Copy(p.Tried, was.Tried)
 	}
