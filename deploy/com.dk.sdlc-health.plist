@@ -21,6 +21,8 @@
 		<string>@HOME@/Projects/dk/cc-plugins</string>
 		<string>--tournaments</string>
 		<string>@HOME@/Projects/lifund/data-warehouse</string>
+		<string>--tournaments</string>
+		<string>@HOME@/Projects/lifund/data-artifacts</string>
 	</array>
 	<key>StartInterval</key>
 	<integer>900</integer>
