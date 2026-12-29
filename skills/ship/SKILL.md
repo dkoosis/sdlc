@@ -29,7 +29,9 @@ to it.
 5. Fill `assets/template.md` once, in plain English for dk, from
    `bd show <bead id>` and the diff. No Goal or What headings: say what
    changed in two or three sentences, the behavior after the change, and
-   what the PR does not do. Name each other repo it mentions and why it
+   what the PR does not do. Keep the template's `dk decides:` box only for
+   a decision that must come before the merge: ship labels that PR
+   `dk-reads`, and no one merges it until his words are recorded. Name each other repo it mentions and why it
    is here. Say each bug or term so dk follows it without the code: a
    `findings.md` line is shorthand for the reviewer, not a PR body.
    Then `Meets:` the requirements by number.

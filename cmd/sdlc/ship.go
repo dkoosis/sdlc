@@ -23,7 +23,9 @@ import (
 // (sdlc-ofbz); given none, it replaces the body's
 // Pre-push review section and, when --closes names beads other than
 // those it closes, its Closes lines. A PR whose bead is labelled dk-reads
-// opens with a line that holds it for dk (dkReadsLine). It pushes nothing while make check fails
+// opens with a line that holds it for dk (dkReadsLine), and one whose body
+// has an unticked line that marks a decision as dk's (decisions) gets that
+// label itself. It pushes nothing while make check fails
 // or a test a ticked clause names fails (clauseTests), or passes on
 // origin/main though the branch adds or changes it (redFirst), or a line it
 // adds holds a phrase the project's terms avoid (vocabulary), or a pre-push review
@@ -240,8 +242,12 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	default:
 		said = fmt.Sprintf("pushed %s to #%d\n", branch, open[0].Number)
 	}
-	said += reviewed
 	p, err := rateHead(ctx, branch)
+	p.Body = body // GitHub may not show the new one yet
+	if body == "" {
+		p.Body = open[0].Body
+	}
+	said += labelForDK(ctx, branch, p) + reviewed
 	switch {
 	case err != nil:
 		said += "not rated: " + err.Error() + "; sdlc merge rates it\n"
@@ -283,8 +289,28 @@ func shipped(ctx context.Context, branch string, rated pr) string {
 	return said + stepLine(n.stage, n.why, n.do, plain, 1000)
 }
 
+// labelForDK labels the branch's PR dkReads when its body has an unticked
+// line that marks a decision as dk's (decisions) and lacks his go, making the label in a repo
+// that lacks it. It returns what ship prints of it; a label GitHub did not
+// take stops nothing, as the line itself holds the PR (dkWaits).
+func labelForDK(ctx context.Context, branch string, p pr) string {
+	open, _ := decisions(p.Body)
+	open = p.unsaid(open)
+	if len(open) == 0 {
+		return ""
+	}
+	_, err := command(ctx, "gh", "label", "create", dkReads, "--force", "--color", "B60205", "--description", "Waits for dk's decision before it merges")
+	if err == nil {
+		_, err = command(ctx, "gh", "pr", "edit", branch, "--add-label", dkReads)
+	}
+	if err != nil {
+		return "not labelled " + dkReads + ": " + err.Error() + "; its line holds it for dk by itself: " + open[0] + "\n"
+	}
+	return "labelled " + dkReads + ": it leaves dk to decide: " + strings.Join(open, "; ") + "\n"
+}
+
 // dkReads is the label of a bead whose PR dk has said he wants to read before
-// it merges.
+// it merges, and of a PR whose builder marked a decision as his (labelForDK).
 const dkReads = "dk-reads"
 
 // dkReadsLine opens the PR body of a bead labelled dkReads, so sdlc merge
