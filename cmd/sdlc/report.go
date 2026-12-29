@@ -328,7 +328,10 @@ func report(ctx context.Context, star link) (view, error) {
 	open := bs.open()
 	notes, unclosed, _ := closeMerged(ctx, g.merged, open, sourceWait)
 	v.notes = notes
-	waiting := slices.ContainsFunc(open, func(b bead) bool { return unclosed[b.ID] && waitsFor(b) == "" })
+	waiting := slices.ContainsFunc(open, func(b bead) bool { // its wait is new, or reworded since
+		w := waitsFor(b)
+		return unclosed[b.ID] && (w == "" || !slices.ContainsFunc(notes, func(n string) bool { return strings.Contains(n, b.ID+" stays open until this is true: "+w+";") }))
+	})
 	if freed || waiting || slices.ContainsFunc(v.notes, func(n string) bool { return strings.HasPrefix(n, "closed ") }) {
 		if bs, err = readBeads(ctx); err != nil {
 			return v, err

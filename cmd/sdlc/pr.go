@@ -16,6 +16,10 @@ import (
 	"time"
 )
 
+type label struct {
+	Name string `json:"name"`
+}
+
 // pr is the part of a PR the engine reads: the metric reads merged ones,
 // the banner open ones.
 type pr struct {
@@ -33,6 +37,7 @@ type pr struct {
 	ReviewDecision string    `json:"reviewDecision"`
 	Body           string    `json:"body"`
 	Comments       []say     `json:"comments"`
+	Labels         []label   `json:"labels"`
 	Author         struct {
 		Login string `json:"login"`
 	} `json:"author"` // who opened it: with the repo's owner, the logins whose dkSaid comment counts
@@ -783,10 +788,10 @@ func reopenedSince(ctx context.Context, id string, at time.Time, wait time.Durat
 
 // mergedFields is what closeMerged reads of a merged PR that closes a bead:
 // its rating, whether a bot reviewed it, and the url its name comes from.
-const mergedFields = "number,url,title,body,baseRefName,headRefOid,statusCheckRollup,files,comments,reviews"
+const mergedFields = "author,number,url,title,body,baseRefName,headRefOid,statusCheckRollup,files,comments,reviews"
 
 // prFields is what the engine reads of a PR.
-const prFields = "author,number,state,isDraft,title,body,headRefName,baseRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests,url,createdAt"
+const prFields = "author,number,state,isDraft,title,body,headRefName,baseRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,labels,reviews,reviewRequests,url,createdAt"
 
 // why is the short reason a source failed.
 func why(ctx context.Context, err error) string {

@@ -55,6 +55,24 @@ func TestBeadPRContract(t *testing.T) {
 	}
 }
 
+// The fakes' labels field is as GitHub gives it: gh reads every field of
+// prFields, and a public PR's label by its name. Making a label and putting it
+// on a PR has no such test, as the audit's token only reads. It runs as
+// TestBeadPRContract does.
+func TestPRLabelsContract(t *testing.T) {
+	gh := os.Getenv("SDLC_GH")
+	if gh == "" || os.Getenv("GH_TOKEN") == "" {
+		t.Skip("SDLC_GH names no gh, or GH_TOKEN is unset")
+	}
+	bin := t.TempDir()
+	must(t, os.Symlink(gh, filepath.Join(bin, "gh")))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var p pr
+	if err := ghJSON(t.Context(), &p, "pr", "view", "15294", "-R", "cli/cli", "--json", prFields); err != nil || !slices.Contains(p.Labels, label{"dependencies"}) {
+		t.Errorf("labels %v, %v; want dependencies among them", p.Labels, err)
+	}
+}
+
 // closeMerged closes the open bead a merged PR closes, this repo's or
 // another's, and decides to view the PR before the goroutine that drops a
 // reopened bead starts, so the two do not race on its beads
@@ -68,6 +86,7 @@ func TestCloseMergedClosesOpenBead(t *testing.T) {
 esac`,
 		"bd": `case "$1" in
 history) echo '[]';;
+show) echo '[{"id":"sdlc-x"}]';;
 esac`,
 	})
 	at := time.Now().Add(-time.Hour)

@@ -48,7 +48,7 @@ var doNotMerge = regexp.MustCompile(`(?i)^[^\pL]*(?:\pL+:[^\pL]*)?(?:please,? )?
 // body may quote one.
 func holdLine(body string) string {
 	for l := range strings.SplitSeq(body, "\n") {
-		l = strings.TrimSpace(strings.TrimLeft(strings.ReplaceAll(strings.ReplaceAll(l, "**", ""), "__", ""), "#>*_ \t"))
+		l = unmarked(l)
 		if l == "" {
 			continue
 		}
@@ -60,9 +60,44 @@ func holdLine(body string) string {
 	return ""
 }
 
-// forDK is the reason a review gave for dk to judge the PR before it
-// merges, or "" when none did or dk has said go (dkSaid): a body that opens
-// with a do-not-merge line (holdLine), a review thread of
+// unmarked is a line of markdown without its emphasis and the heading,
+// quote and space marks it opens with.
+func unmarked(l string) string {
+	return strings.TrimSpace(strings.TrimLeft(strings.ReplaceAll(strings.ReplaceAll(l, "**", ""), "__", ""), "#>*_ \t"))
+}
+
+// dkDecides is a line, its marks dropped (unmarked), by which a builder marks
+// a decision as dk's: the PR template's box, "dk decides: …", or an acceptance
+// clause's checkbox, "- [ ] dk decides …", its tick the first group.
+var dkDecides = regexp.MustCompile(`(?i)^(?:[-+] )?(?:\[([ x])\]\s*(dk decides\b.*)|(dk decides:.*))$`)
+
+// dkNothing is a dkDecides line that says there is nothing to decide.
+var dkNothing = regexp.MustCompile(`(?i)^dk decides:?\s*nothing\b`)
+
+// decisions is each line of a PR body that marks a decision as dk's and is
+// not ticked (dkDecides), and all such lines, the ticked ones too.
+func decisions(body string) (open, all []string) {
+	for l := range strings.SplitSeq(body, "\n") {
+		m := dkDecides.FindStringSubmatch(unmarked(l))
+		if len(m) != 4 || dkNothing.MatchString(m[2]+m[3]) {
+			continue
+		}
+		all = append(all, m[2]+m[3])
+		if !strings.EqualFold(m[1], "x") {
+			open = append(open, m[2]+m[3])
+		}
+	}
+	return open, all
+}
+
+// dkLabelled is the reason a PR labelled dkReads waits for dk when its body
+// no longer has the line that earned the label.
+const dkLabelled = "it is labelled " + dkReads
+
+// forDK is the reason a review or the PR's builder gave for dk to judge the
+// PR before it merges, or "" when none did or dk has said go (dkSaid): a body
+// that opens with a do-not-merge line (holdLine) or has an unticked line that
+// marks a decision as his (decisions), the label dkReads, a review thread of
 // severity dk, resolved or not, or a pre-push finding of severity dk in the body.
 func (p pr) forDK(threads []thread) string {
 	if w := p.dkWaits(threads); len(w) > 0 {
@@ -72,11 +107,19 @@ func (p pr) forDK(threads []thread) string {
 }
 
 // dkWaits is each reason forDK reads that dk has not said go on: the body's
-// hold line (holdLine), then each finding for dk.
+// hold line (holdLine), each decision its builder marked as his (decisions),
+// then each finding for dk. The label dkReads is a reason only when the body
+// has neither line and dk has said go on nothing, so a body rewritten without
+// its line still waits.
 func (p pr) dkWaits(threads []thread) []string {
 	var reasons []string
 	if line := holdLine(p.Body); line != "" {
 		reasons = append(reasons, line)
+	}
+	open, all := decisions(p.Body)
+	reasons = append(reasons, open...)
+	if len(reasons) == 0 && len(all) == 0 && slices.ContainsFunc(p.Labels, func(l label) bool { return l.Name == dkReads }) && len(p.goes()) == 0 {
+		reasons = append(reasons, dkLabelled)
 	}
 	for _, t := range threads {
 		if why := t.forDK(); why != "" { // resolving its thread is not his go: only dkSaid is
@@ -86,12 +129,53 @@ func (p pr) dkWaits(threads []thread) []string {
 	for _, m := range dkLine.FindAllStringSubmatch(p.Body, -1) {
 		reasons = append(reasons, m[1]+" "+m[2]) // the line moves with each push; the reason does not
 	}
+	return p.unsaid(reasons)
+}
+
+// goes is what dk said go on in p's comments (dkSaid), each as
+// "<reason>: <his words>".
+func (p pr) goes() []string {
 	owner := p.owner() // dk's login: sdlc merge --dk posts from it
-	return slices.DeleteFunc(reasons, func(why string) bool {
-		return slices.ContainsFunc(p.Comments, func(c say) bool {
-			return (c.Author.Login == p.Author.Login || c.Author.Login == owner) && strings.HasPrefix(c.Body, dkSaid+why+": ")
-		})
-	})
+	var said []string
+	for _, c := range p.Comments {
+		if on, ok := strings.CutPrefix(c.Body, dkSaid); ok && (c.Author.Login == p.Author.Login || c.Author.Login == owner) {
+			said = append(said, on)
+		}
+	}
+	return said
+}
+
+// unsaid is each of reasons that dk has not said go on. One reason may begin
+// another, so a go counts for the longest it names, a decision since ticked
+// included, and for no other.
+func (p pr) unsaid(reasons []string) []string {
+	_, all := decisions(p.Body)
+	all = append(all, reasons...)
+	went := map[string]bool{}
+	for _, on := range p.goes() {
+		longest := ""
+		for _, why := range all {
+			if len(why) > len(longest) && strings.HasPrefix(on, why+": ") {
+				longest = why
+			}
+		}
+		went[longest] = true
+	}
+	return slices.DeleteFunc(reasons, func(why string) bool { return went[why] })
+}
+
+// decidedBody is p's body with the box of each decision dk has said go on
+// (decisions) ticked, as his go made that clause true.
+func (p pr) decidedBody() string {
+	open, _ := decisions(p.Body)
+	left := p.unsaid(open)
+	lines := strings.Split(p.Body, "\n")
+	for i, l := range lines {
+		if d, _ := decisions(l); len(d) > 0 && !slices.Contains(left, d[0]) {
+			lines[i] = strings.Replace(l, "[ ]", "[x]", 1)
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // dkKey names the list of reasons dk was shown (dkWaits): its hash's
@@ -736,7 +820,8 @@ var heldBy = regexp.MustCompile(`assignee is "([^"]+)", actor is "[^"]*"; reclai
 // has (beadHome), as a cc-plugins PR closes a mnemd bead (sdlc-qzd0). When dk
 // said go on p (dkWent), the open needs-dk questions under id are closed
 // first, as his go answered them (sdlc-7flv); qs is those closed. A bead
-// with a clause p leaves unticked stays open, and err is or wraps an unmet.
+// with a clause p leaves unticked, or labelled hold, stays open, and err is
+// or wraps an unmet.
 func closeBead(ctx context.Context, p pr, id string) (qs []string, err error) {
 	var holder string
 	qs, holder, err = closeIn(ctx, "", p, id)
@@ -790,11 +875,14 @@ var notHere = regexp.MustCompile(`no issue found matching|no beads database foun
 // closeIn closes id with bd in dir, "" for this checkout, retrying in the
 // holder's name when a claim refuses it. holder is that name, "" when no
 // claim refused it. A bead with a clause p leaves unticked it holds open
-// instead, and err is an unmet: the clause goes in a comment and in the
+// instead, unless dk has said go on it (decidedBody), and err is an unmet: the clause goes in a comment and in the
 // bead's metadata (waitsKey), once, and p's claim ends, so a plain bd close
 // works when the clause comes true. A newer PR that leaves the same clause
-// ends its claim too, with no second comment. dk's questions under it are closed that
-// once too: a later one his go on p did not answer.
+// ends its claim too, with no second comment. Once p's wait is recorded, p
+// never closes the bead, however its acceptance is reworded since: the wait
+// takes the new words (sdlc-r0by). A bead labelled hold waits in the same way
+// (heldWait), but p closes it once the label is off. dk's questions under it
+// are closed that once too: a later one his go on p did not answer.
 func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, holder string, err error) {
 	bd := func(args ...string) (string, error) {
 		if dir != "" {
@@ -803,27 +891,39 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 		return command(ctx, "bd", args...)
 	}
 	reason := closeReason(p, dir == "" && !p.Elsewhere)
-	var waits, claimant string
-	noted := false // whether the bead's comments hold the clause already
-	if len(openBoxes(p.Body)) > 0 {
-		out, err := bd("show", id, "--json")
-		if err != nil {
-			return nil, "", err
-		}
-		var bs []bead
-		if err := decode(out, &bs); err != nil {
-			return nil, "", fmt.Errorf("bd show %s: %w", id, err)
-		}
-		if len(bs) == 0 {
-			return nil, "", fmt.Errorf("bd show %s showed no bead", id)
-		}
-		waits, claimant = strings.Join(unticked(p.Body, bs[0], othersClauses(ctx, p, id)), "; "), bs[0].Assignee
-		noted = waits != "" && waits == waitsFor(bs[0])
-		if noted && bs[0].Metadata[waitsPR] == p.name() {
-			return nil, "", unmet{p.ref() + " merged, but " + staysUntil(dir, id, waits)}
-		}
+	out, err := bd("show", id, "--json")
+	if err != nil {
+		return nil, "", err
 	}
-	if p.dkWent() {
+	var bs []bead
+	if err := decode(out, &bs); err != nil {
+		return nil, "", fmt.Errorf("bd show %s: %w", id, err)
+	}
+	if len(bs) == 0 {
+		return nil, "", fmt.Errorf("bd show %s showed no bead", id)
+	}
+	b := bs[0]
+	if b.Status == statusClosed { // as a person closed it before this merge was run again
+		return nil, "", nil
+	}
+	waits, claimant := strings.Join(unticked(p.decidedBody(), b, othersClauses(ctx, p, id)), "; "), b.Assignee
+	held, was := slices.Contains(b.Labels, hold), waitsFor(b)
+	read := was != "" && b.Metadata[waitsPR] == p.name() // p's wait is on the bead
+	if read && (waits != "" || held || was != heldWait) {
+		waits = cmp.Or(waits, was)
+		if waits != was {
+			if _, err := bd("update", id, "--set-metadata", waitsKey+"="+waits); err != nil {
+				return nil, "", err
+			}
+		}
+		return nil, "", unmet{p.ref() + " merged, but " + staysUntil(dir, id, waits)}
+	}
+	how := "with this unticked"
+	if waits == "" && held {
+		waits, how = heldWait, "before this was true"
+	}
+	noted := waits != "" && waits == was // whether the bead's comments hold the clause already
+	if p.dkWent() && !read {
 		out, err := bd("list", "--parent", id, "--label", "needs-dk", "--json")
 		if err != nil {
 			return nil, "", err
@@ -844,7 +944,7 @@ func closeIn(ctx context.Context, dir string, p pr, id string) (qs []string, hol
 		}
 	}
 	if waits != "" {
-		note := p.name() + " merged with this unticked, so the bead stays open: " + waits + "\n\nClose the bead once that is true. No sweep builds it meanwhile; to have one build it again, close it and reopen it."
+		note := p.name() + " merged " + how + ", so the bead stays open: " + waits + "\n\nClose the bead once that is true. No sweep builds it meanwhile; to have one build it again, close it and reopen it."
 		if !noted { // or a pass whose update below failed left it
 			out, err := bd("comments", id, "--json")
 			if err != nil {

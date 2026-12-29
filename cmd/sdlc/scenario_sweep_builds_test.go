@@ -160,6 +160,7 @@ func sweepReplayGatesMerge(t *testing.T) {
 		// mnemd #1310: its replay exited 0 but the run its clauses asked for
 		// never happened, and "met" was relayed as the bead's acceptance
 		"a clause unticked on the PR is named": {exit: "0", clauses: "- [x] TestA passes.\n- [ ] A dated comment gives each arm's reading.\n- [ ] The comment names the verdict.\n- [ ] Replay: `x` (the sweep runs it)\n", ran: true, merged: true, want: "replay of @B@ exited 0, but #5 leaves 2 of its clauses unticked, first: A dated comment gives each arm's reading.; merged"},
+		"a clause dk has decided is ticked":    {exit: "0", clauses: "- [ ] dk decides the name first.\n", comments: dkSaid + "dk decides the name first.: call it x", ran: true, merged: true, want: "replay of @B@ met; merged"},
 		"one read from the PR is named too":    {exit: "0", clauses: "- [ ] A dated comment gives each arm's reading.\n", comments: "Replay of @B@ at @SHA@: met its criteria", merged: true, want: "replay of @B@ exited 0, but #5 leaves 1 of its clauses unticked, first: A dated comment gives each arm's reading.; merged"},
 	} {
 		t.Run(name, func(t *testing.T) {

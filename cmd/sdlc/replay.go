@@ -128,7 +128,7 @@ func (s Sweep) replayGate(ctx context.Context, out io.Writer, head string, p pr)
 // replay exited 0 while the run its clauses asked for had never happened,
 // and "met" was relayed to dk as the bead's acceptance (sdlc-u2xl).
 func replayMet(p pr, id string) string {
-	open := openBoxes(p.Body)
+	open := openBoxes(p.decidedBody())
 	if len(open) == 0 {
 		return "replay of " + id + " met"
 	}

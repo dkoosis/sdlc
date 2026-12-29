@@ -156,7 +156,8 @@ esac`
 func TestLandKeepsGoing(t *testing.T) {
 	dir := t.TempDir()
 	script := `[ "$(basename $0)" = "$FAILS" ] || exit 0; [ "$1" = branch ] && echo main || exit 1`
-	fakeBins(t, dir, map[string]string{"gh": script, "bd": script, "git": script, "claude": script})
+	fakeBins(t, dir, map[string]string{"gh": script, "bd": `[ "$FAILS" != bd ] && [ "$1" = show ] && echo '[{"id":"a"}]'
+` + script, "git": script, "claude": script})
 	for fails, want := range map[string][2]string{
 		"git": {"closed a.1\nclosed a.2\n", "main is not fast-forwarded"},
 		"bd":  {"main is fast-forwarded", "a.2 is not closed"},
