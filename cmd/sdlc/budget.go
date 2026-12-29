@@ -11,13 +11,16 @@ import (
 
 // actionsBudget is what the organization that owns this repo has spent on
 // GitHub Actions this month, in UTC as GitHub bills, and the budget at which
-// GitHub refuses its jobs, 0 when there is no such budget. It is an error
-// when GitHub does not show it: the owner is a person, or the token is not
-// an org admin's. The budget list documents a consumed_amount but a real org's
+// GitHub refuses its jobs, 0 when there is no such budget, as in a person's
+// repo, whose budget GitHub shows to no one and so is not read. It is an error
+// when GitHub does not show an organization's: the token is not an org admin's. The budget list documents a consumed_amount but a real org's
 // has none, so the spend is the usage report's, net of included minutes.
 func actionsBudget(ctx context.Context) (spent, limit float64, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	if personsRepo(ctx) {
+		return 0, 0, nil
+	}
 	const billing = "orgs/{owner}/settings/billing/" // gh fills in the repo's owner
 	var set struct {
 		Budgets []struct {
@@ -54,6 +57,13 @@ func actionsBudget(ctx context.Context) (spent, limit float64, err error) {
 		}
 	}
 	return spent, limit, nil
+}
+
+// personsRepo reports whether GitHub says a person owns this repo. It is false
+// when GitHub does not answer, so the budget read then says why it failed.
+func personsRepo(ctx context.Context) bool {
+	kind, err := command(ctx, "gh", "api", "users/{owner}", "--jq", ".type") // gh fills in the repo's owner
+	return err == nil && strings.TrimSpace(kind) == "User"
 }
 
 // budgetNear is the share of the Actions budget at which a starting sweep

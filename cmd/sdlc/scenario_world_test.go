@@ -304,6 +304,8 @@ case "$1 $2" in
 "api -H") f=diff-${4##*/};;
 "api repos/"*/statuses) case "$*" in *created_at*) s=${2%/statuses}; cat "$WORLD/gh/first-status-${s##*/}" 2>/dev/null; exit 0;; *sdlc/gate*) cat "$WORLD/gh/gate" 2>/dev/null; exit 0;; esac; [ ! -e "$WORLD/gh/rating-fails" ] || exit 1; [ -e "$WORLD/gh/rating-fails.next" ] && mv "$WORLD/gh/rating-fails.next" "$WORLD/gh/rating-fails"; cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
 "api repos/"*/statuses/*) [ -e "$WORLD/gh/slow" ] && sleep 2.5; [ -e "$WORLD/gh/status-fails" ] && exit 1; exit 0;;
+# the owner's type, an organization's with no file. TestOwnerTypeContract holds it to GitHub
+"api users/{owner}") cat "$WORLD/gh/owner-type" 2>/dev/null || echo Organization; exit 0;;
 # an organization's budgets and this month's usage; with no file, gh's 404 for an owner that is a person or a token
 # that may not read them. TestActionsBudgetContract holds both to GitHub
 "api orgs/{owner}/settings/billing/budgets?per_page=100") cat "$WORLD/gh/budgets" 2>/dev/null || { echo 'gh: Not Found (HTTP 404)' >&2; exit 1; }; exit 0;;
