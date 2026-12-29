@@ -256,6 +256,11 @@ func (s state) next() step {
 			return step{stage: stageShip, do: "once this is true, close " + s.open[i].ID + ": " + w, why: s.open[i].ID + " merged with a clause unticked, no other bead can start"}
 		}
 	}
+	for i := range s.open {
+		if b := s.open[i]; s.unclosed[b.ID] {
+			return step{stage: stageShip, do: "settle why " + b.ID + " is still open: " + b.Title, why: b.ID + "'s PR merged and it is not closed, no other bead can start"}
+		}
+	}
 	if len(s.open) > 0 {
 		return step{stage: stageBuild, do: "every open bead is blocked: see bd blocked", why: "every open bead is blocked"}
 	}
@@ -265,14 +270,14 @@ func (s state) next() step {
 // toBuild is the bead to build next: one already started, then one bd says
 // is ready; never one that waits on dk or his words, one labelled hold or
 // under an epic so labelled, one with an open PR, which is
-// shipped, one another actor holds, or one in skip. The banner and the
+// shipped, one whose PR merged and which stays open (unclosed), one another actor holds, or one in skip. The banner and the
 // sweep both build from it.
 func (s state) toBuild(skip map[string]bool) (bead, bool) {
 	all := slices.Concat(s.all, s.open, s.ready)
 	byID := indexBeads(all)
 	can := func(b bead) bool {
 		_, parked := s.parkedBy(b)
-		return !parked && !asksDK(all, byID, b) && !skip[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b)
+		return !parked && !asksDK(all, byID, b) && !skip[b.ID] && !s.unclosed[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b)
 	}
 	for i := range s.open {
 		b := s.open[i]

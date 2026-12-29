@@ -86,6 +86,23 @@ func TestScenarioMergedReopenedStaysOpen(t *testing.T) {
 	}
 }
 
+// A bead whose PR merged and whose history bd cannot give stays open, as it
+// may be reopened for more work, and the banner does not say to build it again
+// (sdlc-da2v).
+func TestScenarioBannerUnreadHistoryIsNotToBuild(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.write("gh/pr-list-merged", `[{"number":190,"title":"fix: x","baseRefName":"main","mergedAt":"`+time.Now().UTC().Format(time.RFC3339)+`","body":"Closes: `+bead+`\n"}]`)
+	w.script("bd", `[ "$1" = history ] && { echo "bd: database is locked" >&2; exit 1; }; PATH=${PATH#"$WORLD/bin:"} exec bd "$@"`)
+	got, _ := w.sdlc("")
+	if !strings.Contains(got, bead+" stays open: whether it was reopened since #190 merged: not read: bd history: ") {
+		t.Errorf("the banner does not say why %s stays open:\n%s", bead, got)
+	}
+	if strings.Contains(got, "start "+bead) || !strings.Contains(got, "settle why "+bead+" is still open") {
+		t.Errorf("the banner's step for %s, whose PR merged:\n%s", bead, got)
+	}
+}
+
 // twentyNewer is 20 merged PRs that close nothing, newest-created first,
 // as gh lists them, for a fixture that ends in one opened before them.
 func twentyNewer() string {

@@ -342,7 +342,7 @@ func report(ctx context.Context, star link) (view, error) {
 	}
 	v.prs = g.prs
 	v.aside = reviewNotes(time.Now())
-	s.prs, s.elsewhere, s.benched, s.red = v.prs, g.elsewhere, benched(time.Now()), g.red
+	s.prs, s.elsewhere, s.benched, s.red, s.unclosed = v.prs, g.elsewhere, benched(time.Now()), g.red, unclosed
 	for i := range s.prs {
 		s.prs[i].Unreplayed, s.prs[i].ReplayProse, _ = unreplayed(ctx, s.prs[i], bs.all)
 	}
