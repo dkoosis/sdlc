@@ -18,7 +18,7 @@ import (
 // sits in that gap, so the noise of a small figure asks nothing.
 const sharpShare = 0.3
 
-// sharpPoints is the least a percent or a count must also move to be sharp
+// sharpPoints is the least a percent or the count of dead references must also move to be sharp
 // (R69), since one point off a figure near 0 is a large share of it. In the
 // ledger to 2026-12-27 the replies that only confirmed (%) moved one point a
 // week between 0 and 3, and lands as meant (%) moved 2; the smallest percent
@@ -26,17 +26,19 @@ const sharpShare = 0.3
 const sharpPoints = 3
 
 // sharpSaid is what counts as a sharp move, in the words dk reads.
-var sharpSaid = fmt.Sprintf("%.0f%% or more (and by at least %d, for a percent or a count)", sharpShare*100, sharpPoints)
+var sharpSaid = fmt.Sprintf("%.0f%% or more (and by at least %d, for a percent or dead references)", sharpShare*100, sharpPoints)
 
 // isSharp is whether name's move from before to after, either way, is large
 // enough to mean something: sharpShare of before or more and, for a percent
-// or a whole number, sharpPoints or more. Any move off 0 passes the share.
+// or the dead references, sharpPoints or more. Any move off 0 passes the
+// share. No other whole number counts as one, since a repo may write a share
+// of 0 to 1 as a bare 1 or 0, and that move is the largest it can make.
 func isSharp(name, before, after string) bool {
 	a, _ := figure(before)
 	b, _ := figure(after)
 	by := math.Abs(b - a)
-	whole := !strings.Contains(number.FindString(before)+number.FindString(after), ".")
-	if (whole || strings.Contains(name+before+after, "%")) && by < sharpPoints {
+	points := name == documentsReading || strings.Contains(name+before+after, "%")
+	if points && by < sharpPoints-1e-9 { // 4.1 less 1.1 is a hair under 3
 		return false
 	}
 	return by/math.Abs(a) >= sharpShare // off 0 it is +Inf, and 0 to 0 is NaN, never sharp
