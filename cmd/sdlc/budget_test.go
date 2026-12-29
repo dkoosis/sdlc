@@ -211,7 +211,7 @@ func TestJobsRefusedContract(t *testing.T) {
 }
 
 // Holds the scenarios' fake owner type to GitHub's, for a person and an
-// organization. It runs as TestBeadPRContract does.
+// organization. It runs as TestBeadPRContract does, in CI's audit too.
 func TestOwnerTypeContract(t *testing.T) {
 	gh := os.Getenv("SDLC_GH")
 	if gh == "" || os.Getenv("GH_TOKEN") == "" {
