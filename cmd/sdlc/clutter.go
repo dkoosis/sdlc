@@ -169,11 +169,12 @@ func (h Health) clearRepo(ctx context.Context, dir string) *clutterReport {
 			r.left = append(r.left, fmt.Sprintf("left worktree %s: locked (%s)", rel(w.path), w.reason))
 		}
 	}
-	// read once, and only for a worktree with work to ask about; beads that
-	// cannot be read name no build, and fileKept says why it files nothing
-	beads := sync.OnceValue(func() []bead {
-		bs, _ := repoBeads(ctx, dir, false)
-		return bs
+	// read once, and only for a worktree with work to ask about
+	beads := sync.OnceValues(func() ([]bead, error) {
+		if !exists(filepath.Join(dir, ".beads")) {
+			return nil, nil // no beads, so no build
+		}
+		return repoBeads(ctx, dir, false)
 	})
 	t.occupied = func(wt, branch string) bool {
 		if branch != "" && open[branch] {
@@ -185,7 +186,12 @@ func (h Health) clearRepo(ctx context.Context, dir string) *clutterReport {
 			return true
 		}
 		if len(files) > 0 { // refs/wip is local: a save there is not GitHub
-			if b, ok := building(beads(), branch); ok {
+			bs, err := beads()
+			if err != nil { // it may be being built: ask on a run that can tell
+				r.left = append(r.left, fmt.Sprintf("left worktree %s: beads not read: %s", rel(wt), oneLine(err.Error())))
+				return true
+			}
+			if b, ok := building(bs, branch); ok {
 				r.left = append(r.left, fmt.Sprintf("left worktree %s: %s is being built (claimed by %s)", rel(wt), b.ID, b.Assignee))
 				return true
 			}

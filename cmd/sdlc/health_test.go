@@ -211,6 +211,13 @@ would spend at most $35.00; --dollars stops the run at $30.00 and its reviews at
 	if n := strings.Count(w.must(lib, "git", "worktree", "list"), "\n"); n != 5 || !exists(root+"/dk/lib-wt-1") || !exists(root+"/dk/notes") || w.must(lib, "git", "stash", "list") == "" {
 		t.Errorf("a dry run removed clutter: %d worktrees beside lib's", n)
 	}
+	// with lib's beads not read, a build cannot be told from work left behind: neither is asked about
+	w.script("bd", `case "$*" in "-C $WORLD/projects/dk/lib list "*) echo "Error: database is locked" >&2; exit 1;; esac; PATH=${PATH#"$WORLD/bin:"} exec bd "$@"`)
+	health("--dry-run")
+	if !strings.Contains(clutter, "left worktree dk/lib/.claude/worktrees/"+built+": beads not read: ") || strings.Contains(clutter, "would keep dk/lib/") {
+		t.Errorf("clutter when lib's beads are not read:\n%s", clutter)
+	}
+	must(t, os.Remove(w.dir+"/bin/bd"))
 
 	w.write("answers/altitude", `{"findings":[{"title":"pkg/a tests assert at run() and pin each internal step of the store, so they break on refactors","severity":"P2","where":"pkg/a/a_test.go:3","problem":"It pins an internal.","fix":"Move it up.","dk_question":""},{"title":"--stream reports malformed lines on stderr","severity":"P2","where":"pkg/a/a.go:9","problem":"p","fix":"f","dk_question":""}]}`)
 	w.write("answers/effectiveness", `{"findings":[{"title":"PKG/A TESTS ASSERT AT RUN() AND PIN EACH INTERNAL STEP OF THE STORE, SO THEY BREAK ON REFACTORS","severity":"P2","where":"pkg/a/a_test.go:3","problem":"p","fix":"f","dk_question":""},{"title":"a nit","severity":"P3"}]}`)
