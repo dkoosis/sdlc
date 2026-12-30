@@ -898,8 +898,9 @@ func sweepProcess(ctx context.Context, pid int) string {
 // building or PR on its step (▣), and for how long; each PR waiting,
 // skipped or put off (☐);
 // the last boardDone done (✓), newest first. Only an item's latest
-// outcome counts, a bead that shipped counts as its PR, and an item in
-// progress shows only as in progress.
+// outcome counts, a bead that shipped counts as its PR, a bead's failure
+// goes once its PR has merged, and an item in progress shows only as in
+// progress.
 func boardRows(p progress, now time.Time) []string {
 	key := func(d item) string {
 		if d.PR > 0 && (d.Kind == "pr" || d.Outcome == "shipped") {
@@ -922,9 +923,12 @@ func boardRows(p progress, now time.Time) []string {
 		}
 		running = append(running, row)
 	}
-	seen := map[string]bool{}
+	seen, merged := map[string]bool{}, map[string]bool{}
 	for _, d := range slices.Backward(p.Done) {
 		k := key(d)
+		if d.Outcome == outcomeMerged {
+			merged[k] = true
+		}
 		if seen[k] || busy[k] {
 			continue
 		}
@@ -935,6 +939,9 @@ func boardRows(p progress, now time.Time) []string {
 		case outcomeLeft:
 			held = append(held, "▲ "+ref+": "+heldWhy(why))
 		case "failed":
+			if d.PR > 0 && merged["#"+strconv.Itoa(d.PR)] {
+				continue
+			}
 			held = append(held, "✗ "+ref+": "+heldWhy(why))
 		case "merged", "checked", "triaged", "deferred":
 			if len(done) < boardDone {
