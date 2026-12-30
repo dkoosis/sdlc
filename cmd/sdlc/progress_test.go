@@ -129,6 +129,24 @@ func TestSweepBoard(t *testing.T) {
 		t.Errorf("board rows:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 
+	// A builder's stop goes once its PR merges; one after the merge stays.
+	stop := item{Kind: kindBead, ID: "x-1", Title: "a bead", Outcome: "failed", Why: "stopped at its cost cap", PR: 20}
+	merged := item{Kind: "pr", ID: "20", Title: "fix: a bead", Outcome: outcomeMerged, PR: 20}
+	byID := merged
+	byID.PR = 0
+	for _, c := range []struct {
+		done []item
+		want []string
+	}{
+		{[]item{stop, merged}, []string{"✓ #20 a bead · merged"}},
+		{[]item{stop, byID}, []string{"✓ #20 a bead · merged"}},
+		{[]item{merged, stop}, []string{"✗ x-1 a bead: stopped at its cost cap", "✓ #20 a bead · merged"}},
+	} {
+		if got := boardRows(progress{Done: c.done}, now); !slices.Equal(got, c.want) {
+			t.Errorf("board rows of %+v: %q, want %q", c.done, got, c.want)
+		}
+	}
+
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	x, _ := filepath.EvalSymlinks(t.TempDir())
 	must(t, exec.Command("git", "init", "-q", x).Run())
