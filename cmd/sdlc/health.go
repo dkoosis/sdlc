@@ -980,7 +980,7 @@ func reviewPrompt(wk repoWeek, r healthReview, lintbrush string) string {
 	}
 	return "This directory is a checkout of " + repo + wk.name + " at its main branch. sdlc health reviews it once a week, and no one is watching: ask nothing, change no file, commit nothing, push nothing and file nothing (no bd create, no gh issue). sdlc files beads from your answer.\n" +
 		"lintbrush is at " + lintbrush + ", which is CLAUDE_PLUGIN_ROOT.\n" + what + "\n" +
-		"Report only real findings. P1: a defect, or a test that cannot fail when the code it tests breaks. P2: worth fixing this month. P3: a nit, which is not filed. A finding that needs dk to choose between options puts the question, the options and your recommendation in dk_question; otherwise dk_question is \"\".\n" +
+		"Report only real findings. P1: a defect, or a test that cannot fail when the code it tests breaks. P2: worth fixing this month. P3: a nit, or an improvement no one asked for, which is not filed. A choice an agent can make and reverse, or that the repo's records of dk's words settle, goes in fix as your recommendation; only a choice that is still dk's puts the question, the options and your recommendation in dk_question, which is otherwise \"\".\n" +
 		"title is what will be true once it is fixed, in plain words, 80 characters or fewer, starting with the part that changes: \"store.Save returns the write error\".\n" +
 		"End your answer with one line holding only this JSON, with nothing after it, and {\"findings\":[]} when there is none:\n" +
 		`{"findings":[{"title":"…","severity":"P1","where":"path/file.go:42","problem":"…","fix":"…, and the test that shows it","dk_question":""}]}`

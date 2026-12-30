@@ -12,7 +12,9 @@ exemplar is `references/exemplar.md`.
 
 A bead is open with an owner, closed, or not a bead (decision
 5351a9fab8af): a measurement is a dated comment on the epic, a deferred
-design an inquiry nug. A deferred bead has a date (`bd defer <id> --until
+design an inquiry nug. File one only for work someone waits for: a small
+fault is fixed in the PR at hand, and an improvement no one asked for is
+dropped. A deferred bead has a date (`bd defer <id> --until
 <date>`) and a one-line comment saying why.
 
 ## A bet bead
@@ -170,7 +172,9 @@ the words review the sweep files before an epic closes in a repo with
    lasting work he did not ask for (a new model, dependency, port, service
    or cost), or when its answer would reverse a decision of his or could not
    be undone. Settle every other one yourself: the option you would
-   recommend is a Given, marked as yours, with its reason.
+   recommend is a Given, marked as yours, with its reason. Ask no one, dk or
+   another, what their own recorded words already answer or how they do
+   their own job.
    File one that is dk's as a needs-dk bead, `bd create "<question>" --parent <epic> --labels
    needs-dk --description "<options; I recommend …>"`.
    A bead that waits on the answer of someone other than dk is labelled

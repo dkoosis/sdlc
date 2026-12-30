@@ -195,7 +195,7 @@ func buildPrompt(b bead, stopped, terms, limits string, tests ...statedTest) str
 // bead for work that must come after bead id, so that no sweep starts it
 // early: bd ready lists a bead linked only by discovered-from (sdlc-0353).
 func followUpStep(id string) string {
-	return "If you file a bead for work that must follow this one, create it blocked by this one: bd create … --deps blocked-by:" + id + ". A discovered-from link holds nothing: a sweep may start that bead at once, which suits only work that need not wait. " +
+	return "File a bead only for work someone waits for: fix a small fault you find in this PR, and drop an improvement no one asked for. If that work must follow this bead, create it blocked by this one: bd create … --deps blocked-by:" + id + ". A discovered-from link holds nothing: a sweep may start that bead at once, which suits only work that need not wait. " +
 		"The block lifts when this bead's PR merges. When the work waits on something the merge does not settle, such as a deploy or a live check, create it with --labels hold too, and say why: bd comments add <new bead> \"Held: <why, in one short line>\".\n"
 }
 
@@ -259,7 +259,7 @@ func fixPrompt(p pr, limits string, tests ...statedTest) (doing, prompt string) 
 			"2. Stage the fix, write its message with /sdlc:ship, then commit and push: sdlc ship --commit <file> --closes none --title '" + title + "' < /dev/null." + tail
 	}
 	return "answering its review", "Answer every review finding on PR #" + n + checkedOut +
-		"1. Follow /sdlc:findings for each finding: check it against the code, then fix it, file it or say why it is wrong, and reply in its thread.\n" +
+		"1. Follow /sdlc:findings for each finding: check it against the code, then fix it, file it or decline it with the reason, and reply in its thread.\n" +
 		"2. Stage each fix, write its message with /sdlc:ship, then commit and push: sdlc ship --commit <file> --closes none --title '" + title + "' < /dev/null." + tail
 }
 
