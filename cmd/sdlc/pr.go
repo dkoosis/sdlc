@@ -340,8 +340,8 @@ func searchElsewhereIn(ctx context.Context, dir, state string) ([]pr, error) {
 		closing = `"Closes: ` + prefix + `-"`
 	}
 	search := func(where string) ([]pr, error) {
-		// the fields a Closes line and prFor read
-		return searchPRsIn[pr](ctx, dir, `is:pr `+state+` `+where+` `+closing, "number title body url headRefName headRefOid baseRefName mergedAt")
+		// the fields a Closes line, prFor and busyEpics read
+		return searchPRsIn[pr](ctx, dir, `is:pr `+state+` `+where+` `+closing, "number isDraft title body url headRefName headRefOid baseRefName mergedAt")
 	}
 	var foreign []pr
 	var ferr error

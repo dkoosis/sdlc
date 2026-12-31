@@ -146,7 +146,7 @@ func readStatus(ctx context.Context, id string) (r statusReads, err error) {
 	})
 	wg.Go(func() {
 		r.openLate, openErr = inTime(ctx, "gh pr list", func(ctx context.Context) error {
-			return ghJSON(ctx, &r.open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body,headRefOid,statusCheckRollup")
+			return ghJSON(ctx, &r.open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,isDraft,title,headRefName,body,headRefOid,statusCheckRollup")
 		})
 		if id == "" {
 			r.gates = gateReasons(ctx, r.open)

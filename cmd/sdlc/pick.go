@@ -369,7 +369,8 @@ func epicOf(all []bead) map[string]string {
 // the sweep has parked (sdlc-algy). Nor does a PR that waits on dk: one
 // this sweep left for him (leftDK, a PR of this repo) or whose bead waits
 // on an open needs-dk bead (asksDK), since his answer may take days and
-// the epic's other beads need not wait for it (sdlc-3lyd). Any other open
+// the epic's other beads need not wait for it (sdlc-3lyd); nor does a
+// draft, which a lead holds for its own read (sdlc-xcro). Any other open
 // PR holds its epic, since a bead built beside it conflicts on main
 // (sdlc-i5kk.2). Nor does a bead in progress with no claimant that waits on
 // dk, which the sweep will not take up (sdlc-ak56).
@@ -383,7 +384,7 @@ func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bo
 			continue
 		}
 		if p := prFor(prs, b.ID); p != nil {
-			if !p.Elsewhere && leftDK[p.Number] || asksDK(all, byID, *b) {
+			if p.Draft || !p.Elsewhere && leftDK[p.Number] || asksDK(all, byID, *b) {
 				continue
 			}
 			busy[e] = busyBy{b.ID, "in PR " + p.ref(), localPR(p)}
