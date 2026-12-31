@@ -106,9 +106,9 @@ func tracked(ctx context.Context, since, transcript string) string {
 	return group(heading, beads) + group("PRs opened or merged", prs)
 }
 
-// bdCreate finds a command that creates beads: bd create or bd q, after any
-// of bd's own flags.
-var bdCreate = regexp.MustCompile(`\bbd(?:\s+-\S+(?:\s+[^-\s]\S*)?)*?\s+(?:create|create-form|q)\b`)
+// bdCreate finds a command that creates beads: bd create, create-form
+// or q, after any of bd's own flags.
+var bdCreate = regexp.MustCompile(`\bbd(?:\s+-\S+(?:\s+[^-\s]\S*)?)*?\s+(?:create|q)\b`)
 
 // createdID finds each id such a command prints: after "Created issue:" or a
 // JSON "id", or on a line of its own, as --silent and bd q print it, or in a
@@ -120,18 +120,15 @@ var createdID = regexp.MustCompile(`(?m)(?:Created issue: |"id":\s*"|^\s*(?:- |.
 // session's own folder.
 func createdBeads(f string) map[string]bool {
 	files := []string{f}
-	_ = filepath.WalkDir(filepath.Join(strings.TrimSuffix(f, ".jsonl"), "subagents"), func(path string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".jsonl") {
+	_ = filepath.WalkDir(filepath.Join(strings.TrimSuffix(f, ".jsonl"), "subagents"), func(path string, _ fs.DirEntry, err error) error {
+		if err == nil && strings.HasSuffix(path, ".jsonl") {
 			files = append(files, path)
 		}
 		return nil // a session with no subagents has no folder
 	})
 	ids := map[string]bool{}
 	for _, file := range files {
-		src, err := os.ReadFile(file)
-		if err != nil {
-			continue
-		}
+		src, _ := os.ReadFile(file)   // an unreadable transcript adds no id
 		creating := map[string]bool{} // each create call's id, until its result
 		for line := range strings.Lines(string(src)) {
 			var e struct {

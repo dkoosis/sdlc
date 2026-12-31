@@ -57,7 +57,6 @@ func TestScenarioWrap(t *testing.T) {
 	if err != nil || !strings.Contains(got, "beads opened:\n") || !strings.Contains(got, "  "+bead+" ") || !strings.Contains(got, "  "+epic+" ") || strings.Contains(got, other) || !strings.Contains(got, "added.go: Added") {
 		t.Fatalf("epic in progress: got %v\n%s", err, got)
 	}
-
 	// Escapes, bd lint and the epic check are the nightly health run's (sdlc-tj6p).
 	w.write("gh/pr-list-merged", "not json")
 	if got, err := w.sdlc("", "wrap"); err != nil || strings.Contains(got, "bd lint") || strings.Contains(got, "escapes") {
