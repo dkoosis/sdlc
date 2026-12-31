@@ -340,7 +340,8 @@ case "$*" in *"$HANG"*) exec sleep 60;; *"--state all"*) [ "$HANG" = slow-prs ] 
 // and says of each other ready bead why it is skipped, in the sweep's own
 // words: a sibling's claim, once its lease has run out, comes with the
 // command that releases it, which neither runs (sdlc-x2oz). A hold's
-// recorded reason stands in for the advice to lift it.
+// recorded reason stands in for the advice to lift it, and a hold with only
+// other comments sends the reader to them (sdlc-lqpy).
 func TestScenarioStatusNamesWhatTheSweepBuilds(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -349,6 +350,8 @@ func TestScenarioStatusNamesWhatTheSweepBuilds(t *testing.T) {
 	}
 	claim := func(id, by string) { w.must(w.work, "env", "BEADS_ACTOR="+by, "bd", "update", id, "--claim") }
 	why, bare := add("Vendor access", "--labels", "hold"), add("Org settings", "--labels", "hold")
+	said := add("Old data", "--labels", "hold")
+	w.bd("comments", "add", said, "Waiting for the vendor to send the file")
 	w.bd("comments", "add", why, "Held: an older reason") // first, as bd dates comments to the second
 	left := add("Left by an ended sweep")
 	claim(left, "sweep-999999")
@@ -393,6 +396,7 @@ func TestScenarioStatusNamesWhatTheSweepBuilds(t *testing.T) {
 		"skipped: " + orphan + " Under a closed hold: held: " + shut + " is labelled hold\n",
 		"held: " + why + " Vendor access: the vendor signs in January\n",
 		"held: " + bare + " Org settings: labelled hold, with no open question for dk under it; remove the label: bd label remove " + bare + " hold",
+		"held: " + said + " Old data: labelled hold, and no comment on it gives a Held: reason; read why before removing the label: bd comments " + said + "\n",
 	} {
 		if !strings.Contains(st+"\n", want) {
 			t.Errorf("status does not say %q:\n%s", want, st)
