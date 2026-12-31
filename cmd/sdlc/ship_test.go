@@ -312,11 +312,21 @@ func TestScenarioShipOpensADraft(t *testing.T) {
 	for _, draft := range []bool{false, true} {
 		if draft {
 			w.bd("label", "add", bead, "draft")
+			view, err := os.ReadFile(w.dir + "/gh/pr-view-" + bead + "-gate")
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.write("gh/pr-view-"+bead+"-gate", strings.Replace(string(view), "{", `{"isDraft":true,`, 1))
 		}
 		before := len(w.calls())
 		readAnswers(w, 0.12, `{"findings":0}`)
-		if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil {
+		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+		if err != nil {
 			t.Fatalf("%v\n%s", err, got)
+		}
+		// its builder is not told to release it
+		if strings.Contains(got, "#9 is a draft, held until its lead has read it") != draft || strings.Contains(got, "gh pr ready") {
+			t.Errorf("labelled draft %v: ship ends with the wrong step:\n%s", draft, got)
 		}
 		calls := w.calls()[before:]
 		if !strings.Contains(calls, "pr create ") || strings.Contains(calls, " --draft") != draft {
