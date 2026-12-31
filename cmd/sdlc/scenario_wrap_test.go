@@ -40,23 +40,29 @@ func TestScenarioWrap(t *testing.T) {
 		t.Fatalf("run from a subdirectory: got %v\n%s", err, got)
 	}
 	// wrap lists only the beads a bd create call of this session, or of its
-	// subagents, returned: not one another session opened meanwhile, though
-	// this session has read it (sdlc-6prl).
+	// subagents, made: not one another session opened meanwhile, though this
+	// session has read it, even in a call that also creates (sdlc-6prl). A
+	// create call's result may print its id any way.
 	epic, bead := w.epic()
+	made := time.Now().UTC().Format(time.RFC3339)
+	time.Sleep(2500 * time.Millisecond) // past the second wrap allows each side of a call
 	other := strings.TrimSpace(w.bd("q", "another session's"))
+	later := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	session := strings.TrimPrefix(transcripts(w.dir, w.work), w.dir+"/") + "/s1"
-	ran := func(id, command, result string) string {
-		return `{"type":"assistant","timestamp":"2026-01-02T03:04:07.000Z","message":{"id":"` + id + `","model":"m","content":[{"type":"tool_use","id":"` + id + `","name":"Bash","input":{"command":` + string(marshalOrPanic(command)) + `}}]}}` + "\n" +
-			`{"type":"user","timestamp":"2026-01-02T03:04:08.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"` + id + `","content":` + string(marshalOrPanic(result)) + `}]}}` + "\n"
+	ran := func(id, from, to, command, result string) string {
+		return `{"type":"assistant","timestamp":"` + from + `","message":{"id":"` + id + `","model":"m","content":[{"type":"tool_use","id":"` + id + `","name":"Bash","input":{"command":` + string(marshalOrPanic(command)) + `}}]}}` + "\n" +
+			`{"type":"user","timestamp":"` + to + `","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"` + id + `","content":` + string(marshalOrPanic(result)) + `}]}}` + "\n"
 	}
+	start := "2026-01-02T03:04:07Z"
 	w.write(session+".jsonl", `{"type":"user","timestamp":"2026-01-02T03:04:05.000Z"}`+"\n"+
-		ran("t1", `cd x && bd -C . create "a task"`, "✓ Created issue: "+bead+" — a task\n  Priority: P2")+
-		ran("t2", "bd show "+other, "○ "+other+" · another session's\n"+other))
-	w.write(session+"/subagents/a.jsonl", ran("t3", `bd create --type epic "an epic" --silent`, epic+"\n"))
+		ran("t1", start, made, `cd x && id=$(bd -C . create "a task" --silent); echo "id=$id"; bd show `+other+` --json`, "id="+bead+"\n"+`[{"id": "`+other+`"}]`)+
+		ran("t2", start, later, "bd show "+other, "○ "+other+" · another session's\n"+other))
+	w.write(session+"/subagents/a.jsonl", ran("t3", start, made, `bd create --type epic "an epic"`, "✓ Created issue: "+epic+" — an epic\n"))
 	got, err = w.sdlc("", "wrap")
 	if err != nil || !strings.Contains(got, "beads opened:\n") || !strings.Contains(got, "  "+bead+" ") || !strings.Contains(got, "  "+epic+" ") || strings.Contains(got, other) || !strings.Contains(got, "added.go: Added") {
 		t.Fatalf("epic in progress: got %v\n%s", err, got)
 	}
+
 	// Escapes, bd lint and the epic check are the nightly health run's (sdlc-tj6p).
 	w.write("gh/pr-list-merged", "not json")
 	if got, err := w.sdlc("", "wrap"); err != nil || strings.Contains(got, "bd lint") || strings.Contains(got, "escapes") {

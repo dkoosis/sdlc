@@ -76,20 +76,20 @@ func group(name string, items []string) string {
 
 // tracked lists the beads this session opened and the PRs opened or merged
 // since it started, from bd and GitHub. transcript is the Claude session's:
-// only a bead a bd create call in it returned is this session's. With none,
+// only a bead a bd create call in it made is this session's. With none,
 // as in a Codex session, nothing tells sessions apart, so it lists every
 // bead and its heading says so.
 func tracked(ctx context.Context, since, transcript string) string {
 	var opened []bead
 	_ = bdJSON(ctx, &opened, "list", "--all", "--created-after", since) // a source that cannot answer adds no group
-	heading, mine := "beads opened since the session started, by any session", map[string]bool(nil)
+	heading, mine := "beads opened since the session started, by any session", map[string][]callTime(nil)
 	if transcript != "" {
 		heading, mine = "beads opened", createdBeads(transcript)
 	}
 	var beads, prs []string
 	for k := range opened {
 		b := &opened[k]
-		if b.Type != "event" && (mine == nil || mine[b.ID]) {
+		if b.Type != "event" && (mine == nil || during(mine[b.ID], b.CreatedAt)) {
 			beads = append(beads, b.ID+" "+b.Title)
 		}
 	}
@@ -110,45 +110,65 @@ func tracked(ctx context.Context, since, transcript string) string {
 // or q, after any of bd's own flags.
 var bdCreate = regexp.MustCompile(`\bbd(?:\s+-\S+(?:\s+[^-\s]\S*)?)*?\s+(?:create|q)\b`)
 
-// createdID finds each id such a command prints: after "Created issue:" or a
-// JSON "id", or on a line of its own, as --silent and bd q print it, or in a
-// batch's list.
-var createdID = regexp.MustCompile(`(?m)(?:Created issue: |"id":\s*"|^\s*(?:- |.* -> )?)([A-Za-z][\w-]*-[a-z0-9]+(?:\.\d+)*)(?:"|:|\s+—|\s*$)`)
+// idWord finds each word of a create call's result that may be a bead's id.
+// A call can print it any way, as "echo id=$id" does, so its form says
+// nothing.
+var idWord = regexp.MustCompile(`[A-Za-z][\w-]*-[a-z0-9]+(?:\.\d+)*`)
 
-// createdBeads is each id a bd create call returned in the transcript f or in
-// one of its subagents' transcripts, which Claude Code files under the
-// session's own folder.
-func createdBeads(f string) map[string]bool {
+// callTime is when a tool call ran: from the call to its result.
+type callTime struct{ from, to time.Time }
+
+// during reports whether createdAt falls in one of calls. It allows a second
+// each side, as bd keeps whole seconds. A result that also shows a bead
+// another session opened, as "bd create x; bd list --json" does, is told
+// apart by this.
+func during(calls []callTime, createdAt string) bool {
+	at, err := time.Parse(time.RFC3339, createdAt)
+	return err == nil && slices.ContainsFunc(calls, func(s callTime) bool {
+		return !at.Before(s.from.Add(-time.Second)) && !at.After(s.to.Add(time.Second))
+	})
+}
+
+// createdBeads is each id a bd create call's result names, with when the call
+// ran, in the transcript f or in one of its subagents' transcripts, which
+// Claude Code files under the session's own folder.
+func createdBeads(f string) map[string][]callTime {
 	files := []string{f}
-	_ = filepath.WalkDir(filepath.Join(strings.TrimSuffix(f, ".jsonl"), "subagents"), func(path string, _ fs.DirEntry, err error) error {
-		if err == nil && strings.HasSuffix(path, ".jsonl") {
+	_ = filepath.WalkDir(filepath.Join(strings.TrimSuffix(f, ".jsonl"), "subagents"), func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".jsonl") {
 			files = append(files, path)
 		}
 		return nil // a session with no subagents has no folder
 	})
-	ids := map[string]bool{}
+	ids := map[string][]callTime{}
 	for _, file := range files {
-		src, _ := os.ReadFile(file)   // an unreadable transcript adds no id
-		creating := map[string]bool{} // each create call's id, until its result
+		src, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+		creating := map[string]time.Time{} // when each create call ran, by its id
 		for line := range strings.Lines(string(src)) {
 			var e struct {
-				Message struct{ Content json.RawMessage }
+				Timestamp string
+				Message   struct{ Content json.RawMessage }
 			}
 			var parts []part
 			if decode(line, &e) != nil || json.Unmarshal(e.Message.Content, &parts) != nil {
 				continue // a line with no call or result
 			}
+			at, _ := time.Parse(time.RFC3339, e.Timestamp)
 			for k := range parts {
 				p := &parts[k]
 				var in struct {
 					Command string `json:"command"`
 				}
+				from, ok := creating[p.ToolUseID]
 				switch {
 				case p.Type == "tool_use" && json.Unmarshal(p.Input, &in) == nil && bdCreate.MatchString(in.Command):
-					creating[p.ID] = true
-				case p.Type == "tool_result" && creating[p.ToolUseID]:
-					for _, m := range createdID.FindAllStringSubmatch(toolText(p.Content), -1) {
-						ids[m[1]] = true
+					creating[p.ID] = at
+				case p.Type == "tool_result" && ok:
+					for _, id := range idWord.FindAllString(toolText(p.Content), -1) {
+						ids[id] = append(ids[id], callTime{from, at})
 					}
 				}
 			}
