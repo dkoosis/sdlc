@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,15 +74,22 @@ func group(name string, items []string) string {
 	return name + ":\n  " + strings.Join(items, "\n  ") + "\n"
 }
 
-// tracked lists the beads opened and the PRs opened or merged since the
-// session started, from bd and GitHub.
-func tracked(ctx context.Context, since string) string {
+// tracked lists the beads this session opened and the PRs opened or merged
+// since it started, from bd and GitHub. transcript is the Claude session's:
+// only a bead a bd create call in it returned is this session's. With none,
+// as in a Codex session, nothing tells sessions apart, so it lists every
+// bead and its heading says so.
+func tracked(ctx context.Context, since, transcript string) string {
 	var opened []bead
 	_ = bdJSON(ctx, &opened, "list", "--all", "--created-after", since) // a source that cannot answer adds no group
+	heading, mine := "beads opened since the session started, by any session", map[string]bool(nil)
+	if transcript != "" {
+		heading, mine = "beads opened", createdBeads(transcript)
+	}
 	var beads, prs []string
 	for k := range opened {
 		b := &opened[k]
-		if b.Type != "event" {
+		if b.Type != "event" && (mine == nil || mine[b.ID]) {
 			beads = append(beads, b.ID+" "+b.Title)
 		}
 	}
@@ -94,7 +103,61 @@ func tracked(ctx context.Context, since string) string {
 			prs = append(prs, fmt.Sprintf("#%d %s (%s)", p.Number, p.Title, strings.ToLower(p.State)))
 		}
 	}
-	return group("beads opened", beads) + group("PRs opened or merged", prs)
+	return group(heading, beads) + group("PRs opened or merged", prs)
+}
+
+// bdCreate finds a command that creates beads: bd create or bd q, after any
+// of bd's own flags.
+var bdCreate = regexp.MustCompile(`\bbd(?:\s+-\S+(?:\s+[^-\s]\S*)?)*?\s+(?:create|create-form|q)\b`)
+
+// createdID finds each id such a command prints: after "Created issue:" or a
+// JSON "id", or on a line of its own, as --silent and bd q print it, or in a
+// batch's list.
+var createdID = regexp.MustCompile(`(?m)(?:Created issue: |"id":\s*"|^\s*(?:- |.* -> )?)([A-Za-z][\w-]*-[a-z0-9]+(?:\.\d+)*)(?:"|:|\s+—|\s*$)`)
+
+// createdBeads is each id a bd create call returned in the transcript f or in
+// one of its subagents' transcripts, which Claude Code files under the
+// session's own folder.
+func createdBeads(f string) map[string]bool {
+	files := []string{f}
+	_ = filepath.WalkDir(filepath.Join(strings.TrimSuffix(f, ".jsonl"), "subagents"), func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".jsonl") {
+			files = append(files, path)
+		}
+		return nil // a session with no subagents has no folder
+	})
+	ids := map[string]bool{}
+	for _, file := range files {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+		creating := map[string]bool{} // each create call's id, until its result
+		for line := range strings.Lines(string(src)) {
+			var e struct {
+				Message struct{ Content json.RawMessage }
+			}
+			var parts []part
+			if decode(line, &e) != nil || json.Unmarshal(e.Message.Content, &parts) != nil {
+				continue // a line with no call or result
+			}
+			for k := range parts {
+				p := &parts[k]
+				var in struct {
+					Command string `json:"command"`
+				}
+				switch {
+				case p.Type == "tool_use" && json.Unmarshal(p.Input, &in) == nil && bdCreate.MatchString(in.Command):
+					creating[p.ID] = true
+				case p.Type == "tool_result" && creating[p.ToolUseID]:
+					for _, m := range createdID.FindAllStringSubmatch(toolText(p.Content), -1) {
+						ids[m[1]] = true
+					}
+				}
+			}
+		}
+	}
+	return ids
 }
 
 // wrap prints each change the session made since it started. Review
@@ -117,7 +180,7 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	root, _ := repoRoot(ctx)
-	return write(out, "wrap, since "+since+"\n"+code+tracked(ctx, since)+stillRunning(ctx, root)+howItWent(claude))
+	return write(out, "wrap, since "+since+"\n"+code+tracked(ctx, since, claude)+stillRunning(ctx, root)+howItWent(claude))
 }
 
 // stillRunning names what a wrap would leave running: the repo's sweep, if
