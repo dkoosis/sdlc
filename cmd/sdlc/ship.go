@@ -25,7 +25,8 @@ import (
 // those it closes, its Closes lines. A PR whose bead is labelled dk-reads
 // opens with a line that holds it for dk (dkReadsLine), and one whose body
 // has an unticked line that marks a decision as dk's (decisions) gets that
-// label itself. It pushes nothing while make check fails
+// label itself. The PR of a bead labelled draft opens as a draft (draftLabel).
+// It pushes nothing while make check fails
 // or a test a ticked clause names fails (clauseTests), or passes on
 // origin/main though the branch adds or changes it (redFirst), or a line it
 // adds holds a phrase the project's terms avoid (vocabulary), or a pre-push review
@@ -228,7 +229,11 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	var said string
 	switch {
 	case len(open) == 0:
-		url, err := command(ctx, "gh", "pr", "create", "--head", branch, "--title", s.Title, "--body", body)
+		args := []string{"pr", "create", "--head", branch, "--title", s.Title, "--body", body}
+		if slices.ContainsFunc(judge, func(b bead) bool { return slices.Contains(b.Labels, draftLabel) }) {
+			args = append(args, "--draft")
+		}
+		url, err := command(ctx, "gh", args...)
 		if err != nil {
 			return err
 		}
@@ -277,6 +282,9 @@ func shipped(ctx context.Context, branch string, rated pr) string {
 	if err := ghJSON(ctx, &p, "pr", "view", branch, "--json", prFields); err != nil {
 		return said + "next: not read: " + err.Error() + "; run sdlc\n"
 	}
+	if p.Draft { // its lead's to release, not the builder's that shipped it
+		return said + fmt.Sprintf("next: none here: #%d is a draft, held until its lead has read it\n", p.Number)
+	}
 	if at, _ := command(ctx, "git", "rev-parse", "HEAD"); p.Head != at { // the old head's checks say nothing of this one
 		return said + "next: GitHub does not show the pushed head yet; run sdlc\n"
 	}
@@ -312,6 +320,10 @@ func labelForDK(ctx context.Context, branch string, p pr) string {
 // dkReads is the label of a bead whose PR dk has said he wants to read before
 // it merges, and of a PR whose builder marked a decision as his (labelForDK).
 const dkReads = "dk-reads"
+
+// draftLabel is the label of a bead whose PR its lead reads before it merges:
+// ship opens that PR as a draft, which the sweep leaves until gh pr ready.
+const draftLabel = "draft"
 
 // dkReadsLine opens the PR body of a bead labelled dkReads, so sdlc merge
 // holds the PR for him (holdLine). Its words stay the same at every ship, as his go

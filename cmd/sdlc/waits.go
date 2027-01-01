@@ -87,7 +87,7 @@ var waitRules = [...]waitRule{
 		return step{stage: stageBuild, do: "put the command on " + p.Unreplayed + "'s Replay line in backticks with bd update " + p.Unreplayed, why: "#" + n + "'s bead " + p.Unreplayed + " names its replay in prose"}
 	}},
 	onDraft: {sweep: "skip", step: func(_ pr, n string, _ bot, _ string) step {
-		return step{stage: stageBuild, do: "finish #" + n + " and mark it ready: gh pr ready " + n, why: "#" + n + " is a draft"}
+		return step{stage: stageBuild, do: "finish #" + n + " if you hold it, and once you have read it mark it ready: gh pr ready " + n, why: "#" + n + " is a draft"}
 	}},
 	onConflicts: {sweep: "fix", step: func(p pr, n string, _ bot, _ string) step {
 		return step{stage: stageBuild, do: "rebase " + p.Branch + " onto main and push #" + n, why: "#" + n + " conflicts with main"}
@@ -155,7 +155,7 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (w wait, b bot, wh
 	ci, hung := p.ci(), p.hung(now)
 	switch {
 	case p.Draft:
-		return onDraft, bot{}, "it is a draft: gh pr ready " + n + " once it is done"
+		return onDraft, bot{}, "it is a draft: gh pr ready " + n + " once its lead has read it"
 	case p.Mergeable == conflicting:
 		return onConflicts, bot{}, "conflicts with main: rebase " + p.Branch + " onto main and push"
 	case ci == "failing":

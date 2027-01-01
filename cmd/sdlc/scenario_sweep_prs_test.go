@@ -2224,8 +2224,8 @@ func TestScenarioSweepTimesUpWaitsOneReplay(t *testing.T) {
 }
 
 // A PR that waits on dk does not hold its epic: one the sweep left for him,
-// or one whose bead waits on an open needs-dk question. The epic's ready
-// sibling builds while he answers. A PR that only waits on its CI still
+// or one whose bead waits on an open needs-dk question. Nor does a draft,
+// which waits on its lead (sdlc-xcro). The epic's ready sibling builds meanwhile. A PR that only waits on its CI still
 // holds the epic, since a bead built beside it would conflict on main
 // (sdlc-3lyd, sdlc-i5kk.2).
 func TestScenarioSweepBuildsBesideAPRForDK(t *testing.T) {
@@ -2233,13 +2233,14 @@ func TestScenarioSweepBuildsBesideAPRForDK(t *testing.T) {
 	for _, tc := range []struct {
 		name, body, checks string
 		question, build    bool
-		ends               bool
+		ends, draft        bool
 	}{
 		{name: "left for dk", body: "Do not merge: dk picks the note's name.\n", checks: green, build: true},
 		{name: "a question for dk", checks: running, question: true, build: true},
 		{name: "waits on CI", checks: running},
 		// its CI ends after the opening pass reads it, and then it waits on dk
 		{name: "left for dk after its CI", body: "Do not merge: dk picks the note's name.\n", checks: running, ends: true, build: true},
+		{name: "a draft its lead reads", checks: green, draft: true, build: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t)
@@ -2251,6 +2252,13 @@ func TestScenarioSweepBuildsBesideAPRForDK(t *testing.T) {
 			}
 			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false,"title":"feat: x","headRefName":"`+a+`-lists"}]`)
 			p := strings.Replace(pull(5, tc.body), `"feat"`, `"`+a+`-lists"`, 1)
+			if tc.draft {
+				w.write("gh/pr-list-open", `[{"number":5,"isDraft":true,"title":"feat: x","headRefName":"`+a+`-lists"}]`)
+				p = strings.Replace(p, "{", `{"isDraft":true,`, 1)
+				if got, _ := w.sdlc("", "status"); !strings.Contains(got, "to build: "+b+" Note saves") || !strings.Contains(w.calls(), "--json number,isDraft,title,") {
+					t.Errorf("sdlc status does not list %s to build beside a draft:\n%s", b, got)
+				}
+			}
 			w.write("gh/pr-view-5", strings.Replace(p, green, tc.checks, 1))
 			if tc.ends { // the opening pass reads it running, the next read green
 				w.write("gh/pr-view-5.next", p)
@@ -2271,9 +2279,12 @@ func TestScenarioSweepBuildsBesideAPRForDK(t *testing.T) {
 					t.Errorf("no sweep line ends with the release command, want %q in\n%s", line, got)
 				}
 			}
+			if tc.draft && strings.Contains(w.calls(), "pr merge 5") {
+				t.Errorf("the sweep merged a draft:\n%s", got)
+			}
 			built, _ := os.ReadFile(w.dir + "/built")
 			if tc.build && string(built) != b+"\n" {
-				t.Fatalf("built %q, want %s beside %s's PR #5, which waits on dk:\n%s", built, b, a, got)
+				t.Fatalf("built %q, want %s beside %s's PR #5, which waits on its reader:\n%s", built, b, a, got)
 			}
 			if !tc.build && (len(built) > 0 || !strings.Contains(got, b+" Note saves: skipped, its epic has "+a+" in PR #5")) {
 				t.Fatalf("built %q, want nothing beside #5, which waits only on its CI:\n%s", built, got)

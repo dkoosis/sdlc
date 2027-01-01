@@ -146,7 +146,7 @@ func readStatus(ctx context.Context, id string) (r statusReads, err error) {
 	})
 	wg.Go(func() {
 		r.openLate, openErr = inTime(ctx, "gh pr list", func(ctx context.Context) error {
-			return ghJSON(ctx, &r.open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body,headRefOid,statusCheckRollup")
+			return ghJSON(ctx, &r.open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,isDraft,title,headRefName,body,headRefOid,statusCheckRollup")
 		})
 		if id == "" {
 			r.gates = gateReasons(ctx, r.open)
@@ -996,7 +996,7 @@ func heldWhy(why string) string {
 }
 
 // agentCmd is the command a wait's reason ends with, for an agent:
-// ": gh pr checks 9", ": gh pr ready 9 once it is done", ": run sdlc again".
+// ": gh pr checks 9", ": gh pr ready 9 once its lead has read it", ": run sdlc again".
 var agentCmd = regexp.MustCompile(`: (gh |run sdlc )[^:;]*$`)
 
 // waitWords is a waiting or skipped PR's reason in its few words: no
