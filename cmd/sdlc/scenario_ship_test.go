@@ -281,16 +281,17 @@ cat "$WORLD/answer"`)
 			"state broke": {func(_ *world, state string) { must(t, os.WriteFile(state, []byte(`{"Read":`), 0o600)) }, false},
 		} {
 			t.Run(name, func(t *testing.T) {
-				w, ship, prompt := read(t)
+				w, _, prompt := read(t)
 				branch := w.git("branch", "--show-current")
 				w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
 				w.fixed("cmd/y.go")
-				if ship() == nil {
-					t.Fatal("the second read did not leave X open")
+				declined := []string{"ship", "--closes", strings.TrimSuffix(branch, "-gate"), "--title", "feat: ship gates the push", "--despite", "X: a.go is never nil"}
+				if _, err := w.sdlc(shape, declined...); err == nil { // Gemini's W stays open
+					t.Fatal("the second read did not leave W open")
 				}
 				second := w.git("rev-parse", "HEAD")
 				w.git("push", "-q", "origin", "HEAD:release") // the PR's own base is not main
-				view := strings.Replace(strings.Replace(pull(9, ""), `"additions":10`, `"additions":102`, 1), `"headRefName":"feat","baseRefName":"main"`, `"headRefName":"`+branch+`","baseRefName":"release"`, 1)
+				view := strings.Replace(strings.Replace(pull(9, "## Pre-push review\n\n"+capOpen+"\n- declined P2 a.go:10 X: a.go is never nil\n- open cmd/z.go:5 P2: W\n"), `"additions":10`, `"additions":102`, 1), `"headRefName":"feat","baseRefName":"main"`, `"headRefName":"`+branch+`","baseRefName":"release"`, 1)
 				view = strings.Replace(view, "{", `{"headRefOid":"@HEAD@",`, 1)
 				w.write("gh/pr-view-"+branch, view)
 				w.write("gh/pr-view-9", view)
@@ -301,14 +302,16 @@ cat "$WORLD/answer"`)
 					if got, err := w.sdlc("", "review", "--pr", "9"); err != nil {
 						t.Fatalf("no PR review: %v\n%s", err, got)
 					}
-				} else if err := ship(); err != nil {
-					t.Fatalf("a third ship refused: %v", err)
+				} else if got, err := w.sdlc(shape, declined...); err != nil {
+					t.Fatalf("a third ship refused: %v\n%s", err, got)
+				} else if c := w.calls(); !strings.Contains(c, "\n- declined P2 a.go:10 X: a.go is never nil\n") || !strings.Contains(c, "\n- open cmd/z.go:5 P2: W\n") {
+					t.Errorf("the PR's body does not list X declined and W open, as the view here does:\n%s", c)
 				}
 				p := prompt()
 				if !strings.Contains(p, "The base is origin/release. The branch is "+branch+".") {
 					t.Fatalf("the last read is not the PR's review:\n%s", p)
 				}
-				later := strings.Contains(p, "The earlier read reached "+second) && strings.Contains(p, "Earlier finding: a.go:10 X\n") && strings.Contains(p, "Earlier finding: cmd/z.go:5 W\n")
+				later := strings.Contains(p, "The earlier read reached "+second) && strings.Contains(p, "Earlier finding: a.go:10 X\n  The builder declined it: a.go is never nil\n") && strings.Contains(p, "Earlier finding: cmd/z.go:5 W\n")
 				if later != tt.later || strings.Contains(p, "This is a later read") != tt.later {
 					t.Errorf("the PR's review is told of the last read and each finding: %v, want %v:\n%s", later, tt.later, p)
 				}

@@ -508,6 +508,23 @@ type seen struct {
 // Its limit: two readers' or two reads' findings within 10 lines in one file are one.
 func (e seen) is(f finding) bool { return e.Path == f.Path && max(e.Line-f.Line, f.Line-e.Line) <= 10 }
 
+// declinedIn is why the builder declined e, from its line in the Pre-push
+// review section of a PR's body (Ship.review), or "".
+func (e seen) declinedIn(body string) string {
+	for line := range strings.Lines(body) {
+		said, ok := strings.CutPrefix(strings.TrimSpace(line), "- declined ")
+		if !ok || !strings.Contains(said, e.Path+":") {
+			continue
+		}
+		for _, t := range e.Titles {
+			if _, why, ok := strings.Cut(said, " "+t+": "); ok {
+				return why
+			}
+		}
+	}
+	return ""
+}
+
 // declined is the why of the --despite that names one of titles, if one does.
 func (s Ship) declined(titles ...string) (string, bool) {
 	for _, d := range s.Despite {

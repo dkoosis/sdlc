@@ -102,7 +102,7 @@ func claudeReview(ctx context.Context, p pr, dir string) (string, float64) {
 		return "#" + n + " is rated " + p.level() + ": no review\n", 0
 	}
 	// the diff against p's own base, so a stacked PR is read without its parent
-	r := Review{Base: "origin/" + p.Base, dir: dir, branch: p.Branch}
+	r := Review{Base: "origin/" + p.Base, dir: dir, branch: p.Branch, body: p.Body}
 	var st struct {
 		Read string `json:"Read"`
 		Seen []seen `json:"Seen"`

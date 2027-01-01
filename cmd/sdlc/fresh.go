@@ -33,6 +33,7 @@ type Review struct {
 	vault   string       // where the project's terms are read; "" gives the reviewer none
 	since   string       // the commit an earlier read reached, so this one reads only what came after; "" reads the whole diff
 	earlier []seen       // what the earlier reads found, for this one to check again
+	body    string       // the PR's body, which says why each earlier finding was declined; "" before the push
 	proving bool         // ship's: a medium or high diff is read in a scratch copy, with go test (scratchCopy)
 	scratch string       // the scratch copy this read runs in, which it may write under; "" is a read-only read
 	tests   []statedTest // the stated tests a read in its scratch copy proves with, in place of go test; none is Go's
@@ -298,6 +299,9 @@ func (r Review) laterRead() string {
 	fmt.Fprintf(&b, "This is a later read. The earlier read reached %s.\n", r.since)
 	for _, e := range r.earlier {
 		fmt.Fprintf(&b, "Earlier finding: %s:%d %s\n", e.Path, e.Line, strings.Join(e.Titles, " / "))
+		if why := e.declinedIn(r.body); why != "" { // else a PR gets it again, as a thread to answer twice
+			fmt.Fprintf(&b, "  The builder declined it: %s\n", why)
+		}
 	}
 	return b.String()
 }
