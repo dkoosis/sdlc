@@ -355,7 +355,7 @@ func (k yamlKey) words() []string {
 // quotes around a name. It reads the block style workflows are written in, not
 // all of YAML: what it cannot read is a key no one looks for.
 func yamlKeys(lines []string) []yamlKey {
-	var keys []yamlKey
+	keys := []yamlKey{}
 	outer, list := -1, false // the keys' indent; whether the block is a list itself
 	for _, l := range lines {
 		l, _, _ = strings.Cut(l, " #")
@@ -401,11 +401,12 @@ func yamlItems(lines []string) [][]yamlKey {
 
 // keyNamed is the key called name among keys, and whether there is one.
 func keyNamed(keys []yamlKey, name string) (yamlKey, bool) {
-	i := slices.IndexFunc(keys, func(k yamlKey) bool { return k.name == name })
-	if i < 0 {
-		return yamlKey{}, false
+	for _, k := range keys {
+		if k.name == name {
+			return k, true
+		}
 	}
-	return keys[i], true
+	return yamlKey{}, false
 }
 
 // workflowMatches says whether a workflow of the checkout at root is one
