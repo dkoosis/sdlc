@@ -453,3 +453,58 @@ history) [ "$HANG" = bd ] && exec sleep 60; echo '[{"Issue":{"id":"ex-r","closed
 		})
 	}
 }
+
+// With no bead to build, sdlc status says how many beads are held or deferred
+// and for how long the oldest has stood; with a bead to build, with none held
+// or deferred, or with bd ready not read, it says no such line (sdlc-a3kk).
+func TestScenarioStatusCountsWhatIsHeldWhenNoneIsToBuild(t *testing.T) {
+	w := newWorld(t)
+	add := func(title string, args ...string) string {
+		return strings.TrimSpace(w.bd(append([]string{"create", title, "--silent"}, args...)...))
+	}
+	realBd, err := exec.LookPath("bd")
+	must(t, err)
+	status := func() string {
+		got, err := w.sdlc("", "status")
+		must(t, err)
+		return "\n" + got + "\n"
+	}
+	const none = "\nto build: none; "
+	not := func(when string) {
+		if got := status(); strings.Contains(got, none) {
+			t.Errorf("%s, status says none is to build:\n%s", when, got)
+		}
+	}
+	only := add("Only")
+	not("with a bead to build and none held")
+	w.bd("close", only)
+	not("with none held or deferred")
+
+	held := add("Vendor access", "--labels", "hold")
+	if got, want := status(), none+"1 bead held or deferred\n"; !strings.Contains(got, want) {
+		t.Errorf("want %q:\n%s", want, got)
+	}
+	w.bd("comments", "add", held, "Held: the vendor signs in January")
+	later := add("Later")
+	w.bd("defer", later)
+	// bd dates nothing in the past, so its answers are dated back here
+	ago := func(days int) string {
+		return time.Now().Add(-time.Duration(days)*24*time.Hour - time.Hour).UTC().Format(time.RFC3339)
+	}
+	w.script("bd", `case "$1" in
+list) `+realBd+` "$@" | jq 'map(if .id == "`+later+`" then .updated_at = "`+ago(5)+`" else . end)';;
+export) `+realBd+` "$@" | jq -c 'if .comments then .comments |= map(.created_at = "`+ago(21)+`") else . end';;
+ready) [ -n "$HANG" ] && exec sleep 60; exec `+realBd+` "$@";;
+*) exec `+realBd+` "$@";;
+esac`)
+	if got, want := status(), none+"2 beads held or deferred, the oldest for at least 21 days\n"; !strings.Contains(got, want) {
+		t.Errorf("want %q:\n%s", want, got)
+	}
+	add("Alone")
+	not("with a bead to build")
+	w.env = append(w.env, "SDLC_SOURCE_WAIT=2s", "HANG=1")
+	if got := status(); !strings.Contains(got, "\nto build: not read: bd ready: ") {
+		t.Errorf("bd ready did not hang:\n%s", got)
+	}
+	not("with bd ready not read")
+}

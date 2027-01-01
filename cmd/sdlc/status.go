@@ -72,12 +72,13 @@ type statusReads struct {
 	allLate, readyLate, openLate string
 	gates                        map[int]string
 	proposals                    []string
-	elsewhere                    []pr              // open PRs in other repos, only for the repo's form
-	unclosed                     map[string]bool   // the open beads a merged PR closes (mergedOpen), only for the repo's form
-	elsewhereLate, mergedLate    string            // why they were not read
-	due                          []owed            // the bets due and stalled beads (dueWithWhy), only for the repo's form
-	dueLate                      string            // why the stalled ones were not read
-	held                         map[string]string // each held bead's recorded reason (heldReasons)
+	elsewhere                    []pr                 // open PRs in other repos, only for the repo's form
+	unclosed                     map[string]bool      // the open beads a merged PR closes (mergedOpen), only for the repo's form
+	elsewhereLate, mergedLate    string               // why they were not read
+	due                          []owed               // the bets due and stalled beads (dueWithWhy), only for the repo's form
+	dueLate                      string               // why the stalled ones were not read
+	held                         map[string]string    // each held bead's recorded reason (heldReasons)
+	heldSince                    map[string]time.Time // when each held bead's reason was written (heldReasons)
 	heldLate                     string
 }
 
@@ -113,7 +114,7 @@ func readStatus(ctx context.Context, id string) (r statusReads, err error) {
 		})
 		wg.Go(func() {
 			<-allRead
-			r.held, r.heldLate = heldReasons(ctx, r.bs.all)
+			r.held, r.heldSince, r.heldLate = heldReasons(ctx, r.bs.all)
 		})
 		wg.Go(func() {
 			<-allRead
@@ -480,9 +481,15 @@ func repoStatus(ctx context.Context, common string, out io.Writer, verbose bool)
 		lines, r.bs.ready = append(lines, "beads: "+r.allLate), nil // a ready bead's hold or question is not known
 	}
 	if r.readyLate != "" {
-		lines = append(lines, "to build: "+r.readyLate)
+		lines = append(lines, toBuild+r.readyLate)
 	}
-	lines = append(lines, workLines(r)...)
+	work := workLines(r)
+	if r.allLate == "" && r.readyLate == "" && r.dueLate == "" && !slices.ContainsFunc(work, func(l string) bool { return strings.HasPrefix(l, toBuild) }) {
+		if l := idleLine(bs.all, r.heldSince, time.Now()); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	lines = append(lines, work...)
 	if r.dueLate != "" {
 		lines = append(lines, "stalled beads, which the sweep builds first: "+r.dueLate)
 	}
@@ -524,6 +531,47 @@ func repoStatus(ctx context.Context, common string, out io.Writer, verbose bool)
 	return write(out, strings.Join(lines, "\n")+"\n")
 }
 
+// toBuild starts each line that says what the next sweep would build.
+const toBuild = "to build: "
+
+// idleLine says, where there is no bead to build, how many beads are held
+// (heldBeads) or deferred, each once, and for how long the oldest has stood,
+// in whole days; "" when there are none. A hold's age is since, its reason's
+// date; a deferral's is its last update, which a later edit moves forward, so
+// the age is "at least". With no age known, or under a day, it gives none.
+func idleLine(all []bead, since map[string]time.Time, now time.Time) string {
+	stood := map[string]time.Time{} // zero where no date is known
+	held := heldBeads(all)
+	for i := range held {
+		stood[held[i].ID] = since[held[i].ID]
+	}
+	for i := range all {
+		b := &all[i]
+		if b.Status != statusDeferred {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339, b.UpdatedAt)
+		if was := stood[b.ID]; err != nil || !was.IsZero() && was.Before(at) {
+			at = was
+		}
+		stood[b.ID] = at
+	}
+	if len(stood) == 0 {
+		return ""
+	}
+	days := 0
+	for _, at := range stood {
+		if !at.IsZero() {
+			days = max(days, int(now.Sub(at)/(24*time.Hour)))
+		}
+	}
+	line := toBuild + "none; " + plural(len(stood), "bead") + " held or deferred"
+	if days > 0 {
+		line += ", the oldest for at least " + plural(days, "day")
+	}
+	return line
+}
+
 // workLines is a line for each bead the next sweep would build, as the sweep
 // itself picks (picks), then one for each other ready bead with why it would
 // be skipped. A bead an open hold keeps gets none here: heldLines names the
@@ -548,7 +596,7 @@ func workLines(r statusReads) []string {
 	for i := range builds {
 		if b := &builds[i]; b.Type != typeEpic {
 			named[b.ID] = true
-			lines = append(lines, "to build: "+b.ID+" "+b.Title)
+			lines = append(lines, toBuild+b.ID+" "+b.Title)
 		}
 	}
 	for i := range bs.ready {
@@ -622,26 +670,26 @@ func isHeld(b bead) bool { return b.Status != statusClosed && slices.Contains(b.
 const heldNote = "Held:"
 
 // heldReasons is the reason the newest heldNote comment gives, by id, for
-// each bead of all that has one, "" for a bead whose comments give none, or
-// why they were not read. It reads
+// each bead of all that has one, "" for a bead whose comments give none, and
+// since, that comment's date; or why they were not read. It reads
 // bd export, about 1s for every comment in a repo, where bd show takes 1s a
 // bead; with nothing held it reads nothing.
-func heldReasons(ctx context.Context, all []bead) (reasons map[string]string, late string) {
+func heldReasons(ctx context.Context, all []bead) (reasons map[string]string, since map[string]time.Time, late string) {
 	if len(heldBeads(all)) == 0 {
-		return nil, ""
+		return nil, nil, ""
 	}
 	out, err := command(ctx, "bd", "export")
 	if err != nil {
-		return nil, "not read: bd export: " + why(ctx, err)
+		return nil, nil, "not read: bd export: " + why(ctx, err)
 	}
-	reasons = map[string]string{}
+	reasons, since = map[string]string{}, map[string]time.Time{}
 	for line := range strings.Lines(out) {
 		var b struct {
 			ID       string    `json:"id"`
 			Comments []comment `json:"comments"`
 		}
 		if err := json.Unmarshal([]byte(line), &b); err != nil {
-			return nil, "not read: bd export: " + err.Error()
+			return nil, nil, "not read: bd export: " + err.Error()
 		}
 		slices.SortStableFunc(b.Comments, func(x, y comment) int { return strings.Compare(x.CreatedAt, y.CreatedAt) })
 		if len(b.Comments) > 0 {
@@ -650,10 +698,11 @@ func heldReasons(ctx context.Context, all []bead) (reasons map[string]string, la
 		for _, c := range b.Comments {
 			if r, ok := strings.CutPrefix(strings.TrimSpace(c.Text), heldNote); ok && strings.TrimSpace(r) != "" {
 				reasons[b.ID] = firstLine(r, 120)
+				since[b.ID], _ = time.Parse(time.RFC3339, c.CreatedAt) // unparsed, its age is not known
 			}
 		}
 	}
-	return reasons, ""
+	return reasons, since, ""
 }
 
 // heldLines is a line for each of heldBeads: its recorded reason, and the

@@ -148,7 +148,11 @@ happening" runs Status alone.
 3. Close. For the backlog: each epic whose beads all landed closes as
    below; the backlog is done when `sdlc status` names no bead to build,
    no `skipped:` bead but those that wait on dk, no open PR, and no line that
-   says "not read" or "unavailable" but the health line's. The epic closes only when every bead is merged, its acceptance
+   says "not read" or "unavailable" but the health line's. Before
+   you tell dk nothing is buildable, have an agent test each hold and
+   deferral at the source its reason names, and release each one whose
+   reason no longer holds (`bd label remove <bead> hold`, `bd undefer
+   <bead>`). The epic closes only when every bead is merged, its acceptance
    holds on main, with proof from CI and the merged PRs (SPEC.md R40),
    what it built has run for real at least once since its merge, shown
    in its own record (a log or ledger row, a file it wrote, a report
