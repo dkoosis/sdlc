@@ -989,7 +989,7 @@ func heldWhy(why string) string {
 }
 
 // agentCmd is the command a wait's reason ends with, for an agent:
-// ": gh pr checks 9", ": gh pr ready 9 once it is done", ": run sdlc again".
+// ": gh pr checks 9", ": gh pr ready 9 once its lead has read it", ": run sdlc again".
 var agentCmd = regexp.MustCompile(`: (gh |run sdlc )[^:;]*$`)
 
 // waitWords is a waiting or skipped PR's reason in its few words: no

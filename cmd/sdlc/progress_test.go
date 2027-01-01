@@ -107,7 +107,7 @@ func TestSweepBoard(t *testing.T) {
 	// A PR skipped or put off is not done, and a reason with a command's stderr stays on its row.
 	p = progress{Done: []item{
 		{Kind: "pr", ID: "12", Title: "fix: a", Outcome: ciPutOff, Why: "CI put off: it runs after the batch"},
-		{Kind: "pr", ID: "13", Title: "test(sweep)!: b", Outcome: "skipped", Why: "skipped: it is a draft: gh pr ready 13 once it is done"},
+		{Kind: "pr", ID: "13", Title: "test(sweep)!: b", Outcome: "skipped", Why: "skipped: it is a draft: gh pr ready 13 once its lead has read it"},
 		{Kind: "pr", ID: "15", Title: "fix: d", Outcome: "waiting", Why: "GitHub has not yet said whether it conflicts with main: run sdlc again"},
 		{Kind: kindBead, ID: "x-2", Title: "sweep: a bead whose title has a colon", Outcome: "failed", Why: "not built: exit 1 (6m20s, $0.46); #16 is open on GitHub"},
 		{Kind: "pr", ID: "16", Title: "fix: e", Outcome: "waiting", Why: "replayed pre-push; waiting: CI is running: gh pr checks 16"},
