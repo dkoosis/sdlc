@@ -76,8 +76,10 @@ echo "// $id" >> main.go && git add -A && git commit -q -m "work on $id" && echo
 	if _, ok := gathered()["dk rules on Epic Check: 3 objections"]; !ok {
 		t.Errorf("the title does not hold the new count: %+v", gathered())
 	}
-	long := strings.Repeat("long ", 30) + "check"
-	object(long, first)
+	object("unchecked cut "+strings.Repeat("long ", 30), first)
+	if st, err := w.sdlc("", "status"); err != nil || strings.Contains(st, "unchecked cut: ") {
+		t.Errorf("status takes a check's name for a cut recommended to dk: %v\n%s", err, st)
+	}
 	w.bd("close", o.ID, "--reason", "dk changed it")
 	object("epic check", first)
 	got = gathered()
