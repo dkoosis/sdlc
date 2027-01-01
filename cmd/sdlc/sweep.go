@@ -2823,7 +2823,8 @@ func onEveryPR(b []byte) bool {
 			if len(under)-len(strings.TrimLeft(under, " \t")) <= indent {
 				break
 			}
-			beneath.WriteString(under + "\n")
+			said, _, _ := strings.Cut(under, " #") // less its comment
+			beneath.WriteString(said + "\n")
 		}
 		if !leavesOutPRs(beneath.String()) {
 			return true
@@ -2834,10 +2835,10 @@ func onEveryPR(b []byte) bool {
 
 // leavesOutPRs says whether the keys beneath a pull_request trigger keep the
 // workflow off some PR to main: a paths or branches-ignore filter, branches
-// without main or a wildcard, or types without synchronize, a push to the PR.
+// that do not list main, * or ** or that exclude one with !, or types without synchronize, a push to the PR.
 func leavesOutPRs(keys string) bool {
 	return skipFilter.MatchString(keys) ||
-		branchFilter.MatchString(keys) && !mainOrAny.MatchString(keys) ||
+		branchFilter.MatchString(keys) && (!mainOrAny.MatchString(keys) || strings.Contains(keys, "!")) ||
 		typeFilter.MatchString(keys) && !strings.Contains(keys, "synchronize")
 }
 
@@ -2849,11 +2850,11 @@ var (
 	// inlineFilter finds a pull_request trigger with its filters on on's line.
 	inlineFilter = regexp.MustCompile(`\bpull_request\s*:\s*\{`)
 	// skipFilter, branchFilter and typeFilter find a trigger's filters, and
-	// mainOrAny a branch list that takes in main.
+	// mainOrAny a branch list with main, * or ** as an entry of its own.
 	skipFilter   = regexp.MustCompile(`(?m)^\s+(?:paths|paths-ignore|branches-ignore)\s*:`)
 	branchFilter = regexp.MustCompile(`(?m)^\s+branches\s*:`)
 	typeFilter   = regexp.MustCompile(`(?m)^\s+types\s*:`)
-	mainOrAny    = regexp.MustCompile(`\bmain\b|\*`)
+	mainOrAny    = regexp.MustCompile(`(?m)(?:^|[\s\[,'"])(?:main|\*\*?)(?:$|[\s\],'"])`)
 )
 
 // reopenTries is how often restartCI asks GitHub to reopen a PR it closed,
