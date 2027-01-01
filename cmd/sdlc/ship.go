@@ -132,7 +132,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		return err
 	}
 	// a sweep's builder leaves make check to the CI that gates the merge (sdlc-v2lk)
-	toCI := !s.NoCheck && os.Getenv("SDLC_HEADLESS") != "" && ciGates(root)
+	toCI := os.Getenv("SDLC_HEADLESS") != "" && workflowMatches(root, checksEveryPR)
 	noCut := "" // why no make check would verify a cut
 	switch {
 	case s.NoCheck:
