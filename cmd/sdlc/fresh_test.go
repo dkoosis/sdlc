@@ -123,8 +123,8 @@ func TestConsultContract(t *testing.T) {
 		wants []string
 	}{
 		{[]string{"--job", "pre-push", "--base", "origin/main"}, nil},
-		{append(append([]string{"--job", "pre-push", "--base", "origin/main"}, marked.pointers("origin/main")...), marked.said()), []string{marked.said(), marked.pointers("origin/main")[1]}},
-		{r.consultArgv("haiku", prompt, marked)[1:], []string{marked.pointers("origin/main")[1], "## The output", "This skill's references/findings.md:", "The base is origin/main. The branch is x.", "- " + last, "Take every step before you answer"}},
+		{append(append([]string{"--job", "pre-push", "--base", "origin/main"}, marked.pointers("origin/main")...), marked.said()), []string{marked.said(), "Start from the change:\n  " + marked.command() + "\n"}},
+		{r.consultArgv("haiku", prompt, marked)[1:], []string{"Start from the change:\n  " + marked.command() + "\n", "## The output", "This skill's references/findings.md:", "The base is origin/main. The branch is x.", "- " + last, "Take every step before you answer"}},
 	} {
 		cmd := exec.Command(consult, append(tt.argv, "--dry-run")...)
 		cmd.Dir = dir
