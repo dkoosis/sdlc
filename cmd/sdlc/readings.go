@@ -208,10 +208,11 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 	if n, ok := bad[""]; ok {
 		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger()), nil
 	}
-	printed, why := h.readingsOf(ctx, dir)
-	if why == "" && failedReading(printed) { // a source that did not answer gets one more try (sdlc-0ldn)
-		if again, whyAgain := h.readingsOf(ctx, dir); whyAgain == "" {
-			printed = again
+	printed, why, late := h.readingsOf(ctx, dir)
+	// a run past its time (sdlc-5pl4) or a source that did not answer (sdlc-0ldn) gets one more try
+	if late || why == "" && failedReading(printed) {
+		if again, whyAgain, _ := h.readingsOf(ctx, dir); late || whyAgain == "" {
+			printed, why = again, whyAgain
 		} // a second run that fails keeps the first's readings, its failure named
 	}
 	if why != "" {
@@ -248,20 +249,21 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 }
 
 // readingsOf is what make northstar-readings prints in the repo at dir, or
-// the North Star line saying why it printed nothing.
-func (h Health) readingsOf(ctx context.Context, dir string) (printed, why string) {
+// the North Star line saying why it printed nothing; late is whether it ran
+// past its time.
+func (h Health) readingsOf(ctx context.Context, dir string) (printed, why string, late bool) {
 	run, cancel := context.WithTimeout(ctx, h.ReadingsTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(run, "make", "-s", "northstar-readings")
 	cmd.Dir, cmd.WaitDelay = dir, time.Second
 	raw, err := cmd.Output() // not trimmed: a line's last field may be empty
 	if errors.Is(run.Err(), context.DeadlineExceeded) {
-		return "", fmt.Sprintf("North Star not read: make northstar-readings ran past %s.", h.ReadingsTimeout)
+		return "", fmt.Sprintf("North Star not read: make northstar-readings ran past %s.", h.ReadingsTimeout), true
 	}
 	if err != nil {
-		return "", "North Star not read: make northstar-readings failed: " + exitWhy(err) + "."
+		return "", "North Star not read: make northstar-readings failed: " + exitWhy(err) + ".", false
 	}
-	return string(raw), ""
+	return string(raw), "", false
 }
 
 // failedReading is whether a line of printed is a reading not read because

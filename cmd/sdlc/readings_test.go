@@ -219,6 +219,38 @@ func TestScenarioHealthReadingsFailSafe(t *testing.T) {
 	}
 }
 
+// TestScenarioHealthReadsAgainAfterATimeout: a target that runs past its
+// time is run once more; its answer is kept, and one that runs past it twice
+// appends no row and is named as before (sdlc-5pl4).
+func TestScenarioHealthReadsAgainAfterATimeout(t *testing.T) {
+	w, root := readingsWorld(t, map[string]string{
+		"once":   "test -f tried && cat readings || (touch tried; sleep 10)",
+		"always": "echo run >>calls; sleep 10",
+	})
+	releases := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(releases.Close)
+	w.write("projects/dk/once/readings", starLine("a", "1", "up", ""))
+	out, err := w.run(w.work, "", sdlcBin, "health", "--root", root, "--go-releases", releases.URL, "--readings-timeout", "3s")
+	if err != nil {
+		t.Fatalf("sdlc health: %v\n%s", err, out)
+	}
+	if want := "dk/always: North Star not read: make northstar-readings ran past 3s."; !strings.Contains(out, want) {
+		t.Errorf("no line says %q:\n%s", want, out)
+	}
+	if calls := readLines(root + "/dk/always/calls"); len(calls) != 2 {
+		t.Errorf("the target that ran past its time twice ran %d times, want 2", len(calls))
+	}
+	got, _ := os.ReadFile(w.dir + "/state/sdlc/health/readings.tsv")
+	if row := days(0) + "\t" + root + "/dk/once\t" + starLine("a", "1", "up", ""); !strings.Contains(string(got), row) {
+		t.Errorf("the second run's row %q is not in the ledger:\n%s", row, got)
+	}
+	for line := range strings.SplitSeq(string(got), "\n") {
+		if strings.Contains(line, "/dk/always\t") && !strings.Contains(line, "\tdocuments hold: dead references\t") { // read from the documents, not the target
+			t.Errorf("a target past its time twice left a row: %q", line)
+		}
+	}
+}
+
 // TestScenarioHealthReadingWithNoDataIsNoFailure: a reading with no data yet
 // is named in the weekly line but does not make the job fail; a reading
 // whose source did not answer is read once more, and counts as the job's
