@@ -403,13 +403,14 @@ func (r Review) model(level string) string {
 func (r Review) read(ctx context.Context, model string) (reading, error) {
 	ctx, cancel := context.WithTimeout(ctx, reviewWait)
 	defer cancel()
-	prompt, err := r.prompt(ctx)
+	diff := r.diff(ctx)
+	prompt, err := r.prompt(ctx, diff)
 	if err != nil {
 		return reading{}, err
 	}
 	rd := reader{name: claude.name, model: model, mark: claudeMark, ext: ".log"}
 	if r.scratch == "" {
-		rd.argv, rd.answer = r.consultArgv(model, prompt), consulted(0)
+		rd.argv, rd.answer = r.consultArgv(model, prompt, diff), consulted(0)
 		return r.readBy(ctx, rd)
 	}
 	// claude -p, not dispatch: dispatch's reads are read-only, and this one writes tests and runs them in its scratch copy
@@ -426,15 +427,24 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 }
 
 // consultArgv is the read through dispatch on model: the pre-push job, with
-// prompt as its task.
-func (r Review) consultArgv(model, prompt string) []string {
-	return []string{consultScript(), "--job", "pre-push", "--agent", claude.name, "--model", model, "--base", r.Base, "--allowed-tools", reviewTools, prompt}
+// prompt as its task and diff what it reads.
+func (r Review) consultArgv(model, prompt string, diff readDiff) []string {
+	return slices.Concat([]string{consultScript(), "--job", "pre-push", "--agent", claude.name, "--model", model, "--base", r.Base, "--allowed-tools", reviewTools}, diff.pointers(r.Base), []string{prompt})
+}
+
+// diff is what this read reads: the commits since an earlier read, else the
+// whole branch, less the files marked generated.
+func (r Review) diff(ctx context.Context) readDiff {
+	if r.since != "" {
+		return diffToRead(ctx, r.dir, r.since+"..HEAD")
+	}
+	return diffToRead(ctx, r.dir, r.Base+"...HEAD")
 }
 
 // prompt is what the reviewer is told: the review skill and its findings.md,
-// the base and branch, the project's terms, what an earlier read found, its
-// scratch copy and the clauses to judge.
-func (r Review) prompt(ctx context.Context) (string, error) {
+// the base and branch, the project's terms, what an earlier read found, the
+// files diff leaves out, its scratch copy and the clauses to judge.
+func (r Review) prompt(ctx context.Context, diff readDiff) (string, error) {
 	text, err := fs.ReadFile(sdlc.ReviewSkill, "skills/review/SKILL.md")
 	if err != nil {
 		return "", fmt.Errorf("no review skill: %w", err)
@@ -448,7 +458,7 @@ func (r Review) prompt(ctx context.Context) (string, error) {
 		prompt += " The branch is " + r.branch + "."
 	}
 	prompt += "\n" + termsPrompt(projectTerms(ctx, r.vault))
-	prompt += r.laterRead()
+	prompt += r.laterRead() + diff.said()
 	if r.scratch != "" {
 		prompt += proofSaid(r.scratch, r.tests)
 	}

@@ -127,12 +127,17 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 	st.Read = head
 	var found, listed, closing strings.Builder
 	var gem []finding
-	whole, now := r.since == "", "" // the second read, by the next agent on dispatch's roster, reads a medium branch once, and again after a rebase or a failed read; its open findings stand on a whole read by no model that found them
+	whole, now := r.since == "", ""               // the second read, by the next agent on dispatch's roster, reads a medium branch once, and again after a rebase or a failed read; its open findings stand on a whole read by no model that found them
+	diff := diffToRead(ctx, "", r.Base+"...HEAD") // what the second read and the specialists read, on a later read too
 	if lvl, _, _ := strings.Cut(rd.rating, ":"); lvl == levelMedium && (!st.Second || whole) {
 		gctx, cancel := context.WithTimeout(ctx, reviewWait)
 		defer cancel()
 		// 0.50 is an estimate where the agent reports no dollars; a read that ran is priced, finished or not
-		g, err := r.readBy(gctx, reader{name: secondName, ext: ".second", argv: []string{consultScript(), "--job", "pre-push", "--base", r.Base}, answer: consulted(0.50)})
+		argv := append([]string{consultScript(), "--job", "pre-push", "--base", r.Base}, diff.pointers(r.Base)...)
+		if said := diff.said(); said != "" { // no task text otherwise: dispatch's own says to read the whole scope
+			argv = append(argv, said)
+		}
+		g, err := r.readBy(gctx, reader{name: secondName, ext: ".second", argv: argv, answer: consulted(0.50)})
 		g.model = cmp.Or(g.model, secondName) // each model's reads are its own line
 		seat := g.model
 		closing.WriteString(g.paid())
@@ -153,14 +158,14 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		if whole { // a whole read reads every specialist again; a retry, only those not yet read
 			st.LintDone = nil
 		}
-		ss, notes := matchedSpecialists(ctx, r.Base)
+		ss, notes := matchedSpecialists(ctx, diff)
 		spent, dearest := 0.0, 0.0 // a seat has read once at most by now, as a branch gets reviewRounds of 2
 		for m, c := range st.Modes {
 			if strings.HasPrefix(m, specialistMark) {
 				spent, dearest = spent+c.Spent, max(dearest, c.Spent)
 			}
 		}
-		ran, more, failed := r.specialistReads(ctx, ss, st.LintDone, spent, dearest)
+		ran, more, failed := r.specialistReads(ctx, diff, ss, st.LintDone, spent, dearest)
 		st.LintSaid = notes + more
 		st.Lint = notes == "" && !failed // a missing lintbrush or a failed read is tried again
 		for i := range ran {

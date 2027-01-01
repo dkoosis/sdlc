@@ -39,11 +39,11 @@ func (s specialist) seat() string { return specialistMark + s.name }
 // notRunNoLintbrush is the section's line when lintbrush is not installed.
 const notRunNoLintbrush = "specialist reviews not run on this machine: lintbrush is not installed (claude plugin list)\n"
 
-// matchedSpecialists is each lintbrush specialist whose paths the diff of
-// HEAD against base changes, by file name, and the section's lines for
+// matchedSpecialists is each lintbrush specialist whose paths diff changes,
+// by file name, and the section's lines for
 // those that could not be looked at: lintbrush missing, a file unreadable,
 // a git that failed. None of them refuses the push.
-func matchedSpecialists(ctx context.Context, base string) (ss []specialist, notes string) {
+func matchedSpecialists(ctx context.Context, diff readDiff) (ss []specialist, notes string) {
 	lintbrush, err := findLintbrush(ctx)
 	if err != nil {
 		return nil, notRunNoLintbrush
@@ -59,7 +59,7 @@ func matchedSpecialists(ctx context.Context, base string) (ss []specialist, note
 		if len(s.paths) == 0 {
 			continue // not a specialist
 		}
-		args := []string{"diff", "--name-only", base + "...HEAD", "--"}
+		args := diff.args("--name-only")
 		for _, p := range s.paths {
 			args = append(args, ":(top,glob)"+p) // from the repo's root, wherever ship runs
 		}
@@ -150,10 +150,10 @@ func unquoteYAML(v string) string {
 	return v
 }
 
-// specialistRead runs s on the diff of HEAD against r.Base, under a cap of
+// specialistRead runs s on changes, under a cap of
 // dollars, on the model its file names, and returns what it found. It may
 // read the repo and change nothing.
-func (r Review) specialistRead(ctx context.Context, s specialist, dollars float64) (reading, error) {
+func (r Review) specialistRead(ctx context.Context, changes readDiff, s specialist, dollars float64) (reading, error) {
 	ctx, cancel := context.WithTimeout(ctx, reviewWait)
 	defer cancel()
 	direction, err := os.ReadFile(s.file)
@@ -164,9 +164,13 @@ func (r Review) specialistRead(ctx context.Context, s specialist, dollars float6
 	if err != nil {
 		return reading{}, fmt.Errorf("no review skill: %w", err)
 	}
-	diff, err := command(ctx, "git", "diff", r.Base+"...HEAD")
+	diff, err := command(ctx, "git", changes.args()...)
 	if err != nil {
 		return reading{}, fmt.Errorf("git diff failed: %w", err)
+	}
+	leftOut := ""
+	if len(changes.leftOut) > 0 {
+		leftOut = ", less the files git marks " + generatedAttr
 	}
 	settings, err := sdlcOnly(ctx, "lintbrush@")
 	if err != nil {
@@ -176,7 +180,7 @@ func (r Review) specialistRead(ctx context.Context, s specialist, dollars float6
 	prompt := "You are the lintbrush specialist " + s.name + ". sdlc ship has you read a branch's diff against " + r.Base + " before it pushes, and no one is watching: ask nothing, change no file.\n" +
 		"Your direction, from " + s.file + ":\n\n" + string(direction) + "\n\n" +
 		"Report each finding as sdlc's review skill says:\n\n" + skillSection(string(skill), "## A finding") + "\n" + skillSection(string(skill), "## The output") +
-		"\nThe diff:\n\n" + diff
+		"\nThe diff" + leftOut + ":\n\n" + diff
 	argv := claudeArgv(settings, model, dollars, "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob")
 	return r.readBy(ctx, reader{name: s.seat(), model: model, ext: ".log", argv: argv, in: prompt, answer: func(stream io.Reader) (string, float64, string) {
 		result, cost := narrate(stream, io.Discard)
@@ -195,7 +199,7 @@ func skillSection(skill, heading string) string {
 	return heading + "\n" + body
 }
 
-// specialistReads runs each specialist in ss, the first specialistsMost by
+// specialistReads runs each specialist in ss on diff, the first specialistsMost by
 // file name, but those in done, which read since the last whole read, each
 // on an even share of what is left of specialistDollars after spent and the
 // reads before it, shared by as many as can finish at dearest, the most one
@@ -205,7 +209,7 @@ func skillSection(skill, heading string) string {
 // its model its seat, the section's lines for each that did
 // not run or finish, and whether one failed. A read that failed refuses
 // nothing.
-func (r Review) specialistReads(ctx context.Context, ss []specialist, done []string, spent, dearest float64) (ran []reading, notes string, failed bool) {
+func (r Review) specialistReads(ctx context.Context, diff readDiff, ss []specialist, done []string, spent, dearest float64) (ran []reading, notes string, failed bool) {
 	if len(ss) == 0 {
 		return nil, "", false
 	}
@@ -222,7 +226,7 @@ func (r Review) specialistReads(ctx context.Context, ss []specialist, done []str
 			fmt.Fprintf(&said, "%s not run: $%.2f is left of the $%.0f a PR allows its specialist reviews, and one may cost $%.2f\n", s.seat(), left, specialistDollars, need)
 			continue
 		}
-		g, err := r.specialistRead(ctx, s, left/float64(min(fit, len(run)-i)))
+		g, err := r.specialistRead(ctx, diff, s, left/float64(min(fit, len(run)-i)))
 		if failed = failed || err != nil; err != nil {
 			fmt.Fprintf(&said, "%s did not run, so it refused nothing: %s\n", s.seat(), oneLine(err.Error()))
 		}
