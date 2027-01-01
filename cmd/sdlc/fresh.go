@@ -33,6 +33,7 @@ type Review struct {
 	vault   string       // where the project's terms are read; "" gives the reviewer none
 	since   string       // the commit an earlier read reached, so this one reads only what came after; "" reads the whole diff
 	earlier []seen       // what the earlier reads found, for this one to check again
+	body    string       // the PR's body, which says why each earlier finding was declined; "" before the push
 	proving bool         // ship's: a medium or high diff is read in a scratch copy, with go test (scratchCopy)
 	scratch string       // the scratch copy this read runs in, which it may write under; "" is a read-only read
 	tests   []statedTest // the stated tests a read in its scratch copy proves with, in place of go test; none is Go's
@@ -275,6 +276,19 @@ func (r Review) post(ctx context.Context, out io.Writer) int {
 	return 0
 }
 
+// after is r as a later read: of what came after the commit read, which an
+// earlier read reached and found earlier by. It is r, a whole read, when read
+// is "" or not an ancestor of HEAD in r.dir, as after a rebase.
+func (r Review) after(ctx context.Context, read string, earlier []seen) Review {
+	if read == "" {
+		return r
+	}
+	if _, err := commandIn(ctx, r.dir, "git", "merge-base", "--is-ancestor", read, "HEAD"); err == nil {
+		r.since, r.earlier = read, earlier
+	}
+	return r
+}
+
 // laterRead is what a read after the branch's first is told: the commit the
 // last read reached and each earlier finding (A later read, in the skill).
 func (r Review) laterRead() string {
@@ -285,6 +299,9 @@ func (r Review) laterRead() string {
 	fmt.Fprintf(&b, "This is a later read. The earlier read reached %s.\n", r.since)
 	for _, e := range r.earlier {
 		fmt.Fprintf(&b, "Earlier finding: %s:%d %s\n", e.Path, e.Line, strings.Join(e.Titles, " / "))
+		if why := e.declinedIn(r.body); why != "" { // else a PR gets it again, as a thread to answer twice
+			fmt.Fprintf(&b, "  The builder declined it: %s\n", why)
+		}
 	}
 	return b.String()
 }
@@ -427,9 +444,16 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 }
 
 // consultArgv is the read through dispatch on model: the pre-push job, with
-// prompt as its task and diff what it reads.
+// prompt as its task and diff what it reads. A later read's base is the commit
+// the last read reached, unless nothing changed since: dispatch refuses a base
+// HEAD does not differ from, so it gets r.Base, and its pointers name the diff.
 func (r Review) consultArgv(model, prompt string, diff readDiff) []string {
-	return slices.Concat([]string{consultScript(), "--job", "pre-push", "--agent", claude.name, "--model", model, "--base", r.Base, "--allowed-tools", reviewTools}, diff.pointers(r.Base), []string{prompt})
+	from := cmp.Or(r.since, r.Base)
+	base := from
+	if diff.empty {
+		base = r.Base
+	}
+	return slices.Concat([]string{consultScript(), "--job", "pre-push", "--agent", claude.name, "--model", model, "--base", base, "--allowed-tools", reviewTools}, diff.pointers(from), []string{prompt})
 }
 
 // diff is what this read reads: the commits since an earlier read, else the

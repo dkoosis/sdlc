@@ -82,12 +82,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		}
 		return section, said + open.String(), false
 	}
-	r := Review{Base: "origin/main", branch: branch, clauses: clauses, words: words, vault: s.vault, proving: true}
-	if st.Read != "" {
-		if _, err := command(ctx, "git", "merge-base", "--is-ancestor", st.Read, "HEAD"); err == nil { // a rebase gets a whole read
-			r.since, r.earlier = st.Read, st.Seen
-		}
-	}
+	r := Review{Base: "origin/main", branch: branch, clauses: clauses, words: words, vault: s.vault, proving: true}.after(ctx, st.Read, st.Seen)
 	head, _ := command(ctx, "git", "rev-parse", "HEAD") // "" gets the next read a whole one
 	rd, err := r.review(ctx)
 	if err != nil { // an outage refuses nothing, but the section shows each clause unjudged
@@ -512,6 +507,23 @@ type seen struct {
 // is reports whether f is the finding e: in its file, within 10 lines.
 // Its limit: two readers' or two reads' findings within 10 lines in one file are one.
 func (e seen) is(f finding) bool { return e.Path == f.Path && max(e.Line-f.Line, f.Line-e.Line) <= 10 }
+
+// declinedIn is why the builder declined e, from its line in the Pre-push
+// review section of a PR's body (Ship.review), or "".
+func (e seen) declinedIn(body string) string {
+	for line := range strings.Lines(body) {
+		said, ok := strings.CutPrefix(strings.TrimSpace(line), "- declined ")
+		if !ok || !strings.Contains(said, e.Path+":") {
+			continue
+		}
+		for _, t := range e.Titles {
+			if _, why, ok := strings.Cut(said, " "+t+": "); ok {
+				return why
+			}
+		}
+	}
+	return ""
+}
 
 // declined is the why of the --despite that names one of titles, if one does.
 func (s Ship) declined(titles ...string) (string, bool) {

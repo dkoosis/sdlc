@@ -17,6 +17,7 @@ const generatedAttr = "linguist-generated"
 type readDiff struct {
 	span    string
 	leftOut []string
+	empty   bool // no file changed in span
 }
 
 // diffToRead is the diff of span in the checkout at dir ("" is this one),
@@ -32,6 +33,7 @@ func diffToRead(ctx context.Context, dir, span string) readDiff {
 	root = strings.TrimSpace(root) // git diff names files from here, and check-attr must read them so
 	raw, err := command(ctx, "git", "-C", root, "diff", "--name-only", "--no-renames", "-z", span)
 	if err != nil || raw == "" {
+		d.empty = err == nil
 		return d
 	}
 	files := strings.Split(strings.TrimSuffix(raw, "\x00"), "\x00")
@@ -87,9 +89,10 @@ func (d readDiff) said() string {
 }
 
 // pointers is the --pointers that has dispatch name the diff less the files
-// left out, in place of its own, which name the whole; none when none is.
+// left out, in place of its own, which name the whole; none when none is,
+// unless the diff is empty, when dispatch's base is not where it starts.
 func (d readDiff) pointers(base string) []string {
-	if len(d.leftOut) == 0 {
+	if len(d.leftOut) == 0 && !d.empty {
 		return nil
 	}
 	return []string{"--pointers", "Start from the change:\n  " + d.command() + "\n  git log --oneline " + base + "..HEAD"}
