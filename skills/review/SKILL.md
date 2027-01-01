@@ -19,7 +19,7 @@ Beyond the steps, you may run `git show`, `gh pr diff`, `gh pr view`,
 do not try it: `bd comments` and `bd list` (`bd show <id>` prints a bead and its
 comments), `gh api` (`gh pr view --json`), `git -C` (you are already in the
 repo; use Read for another), `git grep` (use Grep), and `go`, `make` or a repo's
-scripts (`make check` has already run).
+scripts (ship or CI runs `make check`).
 
 1. The diff: `git diff <base>...HEAD`, with the base you are given, or
    main. When your prompt gives a `git diff` command, run that one in its
@@ -124,8 +124,8 @@ When you are given acceptance clauses, judge each one; the push waits on
 your verdict, not the builder's (SPEC.md R26). Start from the clause, not
 from the builder's tests: find the code that makes it true, then the tests
 that claim it, and say whether they test less than the clause asks (under)
-or pin more than it asks (over). `make check` has passed, so the tests run
-green.
+or pin more than it asks (over). Your prompt says whether `make check`
+has passed, so the tests run green, or CI runs it after the push.
 
 A test belongs at the highest boundary that proves the behaviour: the
 binary's `run()`, else the exported API, and on an internal function only for a

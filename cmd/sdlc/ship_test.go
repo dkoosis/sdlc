@@ -641,6 +641,58 @@ func TestScenarioShipChecksOncePerCommit(t *testing.T) {
 			t.Errorf("the first ship did not run its make check: %v\n%s", err, first)
 		}
 	})
+	t.Run("a sweep's builder leaves the check to CI that checks every PR", func(t *testing.T) {
+		const onPR, step = "on:\n  pull_request:\n", "jobs:\n  check:\n    steps:\n      - run: make check\n"
+		const skipped = "make check skipped: a sweep's builder leaves it to CI\n"
+		const headless = "SDLC_HEADLESS=1"
+		for _, c := range []struct {
+			name, env, workflow string
+			runs                int // after a first push and one at a new HEAD
+		}{
+			{"a sweep's builder", headless, onPR + step, 0},
+			{"a ship by hand", "", onPR + step, 2},
+			{"CI is a secrets scan", headless, onPR + "jobs:\n  gitleaks:\n    steps:\n      - run: gitleaks\n", 2},
+			{"CI filters by paths", headless, "on:\n  pull_request:\n    paths: ['src/**']\n" + step, 2},
+			{"no workflow", headless, "", 2},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				w, ship, runs, _ := branch(t, check)
+				if c.env != "" {
+					w.env = append(w.env, c.env)
+				}
+				if c.workflow != "" {
+					w.write("work/.github/workflows/check.yml", c.workflow)
+					w.git("add", "-A")
+					w.git("commit", "-q", "-m", "ci")
+				}
+				w.script("claude", noPlugins+"cat > \"$WORLD/prompt\"\ncat \"$WORLD/answer\"")
+				for push := range 2 {
+					out, err := ship()
+					if err != nil || runs() != c.runs*(push+1)/2 || strings.Contains(out, skipped) != (c.runs == 0) {
+						t.Fatalf("push %d: %v, %d runs\n%s", push+1, err, runs(), out)
+					}
+					if pushed := w.must(w.dir, "git", "--git-dir=origin.git", "rev-parse", w.git("branch", "--show-current")); pushed != w.git("rev-parse", "HEAD") {
+						t.Errorf("push %d did not reach origin", push+1)
+					}
+					p, _ := os.ReadFile(w.dir + "/prompt")
+					if strings.Contains(string(p), "make check has passed at HEAD") != (c.runs > 0) || strings.Contains(string(p), "CI runs it after the push, and") != (c.runs == 0) {
+						t.Errorf("push %d: the reviewer is not told whether make check passed:\n%s", push+1, p)
+					}
+					w.write("gh/pr-list-open", `[{"number":9}]`)
+					w.fixed("cmd/x.go")
+				}
+			})
+		}
+		t.Run("a ship by hand refuses a red check", func(t *testing.T) {
+			w, ship, runs, _ := branch(t, "check:\n\t@echo ran >> \"$$WORLD/checks\"; exit 1\n")
+			w.write("work/.github/workflows/check.yml", onPR+step)
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "ci")
+			if out, err := ship(); err == nil || runs() != 1 || !strings.Contains(out, "not shipped: make check failed:") {
+				t.Errorf("%v, %d runs\n%s", err, runs(), out)
+			}
+		})
+	})
 	t.Run("the heavy lock's waiting line reaches the output", func(t *testing.T) {
 		_, ship, _, _ := branch(t, "check:\n\t@echo 'heavy-locked: waiting for pid 7 (/r: go test), held 3 min' >&2\n")
 		out, err := ship()

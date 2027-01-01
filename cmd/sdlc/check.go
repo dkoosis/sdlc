@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -242,6 +243,171 @@ func queue() (ahead int, leave func()) {
 // ciChecks reports whether a CI workflow of the checkout at root runs make
 // check, so a ship that skips it leaves it to CI.
 func ciChecks(root string) bool { return workflowMatches(root, runsCheck.Match) }
+
+// checksEveryPR says whether workflow b runs on every pull request and
+// either runs make check in a step or has a job named check that waits on
+// others, as a repo that splits make check over several jobs does. A secrets
+// scan has neither. A job or step whose condition may leave a PR out does not
+// count, nor does a pull_request_target trigger, whose checkout is main's code
+// unless told otherwise.
+func checksEveryPR(b []byte) bool {
+	if !onEveryPR(b, "pull_request") {
+		return false
+	}
+	jobs, _ := keyNamed(yamlKeys(strings.Split(string(b), "\n")), "jobs")
+	for _, job := range yamlKeys(jobs.beneath) {
+		keys := yamlKeys(job.beneath)
+		if !runsOnPRs(keys) {
+			continue
+		}
+		if _, waits := keyNamed(keys, "needs"); waits && job.name == "check" {
+			return true
+		}
+		steps, _ := keyNamed(keys, "steps")
+		for _, step := range yamlItems(steps.beneath) {
+			if run, _ := keyNamed(step, "run"); run.value == "make check" && runsOnPRs(step) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// runsOnPRs says whether the if among a job's or a step's keys lets it run on
+// a pull request. A condition that reads the event must hold
+// github.event_name == 'pull_request' and read nothing else of it; one on an
+// earlier step or job, as a docs-only test, is taken to let it run.
+func runsOnPRs(keys []yamlKey) bool {
+	k, found := keyNamed(keys, "if")
+	if !found {
+		return true
+	}
+	cond := strings.TrimSpace(strings.NewReplacer("${{", "", "}}", "").Replace(k.text()))
+	rest := eventIs.ReplaceAllString(cond, "")
+	if cond == "false" || eventRead.MatchString(rest) || negated.MatchString(rest) {
+		return false
+	}
+	return rest == cond || onPREvent.MatchString(cond)
+}
+
+var (
+	// eventIs finds a comparison with an event's name, and onPREvent the one
+	// with a pull request's.
+	eventIs   = regexp.MustCompile(`github\.event_name\s*==\s*'\w+'`)
+	onPREvent = regexp.MustCompile(`github\.event_name\s*==\s*'pull_request'`)
+	// eventRead finds any other read of what started the run, and negated a
+	// group turned round, as !(…).
+	eventRead = regexp.MustCompile(`\b(?:github|inputs)\b`)
+	negated   = regexp.MustCompile(`!\s*\(`)
+)
+
+// onEveryPR says whether one of events, a pull request's triggers, starts
+// workflow b on every PR to main and every push to one: it is in on's list, or
+// a key under on with no filter that leaves one out. A trigger written inline,
+// as {paths: …}, is not read: it counts as a filter.
+func onEveryPR(b []byte, events ...string) bool {
+	on, _ := keyNamed(yamlKeys(strings.Split(string(b), "\n")), "on")
+	if on.value != "" {
+		return on.value[0] != '{' && slices.ContainsFunc(on.words(), func(w string) bool { return slices.Contains(events, w) })
+	}
+	return slices.ContainsFunc(yamlKeys(on.beneath), func(k yamlKey) bool {
+		return slices.Contains(events, k.name) && !leavesOutPRs(k)
+	})
+}
+
+// leavesOutPRs says whether trigger keeps its workflow off some PR to main:
+// branches that do not list main, * or ** or that exclude one with !, types
+// without both opened and synchronize, a push to the PR, or any other filter.
+func leavesOutPRs(trigger yamlKey) bool {
+	if trigger.value != "" {
+		return true
+	}
+	return slices.ContainsFunc(yamlKeys(trigger.beneath), func(filter yamlKey) bool {
+		words := filter.words()
+		has := func(w string) bool { return slices.Contains(words, w) }
+		switch filter.name {
+		case "branches":
+			return !has("main") && !has("*") && !has("**") ||
+				slices.ContainsFunc(words, func(w string) bool { return w[0] == '!' })
+		case "types":
+			return !has("opened") || !has("synchronize")
+		}
+		return true
+	})
+}
+
+// yamlKey is a key of a block of YAML, or an item of a list of names: its
+// name, what its line says after the colon, and the lines beneath it.
+type yamlKey struct {
+	name, value string
+	beneath     []string
+}
+
+// text is all k holds, on its line and beneath it.
+func (k yamlKey) text() string { return k.value + " " + strings.Join(k.beneath, " ") }
+
+// words is each entry of the list k holds, inline or beneath it.
+func (k yamlKey) words() []string {
+	return strings.FieldsFunc(k.text(), func(r rune) bool { return strings.ContainsRune(" \t,[]'\"", r) })
+}
+
+// yamlKeys is the keys at the outer level of lines, less comments and the
+// quotes around a name. It reads the block style workflows are written in, not
+// all of YAML: what it cannot read is a key no one looks for.
+func yamlKeys(lines []string) []yamlKey {
+	keys := []yamlKey{}
+	outer, list := -1, false // the keys' indent; whether the block is a list itself
+	for _, l := range lines {
+		l, _, _ = strings.Cut(l, " #")
+		l = strings.TrimRight(l, " \t\r")
+		text := strings.TrimLeft(l, " ")
+		if text == "" || text[0] == '#' {
+			continue
+		}
+		indent := len(l) - len(text)
+		item, listed := strings.CutPrefix(text, "- ")
+		if outer < 0 {
+			outer, list = indent, listed
+		}
+		last := len(keys) - 1
+		// a list may stand at the indent of the key that holds it
+		if last >= 0 && (indent > outer || listed && !list) {
+			keys[last].beneath = append(keys[last].beneath, l)
+			continue
+		}
+		name, value, _ := strings.Cut(item, ":")
+		keys = append(keys, yamlKey{name: strings.Trim(name, ` '"`), value: strings.TrimSpace(value)})
+	}
+	return keys
+}
+
+// yamlItems is the keys of each item of the list in lines.
+func yamlItems(lines []string) [][]yamlKey {
+	var items [][]string
+	for _, l := range lines {
+		// the first line starts the list, so its indent is every item's
+		if at := strings.Index(lines[0], "-"); at >= 0 && strings.Index(l, "-") == at && strings.TrimSpace(l[:at]) == "" {
+			items = append(items, []string{l[:at] + " " + l[at+1:]})
+		} else if len(items) > 0 {
+			items[len(items)-1] = append(items[len(items)-1], l)
+		}
+	}
+	out := make([][]yamlKey, len(items))
+	for i, item := range items {
+		out[i] = yamlKeys(item)
+	}
+	return out
+}
+
+// keyNamed is the key called name among keys, and whether there is one.
+func keyNamed(keys []yamlKey, name string) (yamlKey, bool) {
+	for _, k := range keys {
+		if k.name == name {
+			return k, true
+		}
+	}
+	return yamlKey{}, false
+}
 
 // workflowMatches says whether a workflow of the checkout at root is one
 // that match says yes to.

@@ -49,6 +49,8 @@ func TestNarrateWholeLine(t *testing.T) {
 func TestBuildPrompt(t *testing.T) {
 	prompt := buildPrompt(bead{ID: "e.7"}, "", "", "")
 	for _, want := range []string{"sdlc start e.7", "go test -run", "sdlc ship --commit <file> --closes e.7", `bd comments add e.7 "`, "bd defer e.7 --until", faultStep("e.7"),
+		// it leaves the full run to CI, whatever the repo's guide says (sdlc-v2lk)
+		"tests of the files you change", "Never start make check or a whole test suite, even where the repo's guide says to", "CI runs make check on the PR",
 		// it gathers its reads in few turns, by line range not whole files, and trims test output (sdlc-wquq.3)
 		"parallel tool calls", "grep -n -A", "sed -n", "grep FAIL",
 		// a bead it files for later work waits for its own, or is held when no merge settles it (sdlc-0353)
@@ -168,8 +170,11 @@ func TestFixPromptFitsTheWait(t *testing.T) {
 		if !strings.Contains(prompt, limits) { // the fix runs under the build's limits (sdlc-ho10)
 			t.Errorf("%s: the prompt does not name its limits: %q", tt.name, prompt)
 		}
+		if !strings.Contains(prompt, "tests of the files you change") || !strings.Contains(prompt, "Never start make check or a whole test suite, even where the repo's guide says to: CI runs make check") {
+			t.Errorf("%s: the prompt does not leave the full run to CI (sdlc-v2lk): %q", tt.name, prompt)
+		}
 		if strings.Contains(prompt, "run make check") || strings.Contains(prompt, "Reproduce it with make check") {
-			t.Errorf("%s: the prompt runs the full gate, which sdlc ship runs (R40): %q", tt.name, prompt)
+			t.Errorf("%s: the prompt runs the full gate, which CI runs (R40): %q", tt.name, prompt)
 		}
 	}
 	// failing CI is reproduced with the repo's stated tests, else Go's -run (sdlc-pyx5.1)

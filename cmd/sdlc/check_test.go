@@ -63,6 +63,64 @@ func TestCIChecksReadsOnlyARealStep(t *testing.T) {
 	}
 }
 
+// TestChecksEveryPR: a workflow counts when it runs on every pull request
+// and runs make check, or has a job named check that waits on other jobs
+// (a parser).
+func TestChecksEveryPR(t *testing.T) {
+	const pr, step = "on:\n  pull_request:\n", "jobs:\n  gate:\n    steps:\n      - run: make check\n"
+	for _, c := range []struct {
+		name, workflow string
+		want           bool
+	}{
+		{"a make check step", pr + step, true},
+		{"a check job that waits on others", pr + "  push:\n    branches: [main]\njobs:\n  # every job reads only\n  changes:\n    runs-on: x\n  code:\n    needs: changes\n    steps:\n      - run: make loaders\n\n  check: # the required one\n    # waits\n    needs: [changes, code]\n    if: always()\n  deploy:\n    needs: check\n", true},
+		{"a check job whose needs is a list below it", pr + "jobs:\n  check:\n    if: always()\n    needs:\n      - code\n", true},
+		{"a check job that waits on none", pr + "jobs:\n  check:\n    steps:\n      - run: gitleaks\n  deploy:\n    needs: check\n", false},
+		{"needs is a step's word, not the job's key", pr + "jobs:\n  check:\n    steps:\n      - with:\n          needs: x\n", false},
+		{"a secrets scan", pr + "jobs:\n  gitleaks:\n    steps:\n      - run: gitleaks\n", false},
+		{"filtered by paths", "on:\n  pull_request:\n    paths: ['src/**']\n" + step, false},
+		{"filtered by paths after a comment", "on:\n  pull_request:\n# docs\n    paths: ['src/**']\n" + step, false},
+		{"filtered by paths inline", "on: {pull_request: {paths: ['src/**']}}\n" + step, false},
+		{"filtered by paths inline under on", "on:\n  pull_request: {paths: ['src/**']}\n" + step, false},
+		{"on another branch's PRs", "on:\n  pull_request:\n    branches: [release]\n" + step, false},
+		{"on branches under a wildcard", "on:\n  pull_request:\n    branches: ['release/**']\n" + step, false},
+		{"on a branch named like main", "on:\n  pull_request:\n    branches: [main-legacy]\n" + step, false},
+		{"on any branch but main", "on:\n  pull_request:\n    branches: ['**', '!main']\n" + step, false},
+		{"main is only in the comment", "on:\n  pull_request:\n    branches: [release] # not main\n" + step, false},
+		{"on any branch", "on:\n  pull_request:\n    branches: ['**']\n" + step, true},
+		{"on main among others", "on:\n  pull_request:\n    branches: [release, \"main\"]\n" + step, true},
+		{"on main's PRs", "on:\n  pull_request:\n    branches:\n      - main\n" + step, true},
+		{"on a label", "on:\n  pull_request:\n    types: [labeled]\n" + step, false},
+		{"on each push and a label", "on:\n  pull_request:\n    types: [opened, synchronize, labeled]\n" + step, true},
+		{"on a push to the PR but not its opening", "on:\n  pull_request:\n    types: [synchronize]\n" + step, false},
+		{"a branch named like a type", "on:\n  pull_request:\n    branches: [main, synchronize]\n    types: [opened]\n" + step, false},
+		{"named in on's list", "on: [push, pull_request]\n" + step, true},
+		{"an item of a list under on", "on:\n- push\n- pull_request\n" + step, true},
+		{"on main's code, not the PR's", "on:\n  pull_request_target:\n" + step, false},
+		{"named in on's comment", "on: [push] # pull_request is disabled\n" + step, false},
+		{"an input's name", "on:\n  workflow_dispatch:\n    inputs:\n      pull_request:\n" + step, false},
+		{"a quoted trigger filtered inline", "on: {'pull_request': {paths: ['src/**']}}\n" + step, false},
+		{"a double-quoted trigger filtered inline", "on: {\"pull_request\": {paths: ['src/**']}}\n" + step, false},
+		{"a quoted trigger and filter", "on:\n  'pull_request':\n    \"paths\": ['src/**']\n" + step, false},
+		{"quoted keys with no filter", "\"on\":\n  'pull_request':\n" + step, true},
+		{"a step for pushes", pr + step + "        if: github.event_name == 'push'\n", false},
+		{"a step for all but PRs", pr + step + "        if: ${{ github.event_name != 'pull_request' }}\n", false},
+		{"a step for anything but a PR, in a group", pr + step + "        if: ${{ !(github.event_name == 'pull_request') }}\n", false},
+		{"a step for main", pr + step + "        if: github.ref == 'refs/heads/main'\n", false},
+		{"a step turned off", pr + step + "        if: false\n", false},
+		{"a step for pushes and PRs that are not docs", pr + step + "        if: steps.detect.outputs.run_check != 'false' && (github.event_name == 'push' || github.event_name == 'pull_request')\n", true},
+		{"a job for pushes", pr + "jobs:\n  gate:\n    if: github.event_name == 'push'\n    steps:\n      - run: make check\n", false},
+		{"a check job for pushes", pr + "jobs:\n  check:\n    needs: code\n    if: >-\n      github.event_name == 'push'\n", false},
+		{"a later step, at the indent of steps", pr + "jobs:\n  gate:\n    steps:\n    - uses: x\n      if: github.event_name == 'push'\n    - name: gate\n      run: make check\n", true},
+		{"on push alone", "on:\n  push:\n" + step, false},
+		{"no jobs", pr, false},
+	} {
+		if got := checksEveryPR([]byte(c.workflow)); got != c.want {
+			t.Errorf("%s: checksEveryPR = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // A diff of docs only runs no make check; a skill's text, the spec or an
 // always-on file is an input of the gate, so it does (ci-docs-skip, narrowed).
 func TestDocsOnly(t *testing.T) {
