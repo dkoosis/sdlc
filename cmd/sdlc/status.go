@@ -540,32 +540,27 @@ const toBuild = "to build: "
 // date; a deferral's is its last update, which a later edit moves forward, so
 // the age is "at least". With no age known, or under a day, it gives none.
 func idleLine(all []bead, since map[string]time.Time, now time.Time) string {
-	stood := map[string]time.Time{} // zero where no date is known
-	held := heldBeads(all)
-	for i := range held {
-		stood[held[i].ID] = since[held[i].ID]
-	}
-	for i := range all {
-		b := &all[i]
-		if b.Status != statusDeferred {
-			continue
-		}
-		at, err := time.Parse(time.RFC3339, b.UpdatedAt)
-		if was := stood[b.ID]; err != nil || !was.IsZero() && was.Before(at) {
-			at = was
-		}
-		stood[b.ID] = at
-	}
-	if len(stood) == 0 {
-		return ""
-	}
-	days := 0
-	for _, at := range stood {
-		if !at.IsZero() {
+	ids, days := map[string]bool{}, 0
+	count := func(id string, at time.Time) {
+		ids[id] = true
+		if !at.IsZero() { // zero where no date is known
 			days = max(days, int(now.Sub(at)/(24*time.Hour)))
 		}
 	}
-	line := toBuild + "none; " + plural(len(stood), "bead") + " held or deferred"
+	held := heldBeads(all)
+	for i := range held {
+		count(held[i].ID, since[held[i].ID])
+	}
+	for i := range all {
+		if b := &all[i]; b.Status == statusDeferred {
+			at, _ := time.Parse(time.RFC3339, b.UpdatedAt)
+			count(b.ID, at)
+		}
+	}
+	if len(ids) == 0 {
+		return ""
+	}
+	line := toBuild + "none; " + plural(len(ids), "bead") + " held or deferred"
 	if days > 0 {
 		line += ", the oldest for at least " + plural(days, "day")
 	}
