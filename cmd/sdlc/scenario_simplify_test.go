@@ -123,6 +123,23 @@ esac`)
 			t.Errorf("the section does not say why simplify did not run:\n%s", b)
 		}
 	})
+	t.Run("a ship that leaves make check to CI runs no cut", func(t *testing.T) {
+		w := cutWorld(t, 40, "true", helperless)
+		w.env = append(w.env, "SDLC_HEADLESS=1")
+		w.write("work/.github/workflows/check.yml", "on: [push, pull_request]\njobs:\n  check:\n    steps:\n      - run: make check\n")
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", "ci")
+		head := w.git("rev-parse", "HEAD")
+		if got, err := w.sdlc("Ships slim.\n", "ship", "--closes", "none", "--title", "feat: ship slims"); err != nil {
+			t.Fatalf("%v\n%s", err, got)
+		}
+		if _, err := os.Stat(w.dir + "/simplify-argv"); err == nil || w.git("rev-parse", "HEAD") != head {
+			t.Error("simplify cut a branch whose make check is CI's")
+		}
+		if b := body(w); !strings.Contains(b, "\nsimplify opus: not run: make check is left to CI, and a cut needs it\n") {
+			t.Errorf("the section does not say why simplify did not run:\n%s", b)
+		}
+	})
 	t.Run("a cut that no make check ran on is dropped", func(t *testing.T) {
 		w := cutWorld(t, 40, "true", helperless)
 		w.git("rm", "-q", "Makefile")

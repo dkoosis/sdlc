@@ -490,7 +490,12 @@ func (r Review) prompt(ctx context.Context, diff readDiff) (string, error) {
 		prompt += "The lines dk reads, as each bead quotes them (step 6):\n" + r.words
 	}
 	if len(r.clauses) > 0 {
-		prompt += "make check has passed at HEAD. Judge each of these acceptance clauses (Each clause):\n- " + strings.Join(r.clauses, "\n- ") + "\n"
+		if checkPassed(ctx) {
+			prompt += "make check has passed at HEAD. "
+		} else {
+			prompt += "make check has not run at HEAD: CI runs it after the push, and a clause is not unmet for want of that run. "
+		}
+		prompt += "Judge each of these acceptance clauses (Each clause):\n- " + strings.Join(r.clauses, "\n- ") + "\n"
 	}
 	return prompt, nil
 }

@@ -40,7 +40,7 @@ type Ship struct {
 	Commit  string   `type:"existingfile" placeholder:"FILE" help:"A file holding a commit message: commit what is staged with it first."`
 	Closes  []string `required:"" help:"The beads the PR closes, or none."`
 	Title   string   `required:"" help:"The PR's title: the bead's title behind its type, as in 'feat: …'."`
-	NoCheck bool     `help:"Push without make check, and let CI run it. A ship does this by itself when another ship holds or waits on the machine's test lock."`
+	NoCheck bool     `help:"Push without make check, and let CI run it. A ship does this by itself when another ship holds or waits on the machine's test lock, and when a sweep's builder runs it in a repo whose CI checks every PR."`
 	Despite []string `sep:"none" help:"A finding of the review declined, as '<finding title>: <why it stands>', or an acceptance clause it judges not met, as '<the clause>: <why>', or 'tests: <why>' for a clause's test that passes on origin/main, or '<phrase>: <why>' for a phrase the project's terms avoid; once for each."`
 	vault   string   // where the project's terms are read (--vault)
 }
@@ -131,7 +131,16 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	if err := s.checkWords(ctx, out, ts); err != nil { // before simplify's model call and make check
 		return err
 	}
-	cutLine, cutFrom, paid := simplify(ctx, out, root, branch, s.NoCheck)
+	// a sweep's builder leaves make check to the CI that gates the merge (sdlc-v2lk)
+	toCI := !s.NoCheck && os.Getenv("SDLC_HEADLESS") != "" && ciGates(root)
+	noCut := "" // why no make check would verify a cut
+	switch {
+	case s.NoCheck:
+		noCut = "--no-check skips the make check a cut needs"
+	case toCI:
+		noCut = "make check is left to CI, and a cut needs it"
+	}
+	cutLine, cutFrom, paid := simplify(ctx, out, root, branch, noCut)
 	defer func() { // a ship that stops says what its reads cost too, for the sweep (reviewCost)
 		if err != nil {
 			_ = write(out, paid)
@@ -150,6 +159,8 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	}
 	if s.NoCheck {
 		fmt.Fprintln(out, "make check skipped (--no-check): CI runs it")
+	} else if toCI {
+		fmt.Fprintln(out, "make check skipped: a sweep's builder leaves it to CI")
 	} else if err := makeCheck(ctx, out, root); err != nil {
 		if cutFrom == "" {
 			return err

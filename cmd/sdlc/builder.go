@@ -205,7 +205,7 @@ func buildPrompt(b bead, stopped, terms, limits string, tests ...statedTest) str
 	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" + stopped + limits +
 		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main in the worktree whose path it prints; work there.\n" +
 		"2. Before you edit, gather what the bead needs in as few turns as you can: put independent reads and searches in one command or in parallel tool calls, read a function by grep -n -A or sed -n on its lines rather than a whole file with cat, and trim test output to what failed (tail, grep FAIL). Each turn resends the whole context, so cost grows with the square of the turns (sdlc-wquq.3). " +
-		"Write the tests its acceptance criteria name, then the code, until they pass. While you work, run only the tests you write or touch (" + testRun(tests) + "); sdlc ship runs make check, the one full run (R40). " +
+		"Write the tests its acceptance criteria name, then the code, until they pass. While you work, " + ownTests(tests) + " " +
 		"When a criterion's letter and the bead's Goal conflict, serve the Goal, say so in the PR body, and ship with --despite '<the clause>: <why>'. " +
 		"Test at the highest boundary that proves the behaviour: the binary's run(), else the exported API. " +
 		"Test an internal function only for a parser, an injected fault or a race. " +
@@ -253,8 +253,15 @@ func shipStep(id string) string {
 	return "3. Stage the work, write its message and body with /sdlc:ship, and commit and open the PR: sdlc ship --commit <file> --closes " + id + ". Do not merge it. " + shipGate + "\n"
 }
 
+// ownTests is what a builder is told to test with while it works; tests are
+// as buildPrompt takes them. The repos' own guides say to run make check for
+// any change, so it says not to (sdlc-v2lk).
+func ownTests(tests []statedTest) string {
+	return "run only the tests of the files you change (" + testRun(tests) + "). Never start make check or a whole test suite, even where the repo's guide says to: CI runs make check on the PR, and sdlc ship does where CI does not (R40)."
+}
+
 // shipGate is what a builder is told of ship's refusals (sdlc-c6t.3).
-const shipGate = "sdlc ship runs make check and a pre-push review first, and pushes nothing while make check fails, the review prints a P1 or P2, or it judges an acceptance clause not met: " +
+const shipGate = "sdlc ship runs a pre-push review first, and make check where CI does not, and pushes nothing while make check fails, the review prints a P1 or P2, or it judges an acceptance clause not met: " +
 	"fix each in a commit, or ship again with --despite '<finding title or the clause>: <why it stands>' for each you decline."
 
 // shipPrompt is what a ship run is told (Sweep.shipRun): check and ship the
@@ -263,7 +270,7 @@ const shipGate = "sdlc ship runs make check and a pre-push review first, and pus
 func shipPrompt(b bead, limits string, tests ...statedTest) string {
 	return "Check and ship the branch of bead " + b.ID + " (" + b.Title + "). Its builder spent most of its money and opened no PR; its work is committed on the branch checked out here. No one is watching, so ask no questions.\n" + limits +
 		"1. Read the bead and its comments, bd show " + b.ID + ", and the work, git diff origin/main...HEAD. Build nothing new. If the work does not meet the acceptance criteria, or waits on a decision from dk, ship nothing: say in your last message what is missing, and stop.\n" +
-		"2. Write the PR's title and body with /sdlc:ship, and open the PR with the body on stdin: sdlc ship --closes " + b.ID + " --title '<title>'. The work is committed, so --commit is only for a fix you stage. Run no test but those of a fix (" + testRun(tests) + "). Do not merge the PR. " + shipGate + "\n" +
+		"2. Write the PR's title and body with /sdlc:ship, and open the PR with the body on stdin: sdlc ship --closes " + b.ID + " --title '<title>'. The work is committed, so --commit is only for a fix you stage. If you fix something, " + ownTests(tests) + " Do not merge the PR. " + shipGate + "\n" +
 		faultStep(b.ID) +
 		objectStep(b.ID) +
 		"Leave no uncommitted changes."
@@ -278,11 +285,11 @@ func fixPrompt(p pr, limits string, tests ...statedTest) (doing, prompt string) 
 	n := strconv.Itoa(p.Number)
 	title := strings.ReplaceAll(p.Title, "'", `'\''`)
 	checkedOut := " (" + p.Title + "). Its branch, " + p.Branch + ", is checked out. No one is watching, so ask no questions.\n" + limits
-	tail := " Do not merge the PR. " + shipGate + "\n" + objectStep("PR #"+n) + "Leave no uncommitted changes."
+	tail := " Do not merge the PR. " + shipGate + "\nWhile you work, " + ownTests(tests) + "\n" + objectStep("PR #"+n) + "Leave no uncommitted changes."
 	switch {
 	case p.Mergeable == conflicting:
 		return "rebasing it onto main", "Rebase PR #" + n + checkedOut +
-			"1. Rebase it onto main: git fetch origin main, then git rebase origin/main. Resolve each conflict so both sides' changes stand, and run the tests of the files you resolved; sdlc ship runs make check (R40).\n" +
+			"1. Rebase it onto main: git fetch origin main, then git rebase origin/main. Resolve each conflict so both sides' changes stand, and run the tests of the files you resolved.\n" +
 			"2. Push: sdlc ship --closes none --title '" + title + "' < /dev/null." + tail
 	case p.ci() == "failing":
 		return "fixing its CI", "Fix the failing CI on PR #" + n + checkedOut +

@@ -243,6 +243,47 @@ func queue() (ahead int, leave func()) {
 // check, so a ship that skips it leaves it to CI.
 func ciChecks(root string) bool { return workflowMatches(root, runsCheck.Match) }
 
+// ciGates reports whether a CI workflow of the checkout at root checks every
+// pull request, so a sweep's builder leaves make check to it (sdlc-v2lk).
+func ciGates(root string) bool { return workflowMatches(root, checksEveryPR) }
+
+// checksEveryPR says whether workflow b runs on every pull request and
+// either runs make check in a step or has a job named check that waits on
+// others, as a repo that splits make check over several jobs does. A secrets
+// scan has neither.
+func checksEveryPR(b []byte) bool {
+	return onEveryPR(b) && (runsCheck.Match(b) || checkJobWaits(b))
+}
+
+// checkJobWaits says whether the job named check in workflow b has a needs key.
+func checkJobWaits(b []byte) bool {
+	_, jobs, _ := strings.Cut("\n"+string(b), "\njobs:")
+	_, jobs, _ = strings.Cut(jobs, "\n") // what follows jobs: on its line
+	job, key, in := -1, -1, false        // the indents of a job's name and of its keys; whether this is check's
+	for l := range strings.Lines(jobs) {
+		text := strings.TrimSpace(l)
+		if text == "" || text[0] == '#' {
+			continue
+		}
+		indent := len(l) - len(strings.TrimLeft(l, " "))
+		if job < 0 {
+			job = indent
+		}
+		switch {
+		case indent < job:
+			return false // past the jobs
+		case indent == job:
+			in, key = strings.HasPrefix(text, "check:"), -1
+		case in && key < 0:
+			key = indent
+		}
+		if in && indent == key && strings.HasPrefix(text, "needs:") {
+			return true
+		}
+	}
+	return false
+}
+
 // workflowMatches says whether a workflow of the checkout at root is one
 // that match says yes to.
 func workflowMatches(root string, match func([]byte) bool) bool {

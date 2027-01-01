@@ -53,13 +53,13 @@ func (st simplified) line() string {
 // paid is the closing line of a run that cost anything, which the sweep adds
 // to what it spent (reviewCost): this run's cost, where line has the branch's.
 // SDLC_SIMPLIFY=off skips it, and its line: the scenarios of other steps set it.
-// noCheck skips the run: a cut no make check verifies is not pushed.
-func simplify(ctx context.Context, out io.Writer, root, branch string, noCheck bool) (line, before, paid string) {
+// noCut skips the run and says why: a cut no make check verifies is not pushed.
+func simplify(ctx context.Context, out io.Writer, root, branch, noCut string) (line, before, paid string) {
 	if os.Getenv("SDLC_SIMPLIFY") == "off" {
 		return "", "", ""
 	}
-	if noCheck {
-		return fmt.Sprintf("simplify %s: not run: --no-check skips the make check a cut needs", simplifyModel), "", ""
+	if noCut != "" {
+		return fmt.Sprintf("simplify %s: not run: %s", simplifyModel, noCut), "", ""
 	}
 	path := reviewPath(branch, ".simplified")
 	var st simplified

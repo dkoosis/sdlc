@@ -63,6 +63,31 @@ func TestCIChecksReadsOnlyARealStep(t *testing.T) {
 	}
 }
 
+// TestChecksEveryPR: a workflow counts when it runs on every pull request
+// and runs make check, or has a job named check that waits on other jobs
+// (a parser).
+func TestChecksEveryPR(t *testing.T) {
+	const pr, step = "on:\n  pull_request:\n", "jobs:\n  gate:\n    steps:\n      - run: make check\n"
+	for _, c := range []struct {
+		name, workflow string
+		want           bool
+	}{
+		{"a make check step", pr + step, true},
+		{"a check job that waits on others", pr + "  push:\n    branches: [main]\njobs:\n  # every job reads only\n  changes:\n    runs-on: x\n  code:\n    needs: changes\n    steps:\n      - run: make loaders\n\n  check: # the required one\n    # waits\n    needs: [changes, code]\n    if: always()\n  deploy:\n    needs: check\n", true},
+		{"a check job whose needs is a list below it", pr + "jobs:\n  check:\n    if: always()\n    needs:\n      - code\n", true},
+		{"a check job that waits on none", pr + "jobs:\n  check:\n    steps:\n      - run: gitleaks\n  deploy:\n    needs: check\n", false},
+		{"needs is a step's word, not the job's key", pr + "jobs:\n  check:\n    steps:\n      - with:\n          needs: x\n", false},
+		{"a secrets scan", pr + "jobs:\n  gitleaks:\n    steps:\n      - run: gitleaks\n", false},
+		{"filtered by paths", "on:\n  pull_request:\n    paths: ['src/**']\n" + step, false},
+		{"on push alone", "on:\n  push:\n" + step, false},
+		{"no jobs", pr, false},
+	} {
+		if got := checksEveryPR([]byte(c.workflow)); got != c.want {
+			t.Errorf("%s: checksEveryPR = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // A diff of docs only runs no make check; a skill's text, the spec or an
 // always-on file is an input of the gate, so it does (ci-docs-skip, narrowed).
 func TestDocsOnly(t *testing.T) {
