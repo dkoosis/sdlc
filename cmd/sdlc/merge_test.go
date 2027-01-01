@@ -41,7 +41,7 @@ func TestMergeRefusal(t *testing.T) {
 		want    string
 	}{
 		{"green and quiet: merge", pr{Checks: green, Files: code}, nil, ""},
-		{"a draft, green and quiet", pr{Number: 9, Draft: true, Checks: green, Files: code}, nil, "it is a draft: gh pr ready 9 once it is done"},
+		{"a draft, green and quiet", pr{Number: 9, Draft: true, Checks: green, Files: code}, nil, "it is a draft: gh pr ready 9 once its lead has read it"},
 		{"CI failing", pr{Number: 9, Checks: []check{{Status: "COMPLETED", Conclusion: "FAILURE"}}, Files: code}, nil, "CI is failing: gh pr checks 9"},
 		{"rerun after a failure, queued with no start: pending, not failing", pr{Number: 9, Checks: []check{{Name: "test", Status: "COMPLETED", Conclusion: "FAILURE", StartedAt: "2026-12-02T10:00:00Z"}, {Name: "test", Status: "QUEUED", StartedAt: "0001-01-01T00:00:00Z"}}, Files: code}, nil, "CI is running: gh pr checks 9"},
 		{"rerun after a failure, queued with no start field: pending, not failing", pr{Number: 9, Checks: []check{{Name: "test", Status: "COMPLETED", Conclusion: "FAILURE", StartedAt: "2026-12-02T10:00:00Z"}, {Name: "test", Status: "QUEUED"}}, Files: code}, nil, "CI is running: gh pr checks 9"},

@@ -14,6 +14,9 @@ default, is the longest it goes on with no PR merged: each merge starts it
 again. The sweep works from a worktree of its own, so start it in any
 checkout of the repo, one with uncommitted or untracked files too.
 
+To read a PR yourself before it merges, `bd label add <bead> draft` before
+the build or `gh pr ready <n> --undo` after; release it: `gh pr ready <n>`.
+
 Run it in the background, detached from the Bash tool, with an ordinary
 Bash call that returns at once. The tool's own background runs end at two
 hours at most, and a builder may run past the sweep's time by up to

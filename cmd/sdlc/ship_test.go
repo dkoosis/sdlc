@@ -305,6 +305,36 @@ func TestScenarioShipHoldsForDKReads(t *testing.T) {
 	}
 }
 
+// A bead labelled draft gets its PR opened as a draft, for its lead to read;
+// a bead without the label gets it opened ready (sdlc-xcro).
+func TestScenarioShipOpensADraft(t *testing.T) {
+	w, bead := gateWorld(t, `{"findings":0}`)
+	for _, draft := range []bool{false, true} {
+		if draft {
+			w.bd("label", "add", bead, "draft")
+			view, err := os.ReadFile(w.dir + "/gh/pr-view-" + bead + "-gate")
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.write("gh/pr-view-"+bead+"-gate", strings.Replace(string(view), `"headRefOid":"`, `"isDraft":true,"headRefOid":"old`, 1)) // GitHub may lag on the head
+		}
+		before := len(w.calls())
+		readAnswers(w, 0.12, `{"findings":0}`)
+		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, got)
+		}
+		// its builder is not told to release it
+		if strings.Contains(got, "#9 is a draft, held until its lead has read it") != draft || strings.Contains(got, "gh pr ready") {
+			t.Errorf("labelled draft %v: ship ends with the wrong step:\n%s", draft, got)
+		}
+		calls := w.calls()[before:]
+		if !strings.Contains(calls, "pr create ") || strings.Contains(calls, " --draft") != draft {
+			t.Errorf("labelled draft %v: want the PR opened, as a draft only with the label; calls:\n%s", draft, calls)
+		}
+	}
+}
+
 // A PR whose builder left a line for dk to decide unticked is labelled
 // dk-reads by ship, and the sweep leaves it open with that line; a body with
 // no such line gets no label (sdlc-765w). TestScenarioGate holds each form of the
