@@ -1871,9 +1871,9 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	if p != nil && p.State == prMerged {
 		said := "merged as " + p.ref()
 		if fail != "" {
-			return said + "; its builder " + fail, 0, true
+			said += "; its builder " + fail
 		}
-		return said + cost.String(), 0, true
+		return cost.on(said), 0, true
 	}
 	seen, opened := "", 0
 	switch {
@@ -1890,7 +1890,7 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	}
 	why := stopOf(fail)
 	if why == usageLimit {
-		return fail + keepUncounted(ctx, dir, b, usageLimit) + seen, -opened, false
+		return cost.on(fail + keepUncounted(ctx, dir, b, usageLimit) + seen), -opened, false
 	}
 	if fail != "" {
 		if why != "" {
@@ -2035,9 +2035,9 @@ func (s Sweep) shipRun(ctx context.Context, out io.Writer, dir string, b bead, c
 		return shippedAs + p.ref() + all.String(), p.Number, true, true
 	case p != nil: // it did its work, then failed; what it left unpushed holds the merge
 		did, _ := kept(ctx, dir, startName(ctx, b), b, shipFailed)
-		return shippedAs + p.ref() + "; its ship run " + fail + "; " + did, p.Number, true, true
+		return all.on(shippedAs + p.ref() + "; its ship run " + fail + "; " + did), p.Number, true, true
 	case stopOf(fail) == usageLimit: // the account's limit, so a later sweep may give b its run
-		return "; " + fail + keepUncounted(ctx, dir, b, usageLimit), 0, true, false
+		return all.on("; " + fail + keepUncounted(ctx, dir, b, usageLimit)), 0, true, false
 	case ctx.Err() != nil: // the sweep was stopped, not the run
 		return "; its ship run ended with the sweep" + keepUncounted(ctx, dir, b, sweepEnded) + all.String(), 0, true, false
 	}

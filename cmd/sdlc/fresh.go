@@ -523,7 +523,7 @@ func (r Review) readBy(ctx context.Context, rd reader) (reading, error) {
 	pruneLogs(filepath.Dir(log), start.Add(-logsKept))
 	f, err := os.Create(log)
 	if err != nil {
-		return reading{}, err
+		return reading{failed: true}, err
 	}
 	defer func() { _ = f.Close() }()
 	var result, ranOn string

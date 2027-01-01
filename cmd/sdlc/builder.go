@@ -76,19 +76,24 @@ func (c runCost) total() float64 { return c.build + c.reviews }
 
 // String is c as a sweep's line ends, one total and its two parts when a read
 // was paid for: " (49m12s, $12.91: build $5.05, reviews $7.86)"; "" when
-// nothing ran. builderTook matches it.
+// it cost nothing. builderTook matches it.
 func (c runCost) String() string {
-	if c == (runCost{}) {
+	if c.total() == 0 {
 		return ""
 	}
-	said := " (" + c.took.Round(time.Second).String()
-	if c.total() > 0 {
-		said += fmt.Sprintf(", $%.2f", c.total())
-	}
+	said := fmt.Sprintf(" (%s, $%.2f", c.took.Round(time.Second), c.total())
 	if c.reviews > 0 {
 		said += fmt.Sprintf(": build $%.2f, reviews $%.2f", c.build, c.reviews)
 	}
 	return said + ")"
+}
+
+// on is said with c at its end, unless said gives it already.
+func (c runCost) on(said string) string {
+	if strings.Contains(said, c.String()) {
+		return said
+	}
+	return said + c.String()
 }
 
 // runLogged makes log's folder, creates log and runs argv in dir with prompt
@@ -332,7 +337,7 @@ func (s Sweep) headlessRun(ctx context.Context, out io.Writer, dir, name, prompt
 	}
 	if why := s.status.limited(); why != "" { // hit by another builder while this one was set up
 		r.Outcome = "usage"
-		return why + before.String(), before, r
+		return why, before, r
 	}
 	run, err := runLogged(ctx, dir, log, argv, prompt, out, wrap)
 	if err != nil {
@@ -352,7 +357,7 @@ func (s Sweep) headlessRun(ctx context.Context, out io.Writer, dir, name, prompt
 		fail = hitUsageLimit(log)
 		s.status.set(func() { s.status.usage = fail })
 		r.Outcome = "usage"
-		return fail + all.String(), all, r // it holds the builder's last words
+		return fail, all, r // it holds the builder's last words
 	case run.capped:
 		r.Outcome, fail = "cap", fmt.Sprintf("%s ($%.2f, reviews not counted), see %s%s", atCap, s.Dollars, log, all)
 	case err != nil:

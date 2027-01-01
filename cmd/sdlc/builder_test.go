@@ -14,10 +14,10 @@ import (
 	"time"
 )
 
-// A run with no known cost gives the time alone, not $0.00, and costs 0.
+// A run with no known cost costs 0, and a line gives it no time or $0.00.
 func TestNarrateUnknownCost(t *testing.T) {
 	_, cost := narrate(strings.NewReader(`{"type":"result","duration_ms":61000,"total_cost_usd":null}`), io.Discard)
-	if got := (runCost{took: 61 * time.Second, build: cost}).String(); got != " (1m1s)" || cost != 0 {
+	if got := (runCost{took: 61 * time.Second, build: cost}).String(); got != "" || cost != 0 {
 		t.Errorf("got %q %v", got, cost)
 	}
 }
