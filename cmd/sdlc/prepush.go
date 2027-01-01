@@ -19,7 +19,8 @@ import (
 // by a --despite naming one of its titles, or one of clauses is judged not
 // met, or not judged, and not declined by a --despite naming it word for
 // word (R26). The section lists each clause's verdict. What it prints ends in the
-// review's closing line, which carries its cost for the sweep; a refused push
+// closing line of each read that ran, the Claude review's last, which carry
+// their costs for the sweep; a refused push
 // first prints the other findings, P3s and declined ones too. A review that
 // cannot run refuses nothing; the section says why. Each read's cost, and
 // each P1 and P2 found (seen), are kept by branch: one an earlier read found
@@ -95,7 +96,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 			why = unjudged(nil, rd.unread)
 		}
 		judged, _ := s.judged(clauses, nil, why)
-		return "review did not run: " + err.Error() + "\n" + rd.rated() + dkLines(st.DK) + judged, "not reviewed: " + err.Error() + "\n", false
+		return "review did not run: " + err.Error() + "\n" + rd.rated() + dkLines(st.DK) + judged, "not reviewed: " + err.Error() + "\n" + rd.paid(), false
 	}
 	if rd.model == "" {
 		return rd.rated() + dkLines(st.DK), "", false // nothing ran, so nothing to say but what still waits for dk
@@ -124,7 +125,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		}
 	}
 	st.Read = head
-	var found, listed strings.Builder
+	var found, listed, closing strings.Builder
 	var gem []finding
 	whole, now := r.since == "", "" // the second read, by the next agent on dispatch's roster, reads a medium branch once, and again after a rebase or a failed read; its open findings stand on a whole read by no model that found them
 	if lvl, _, _ := strings.Cut(rd.rating, ":"); lvl == levelMedium && (!st.Second || whole) {
@@ -132,8 +133,10 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		defer cancel()
 		// 0.50 is an estimate where the agent reports no dollars; a read that ran is priced, finished or not
 		g, err := r.readBy(gctx, reader{name: secondName, ext: ".second", argv: []string{consultScript(), "--job", "pre-push", "--base", r.Base}, answer: consulted(0.50)})
-		seat := cmp.Or(g.model, secondName) // each model's reads are its own line
-		if err == nil || g.cost > 0 {       // a failed read that cost nothing never ran: consult absent
+		g.model = cmp.Or(g.model, secondName) // each model's reads are its own line
+		seat := g.model
+		closing.WriteString(g.paid())
+		if err == nil || g.cost > 0 { // a failed read that cost nothing never ran: consult absent
 			st.Modes[seat] = &modeReads{Spent: g.cost + cmp.Or(st.Modes[seat], &modeReads{}).Spent}
 		}
 		if st.Second = err == nil; err != nil {
@@ -157,14 +160,17 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 				spent, dearest = spent+c.Spent, max(dearest, c.Spent)
 			}
 		}
-		costs, found, more, failed := r.specialistReads(ctx, ss, st.LintDone, spent, dearest)
+		ran, more, failed := r.specialistReads(ctx, ss, st.LintDone, spent, dearest)
 		st.LintSaid = notes + more
 		st.Lint = notes == "" && !failed // a missing lintbrush or a failed read is tried again
-		for seat, c := range costs {
-			st.Modes[seat] = &modeReads{Spent: c + cmp.Or(st.Modes[seat], &modeReads{}).Spent}
-		}
-		for seat, fs := range found {
-			readNow, fresh[seat], st.LintDone = append(readNow, seat), fs, append(st.LintDone, seat)
+		for i := range ran {
+			g := &ran[i]
+			seat := g.model
+			st.Modes[seat] = &modeReads{Spent: g.cost + cmp.Or(st.Modes[seat], &modeReads{}).Spent}
+			closing.WriteString(g.paid())
+			if !g.failed {
+				readNow, fresh[seat], st.LintDone = append(readNow, seat), g.findings, append(st.LintDone, seat)
+			}
 		}
 	}
 	listed.WriteString(st.LintSaid)
@@ -279,9 +285,10 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 	if j, err := json.Marshal(st); err == nil {
 		_ = os.WriteFile(answered, j, 0o600) // unwritten, they go uncounted
 	}
-	said = found.String() + rd.String() + "\n"
+	closing.WriteString(rd.String() + "\n")
+	said = found.String() + closing.String()
 	if refused || unmet != "" { // a refused push prints every finding its closing line counts, so none is hunted for in the logs (sdlc-2bnv)
-		said = found.String() + listed.String() + rd.String() + "\n"
+		said = found.String() + listed.String() + closing.String()
 	}
 	return section, said, refused || unmet != ""
 }

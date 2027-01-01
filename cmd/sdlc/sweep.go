@@ -1822,7 +1822,7 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) strin
 		prompt = "An earlier builder was stopped before it finished. Its work is on this branch, up to the wip commit on top: read it and go on from it.\n" + prompt
 	}
 	markBuilder(ctx, dir, "pr-"+n, true)
-	fail, _, _ := s.runBuilder(ctx, out, dir, "pr-"+n, prompt)
+	fail, _ := s.runBuilder(ctx, out, dir, "pr-"+n, prompt)
 	// a builder stopped mid-rebase leaves the rebase to abort; nothing it did
 	// there was pushed, so the abort loses nothing (none running is git's
 	// error). Both run when the sweep is stopped too, so its ctx is not theirs.
@@ -1862,7 +1862,7 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) strin
 func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (string, int, bool) {
 	last, counted := stopNotes(ctx, b.ID)
 	began := time.Now()
-	fail, took, cost := s.runBuilder(ctx, out, dir, b.ID, buildPrompt(b, last, termsPrompt(projectTerms(ctx, s.vault)), limitsPrompt(s.Minutes, s.Dollars), statedTests(dir)...))
+	fail, cost := s.runBuilder(ctx, out, dir, b.ID, buildPrompt(b, last, termsPrompt(projectTerms(ctx, s.vault)), limitsPrompt(s.Minutes, s.Dollars), statedTests(dir)...))
 	markExit(ctx, dir, b.ID, began)
 	// GitHub, not the builder's end, says what shipped: dk may merge b's PR
 	// while its builder runs, and a wip commit on a merged branch is junk
@@ -1871,9 +1871,9 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	if p != nil && p.State == prMerged {
 		said := "merged as " + p.ref()
 		if fail != "" {
-			said += "; its builder " + fail
+			return said + "; its builder " + fail, 0, true
 		}
-		return said + took, 0, true
+		return said + cost.String(), 0, true
 	}
 	seen, opened := "", 0
 	switch {
@@ -1897,9 +1897,12 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 			fail += "; " + keep(ctx, dir, b, why, counted)
 		}
 		if seen == "" { // no PR holds the work, so it may be finished
-			said, n, ok := s.shipRun(ctx, out, dir, b, cost)
+			said, n, ran, ok := s.shipRun(ctx, out, dir, b, cost)
 			if ok {
 				return said, n, true
+			}
+			if ran { // the ship run's words give both runs' sum
+				fail = strings.Replace(fail, cost.String(), "", 1)
 			}
 			fail += said
 			if strings.HasPrefix(said, shipUnread) {
@@ -1913,16 +1916,16 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	}
 	prs, note := openPRs(ctx)
 	if p := prFor(prs, b.ID); p != nil {
-		return fmt.Sprintf("shipped as #%d", p.Number) + took, p.Number, true
+		return fmt.Sprintf("shipped as #%d", p.Number) + cost.String(), p.Number, true
 	}
 	// shipped from another repo, the PR is merged there once nothing is
 	// left to build here (landElsewhere)
 	elsewhere, err := elsewherePRs(ctx, mergedWait)
 	if p := prFor(elsewhere, b.ID); p != nil {
-		return shippedAs + p.place() + took, 0, true
+		return shippedAs + p.place() + cost.String(), 0, true
 	}
 	if p != nil { // open on GitHub, though the list of open PRs missed it
-		return shippedAs + p.ref() + took, p.Number, true
+		return shippedAs + p.ref() + cost.String(), p.Number, true
 	}
 	// a read that failed may have missed the PR: say so, not that none
 	// opened, so no one takes a timeout for a builder that shipped nothing
@@ -1937,17 +1940,21 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 		unreads = append(unreads, err.Error())
 	}
 	if len(unreads) > 0 {
-		return notKnown + ": " + strings.Join(unreads, "; ") + "; see " + sweepLog(b.ID) + lastWords(sweepLog(b.ID)) + took, 0, false
+		return notKnown + ": " + strings.Join(unreads, "; ") + "; see " + sweepLog(b.ID) + lastWords(sweepLog(b.ID)) + cost.String(), 0, false
 	}
 	// a bead that waits only on an action outside the repo its builder
 	// defers, so no later sweep launches a builder to find that again
 	// (sdlc-epeg); bd, not the builder's words, says it did (R24)
 	if now, err := readBead(ctx, b.ID); err == nil && now.Status == statusDeferred {
-		return deferredSaid + now.DeferUntil[:min(len(now.DeferUntil), 10)] + lastWords(sweepLog(b.ID)) + took, 0, true
+		return deferredSaid + now.DeferUntil[:min(len(now.DeferUntil), 10)] + lastWords(sweepLog(b.ID)) + cost.String(), 0, true
 	}
-	said, n, ok := s.shipRun(ctx, out, dir, b, cost)
+	said, n, ran, ok := s.shipRun(ctx, out, dir, b, cost)
 	if ok {
 		return said, n, true
+	}
+	took := cost.String()
+	if ran {
+		took = "" // said gives both runs' sum
 	}
 	return "no PR opened, see " + sweepLog(b.ID) + lastWords(sweepLog(b.ID)) + took + said, 0, false
 }
@@ -1969,15 +1976,16 @@ const shipUnread = "; not known if its ship run opened a PR: "
 
 // shipRun gives b's branch in dir, where its builder spent cost and opened
 // no PR, one run told only to check and ship it, when the branch holds
-// committed work and most of the builder's cap is spent: a second builder
-// would cost more to find the work done (sdlc-ug22). It returns the PR as
-// built does, else what the sweep's line adds, "" when none was due. A run
-// that fails leaves its work on the branch and a note on b.
-func (s Sweep) shipRun(ctx context.Context, out io.Writer, dir string, b bead, cost float64) (said string, n int, ok bool) {
-	cost -= reviewCost(sweepLog(b.ID)) // the cap does not count them
+// committed work and most of the builder's cap, which its reviews do not
+// count toward, is spent: a second builder would cost more to find the work
+// done (sdlc-ug22). It returns the PR as built does, else what the sweep's
+// line adds, "" when none was due, and whether it ran: said then gives both
+// runs' time and cost as one. A run that fails leaves its work on the branch
+// and a note on b.
+func (s Sweep) shipRun(ctx context.Context, out io.Writer, dir string, b bead, cost runCost) (said string, n int, ran, ok bool) {
 	files, _ := command(ctx, "git", "-C", dir, "diff", "--name-only", "refs/remotes/origin/main...HEAD")
-	if cost <= s.Dollars/2 || files == "" || leftChanges(ctx, dir) {
-		return "", 0, false
+	if cost.build <= s.Dollars/2 || files == "" || leftChanges(ctx, dir) {
+		return "", 0, false, false
 	}
 	// what cannot be read starts no run: b may be deferred, had its run, or
 	// be shipped from another repo
@@ -1992,29 +2000,29 @@ func (s Sweep) shipRun(ctx context.Context, out io.Writer, dir string, b bead, c
 	}
 	switch {
 	case err != nil:
-		return "; no ship run: " + err.Error(), 0, false
+		return "; no ship run: " + err.Error(), 0, false, false
 	case now.Status == statusDeferred || now.Status == statusClosed || prFor(elsewhere, b.ID) != nil,
 		slices.ContainsFunc(cs, func(c comment) bool { return strings.HasPrefix(c.Text, shipFailed) }):
-		return "", 0, false
+		return "", 0, false, false
 	}
 	t := s
 	t.Dollars, t.Minutes = min(s.Dollars, shipDollars), min(s.Minutes, shipMinutes)
 	if over := s.overTotal(t.Dollars); over != "" {
-		return "; no ship run: " + over, 0, false
+		return "; no ship run: " + over, 0, false, false
 	}
 	if !s.startRun(func() {
 		// indented, as what a builder says, so the watch does not relay it
 		err = write(out, "  "+b.ID+": checking and shipping its branch, limit "+limitText(time.Duration(t.Minutes*float64(time.Minute)))+"\n")
 	}) {
-		return "; no ship run: another builder left uncommitted changes", 0, false
+		return "; no ship run: another builder left uncommitted changes", 0, false, false
 	}
 	if err != nil {
-		return "; no ship run: " + err.Error(), 0, false
+		return "; no ship run: " + err.Error(), 0, false, false
 	}
 	began, name := time.Now(), "ship-"+b.ID
-	fail, took, r := t.headlessRun(ctx, out, dir, name, shipPrompt(b, limitsPrompt(t.Minutes, t.Dollars), statedTests(dir)...))
+	fail, all, r := t.headlessRun(ctx, out, dir, name, shipPrompt(b, limitsPrompt(t.Minutes, t.Dollars), statedTests(dir)...), cost)
 	if strings.HasPrefix(fail, notBuilt) { // nothing ran
-		return "; no ship run: " + fail, 0, false
+		return "; no ship run: " + fail, 0, false, false
 	}
 	r.Bead = b.ID // its cost is the bead's
 	record(r)
@@ -2022,24 +2030,24 @@ func (s Sweep) shipRun(ctx context.Context, out io.Writer, dir string, b bead, c
 	p, unread := beadPR(ctx, b, began)
 	switch {
 	case p != nil && p.State == prMerged:
-		return "merged as " + p.ref() + took, 0, true
+		return "merged as " + p.ref() + all.String(), 0, true, true
 	case p != nil && fail == "":
-		return shippedAs + p.ref() + took, p.Number, true
+		return shippedAs + p.ref() + all.String(), p.Number, true, true
 	case p != nil: // it did its work, then failed; what it left unpushed holds the merge
 		did, _ := kept(ctx, dir, startName(ctx, b), b, shipFailed)
-		return shippedAs + p.ref() + "; its ship run " + fail + "; " + did, p.Number, true
+		return shippedAs + p.ref() + "; its ship run " + fail + "; " + did, p.Number, true, true
 	case stopOf(fail) == usageLimit: // the account's limit, so a later sweep may give b its run
-		return "; " + fail + keepUncounted(ctx, dir, b, usageLimit), 0, false
+		return "; " + fail + keepUncounted(ctx, dir, b, usageLimit), 0, true, false
 	case ctx.Err() != nil: // the sweep was stopped, not the run
-		return "; its ship run ended with the sweep" + keepUncounted(ctx, dir, b, sweepEnded), 0, false
+		return "; its ship run ended with the sweep" + keepUncounted(ctx, dir, b, sweepEnded) + all.String(), 0, true, false
 	}
 	did, _ := kept(ctx, dir, startName(ctx, b), b, shipFailed)
 	why := fail
 	if why == "" && unread != "" { // it may have opened one, so no note says it failed
-		return shipUnread + unread + "; " + did, 0, false
+		return shipUnread + unread + "; " + did + all.String(), 0, true, false
 	}
 	if why == "" {
-		why = "it opened no PR, see " + sweepLog(name) + lastWords(sweepLog(name)) + took
+		why = "it opened no PR, see " + sweepLog(name) + lastWords(sweepLog(name)) + all.String()
 	}
 	if unread != "" {
 		why += "; " + unread
@@ -2048,7 +2056,7 @@ func (s Sweep) shipRun(ctx context.Context, out io.Writer, dir string, b bead, c
 	if _, err := command(ctx, "bd", "comments", "add", b.ID, shipFailed+": "+did+". "+why); err != nil {
 		said += "; not noted: " + err.Error()
 	}
-	return said, 0, false
+	return said, 0, true, false
 }
 
 // deferredSaid opens what built says of a bead its builder deferred, as it
@@ -2084,7 +2092,7 @@ func (s Sweep) checked(ctx context.Context, out io.Writer, dir string, e bead) (
 		return said, 0, ok
 	}
 	began := time.Now().Truncate(time.Second)
-	fail, took, _ := s.runBuilder(ctx, out, dir, e.ID+"-check", checkPrompt(e))
+	fail, cost := s.runBuilder(ctx, out, dir, e.ID+"-check", checkPrompt(e))
 	n, opened := 0, ""
 	prs, _ := openPRs(ctx)
 	if ep := prFor(prs, e.ID); ep != nil {
@@ -2100,7 +2108,7 @@ func (s Sweep) checked(ctx context.Context, out io.Writer, dir string, e bead) (
 	var cs []comment
 	_ = bdJSON(ctx, &cs, "comments", e.ID) // none read is no epic kept open
 	said, ok := checkSaid(e.ID, all, keptOpen(cs, began))
-	return said + opened + took, n, ok
+	return said + opened + cost.String(), n, ok
 }
 
 // keptPrefix opens the comment a checker leaves on an epic whose work has
@@ -2533,7 +2541,7 @@ func (s Sweep) triageRun(ctx context.Context, out io.Writer, b bead, why string,
 		return "", false, err
 	}
 	before, _ := allBeads(ctx)
-	fail, _, r := t.headlessRun(ctx, out, "", "triage-"+b.ID, triagePrompt(b, s.ID, why, forPR))
+	fail, _, r := t.headlessRun(ctx, out, "", "triage-"+b.ID, triagePrompt(b, s.ID, why, forPR), runCost{})
 	if stopOf(fail) == usageLimit { // not triaged, so the next sweep does it
 		record(r)
 		_, err := command(context.WithoutCancel(ctx), "bd", pluginUpdate, b.ID, "--remove-label", triaged)

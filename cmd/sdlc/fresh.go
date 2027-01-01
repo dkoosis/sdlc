@@ -211,7 +211,7 @@ func (r Review) run(ctx context.Context, out io.Writer) int {
 	}
 	rd, err := r.review(ctx)
 	if err != nil {
-		_ = write(out, "not reviewed: "+err.Error()+"\n")
+		_ = write(out, "not reviewed: "+err.Error()+"\n"+rd.paid())
 		return 2
 	}
 	code := 0
@@ -300,6 +300,7 @@ type reading struct {
 	took     time.Duration
 	rating   string // "<level>: <why>", as rate gives it: the words of the PR's sdlc/review status
 	proved   bool   // it read in a scratch copy, with go test (Review.proving)
+	failed   bool   // it stopped or printed nothing to read; its cost still counts
 	readOnly string // why a read meant to have a scratch copy had none; "" when that needs no saying
 }
 
@@ -320,7 +321,20 @@ func (rd reading) String() string {
 	if rd.model == "" {
 		return "rated none: no review"
 	}
-	return fmt.Sprintf("review: $%.2f %s, %s: %d findings", rd.cost, rd.took, rd.model, len(rd.findings))
+	said := fmt.Sprintf("review: $%.2f %s, %s: ", rd.cost, rd.took, rd.model)
+	if rd.failed {
+		return said + "did not finish"
+	}
+	return said + strconv.Itoa(len(rd.findings)) + " findings"
+}
+
+// paid is rd's closing line when the read cost anything or finished, else "":
+// a failed read that cost nothing never ran.
+func (rd reading) paid() string {
+	if rd.failed && rd.cost == 0 || rd.model == "" {
+		return ""
+	}
+	return rd.String() + "\n"
 }
 
 // review runs the reviewer on the diff of HEAD against r.Base, on the
@@ -405,7 +419,7 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	}
 	rd.argv = claudeArgv(settings, model, noBudget, "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash,Edit,Write", "--allowedTools", proofTools(r.scratch, r.tests), "--disallowedTools", reviewDeny)
 	rd.in, rd.answer = prompt, func(stream io.Reader) (string, float64, string) {
-		_, result, cost := narrate(stream, io.Discard)
+		result, cost := narrate(stream, io.Discard)
 		return result, cost, ""
 	}
 	return r.readBy(ctx, rd)
@@ -515,18 +529,23 @@ func (r Review) readBy(ctx context.Context, rd reader) (reading, error) {
 	var result, ranOn string
 	var cost float64
 	err = spawn(ctx, r.dir, rd.argv, rd.in, f, func(stream io.Reader) { result, cost, ranOn = rd.answer(stream) })
-	model := cmp.Or(ranOn, rd.model)
+	if err != nil && cost == 0 { // a stopped claude printed no result; price what it used
+		cost = usageCost(log)
+	}
+	got := reading{model: cmp.Or(ranOn, rd.model), cost: cost, took: time.Since(start).Round(time.Second), failed: true}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return reading{model: model, cost: cost}, fmt.Errorf("stopped at the time limit (%s), see %s", reviewWait, log)
+		return got, fmt.Errorf("stopped at the time limit (%s), see %s", reviewWait, log)
 	case err != nil:
-		return reading{model: model, cost: cost}, fmt.Errorf("%s failed (%w), see %s", rd.name, err, log)
+		return got, fmt.Errorf("%s failed (%w), see %s", rd.name, err, log)
 	}
 	fs, vs, unread, ok := findings(result)
 	if !ok { // its unread verdicts still give each clause its reason (Ship.judged)
-		return reading{model: model, cost: cost, unread: unread}, errors.New(rd.name + " printed no findings to read, see " + log)
+		got.unread = unread
+		return got, errors.New(rd.name + " printed no findings to read, see " + log)
 	}
-	return reading{findings: fs, verdicts: vs, unread: unread, model: model, mark: rd.mark, cost: cost, took: time.Since(start).Round(time.Second)}, nil
+	got.findings, got.verdicts, got.unread, got.mark, got.failed = fs, vs, unread, rd.mark, false
+	return got, nil
 }
 
 // logsKept is how long a read's log is kept.

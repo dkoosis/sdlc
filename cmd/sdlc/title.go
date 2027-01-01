@@ -228,7 +228,7 @@ func askJSON(ctx context.Context, model, prompt string, v any) (float64, error) 
 	// asked once more, told it has none (sdlc health 2026-12-13)
 	for _, p := range []string{prompt, prompt + "\n\n" + noToolsRetry} {
 		var spent float64
-		_, answer, spent, err = headless(ctx, "", argv, p, io.Discard, io.Discard)
+		answer, spent, err = headless(ctx, "", argv, p, io.Discard, io.Discard)
 		cost += spent
 		switch {
 		case errors.Is(err, context.DeadlineExceeded):

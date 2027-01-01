@@ -50,14 +50,16 @@ func (st simplified) line() string {
 // so a make check that fails on the cut can drop it (dropCuts). A run that
 // fails, times out or changes nothing leaves the branch and its worktree as
 // they were: the run works in a scratch worktree of HEAD.
+// paid is the closing line of a run that cost anything, which the sweep adds
+// to what it spent (reviewCost): this run's cost, where line has the branch's.
 // SDLC_SIMPLIFY=off skips it, and its line: the scenarios of other steps set it.
 // noCheck skips the run: a cut no make check verifies is not pushed.
-func simplify(ctx context.Context, out io.Writer, root, branch string, noCheck bool) (line, before string) {
+func simplify(ctx context.Context, out io.Writer, root, branch string, noCheck bool) (line, before, paid string) {
 	if os.Getenv("SDLC_SIMPLIFY") == "off" {
-		return "", ""
+		return "", "", ""
 	}
 	if noCheck {
-		return fmt.Sprintf("simplify %s: not run: --no-check skips the make check a cut needs", simplifyModel), ""
+		return fmt.Sprintf("simplify %s: not run: --no-check skips the make check a cut needs", simplifyModel), "", ""
 	}
 	path := reviewPath(branch, ".simplified")
 	var st simplified
@@ -70,13 +72,13 @@ func simplify(ctx context.Context, out io.Writer, root, branch string, noCheck b
 	}
 	if n := addedCode(ctx, since); n < simplifyFloor {
 		if st.Runs > 0 {
-			return st.line(), ""
+			return st.line(), "", ""
 		}
-		return fmt.Sprintf("simplify %s: not run: the branch adds %d code lines, under %d", simplifyModel, n, simplifyFloor), ""
+		return fmt.Sprintf("simplify %s: not run: the branch adds %d code lines, under %d", simplifyModel, n, simplifyFloor), "", ""
 	}
 	head, err := command(ctx, "git", "rev-parse", "HEAD")
 	if err != nil {
-		return notSimplified(st, "git rev-parse failed: "+oneLine(err.Error())), ""
+		return notSimplified(st, "git rev-parse failed: "+oneLine(err.Error())), "", ""
 	}
 	base, _ := command(ctx, "git", "merge-base", "origin/main", "HEAD")
 	addedBefore := addedCode(ctx, "origin/main...HEAD")
@@ -84,31 +86,38 @@ func simplify(ctx context.Context, out io.Writer, root, branch string, noCheck b
 	// the run works in a copy, so what others write in root meanwhile is theirs
 	dir, remove, err := lockedWorktree(ctx, "sdlc-simplify-", head)
 	if err != nil {
-		return notSimplified(st, "no scratch worktree: "+err.Error()), ""
+		return notSimplified(st, "no scratch worktree: "+err.Error()), "", ""
 	}
 	defer remove()
+	start := time.Now()
 	cost, err := cutRun(ctx, root, dir, branch)
 	st.Cost += cost
+	closing := func(did string) string {
+		return fmt.Sprintf("simplify: $%.2f %s, %s: %s\n", cost, time.Since(start).Round(time.Second), simplifyModel, did)
+	}
 	if err != nil {
-		return notSimplified(saveSimplified(path, st), err.Error()), ""
+		if cost > 0 {
+			paid = closing("did not finish")
+		}
+		return notSimplified(saveSimplified(path, st), err.Error()), "", paid
 	}
 	_, _ = command(ctx, "git", "-C", dir, "reset", "-q", "--soft", head) // a commit the run made is ship's to make
 	_, _ = command(ctx, "git", "-C", dir, "add", "-A")                   // a cut may move code to a new file
 	cut := addedBefore - stagedAdded(ctx, dir, base)
 	if cut > 0 {
 		if err := applyCut(ctx, dir, fmt.Sprintf("refactor: simplify cuts %d added lines", cut)); err != nil {
-			return notSimplified(saveSimplified(path, st), err.Error()), ""
+			return notSimplified(saveSimplified(path, st), err.Error()), "", closing("its cut does not apply")
 		}
 	}
 	st.Runs, st.Last = st.Runs+1, 0
 	st.Added = max(st.Added, addedBefore+st.Cut)
 	if cut <= 0 { // a change that cuts no added code line is not a cut
 		st.At = head
-		return saveSimplified(path, st).line(), ""
+		return saveSimplified(path, st).line(), "", closing("cut 0 lines")
 	}
 	st.At, _ = command(ctx, "git", "rev-parse", "HEAD")
 	st.Cut, st.Last = st.Cut+cut, cut
-	return saveSimplified(path, st).line(), head
+	return saveSimplified(path, st).line(), head, closing(fmt.Sprintf("cut %d lines", cut))
 }
 
 // applyCut commits what is staged in the scratch worktree dir and moves the
@@ -196,7 +205,10 @@ func cutRun(ctx context.Context, root, dir, branch string) (float64, error) {
 	argv := claudeArgv(settings, simplifyModel, simplifyDollars, "--permission-mode", "bypassPermissions",
 		"--disallowedTools", "Bash(git commit:*)", "Bash(git push:*)", "Bash(git reset:*)", "Bash(git checkout:*)")
 	var cost float64
-	err = spawn(ctx, dir, argv, prompt, log, func(stream io.Reader) { _, _, cost = narrate(stream, io.Discard) })
+	err = spawn(ctx, dir, argv, prompt, log, func(stream io.Reader) { _, cost = narrate(stream, io.Discard) })
+	if err != nil && cost == 0 { // a stopped run printed no result; price what it used
+		cost = usageCost(log.Name())
+	}
 	var exit *exec.ExitError
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
