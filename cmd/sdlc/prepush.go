@@ -82,12 +82,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		}
 		return section, said + open.String(), false
 	}
-	r := Review{Base: "origin/main", branch: branch, clauses: clauses, words: words, vault: s.vault, proving: true}
-	if st.Read != "" {
-		if _, err := command(ctx, "git", "merge-base", "--is-ancestor", st.Read, "HEAD"); err == nil { // a rebase gets a whole read
-			r.since, r.earlier = st.Read, st.Seen
-		}
-	}
+	r := Review{Base: "origin/main", branch: branch, clauses: clauses, words: words, vault: s.vault, proving: true}.after(ctx, st.Read, st.Seen)
 	head, _ := command(ctx, "git", "rev-parse", "HEAD") // "" gets the next read a whole one
 	rd, err := r.review(ctx)
 	if err != nil { // an outage refuses nothing, but the section shows each clause unjudged

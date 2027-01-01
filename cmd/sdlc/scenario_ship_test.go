@@ -206,11 +206,21 @@ func readAnswers(w *world, cost float64, a string) {
 
 // A pre-push review after the branch's first is told the commit the last read
 // reached and each earlier finding; after a rebase it is told neither and
-// reads the whole diff (R26).
+// reads the whole diff. Claude's review of the PR past the cap of two reads
+// goes by the same rule (R26, sdlc-m4t8).
 func TestScenarioShipReadsOnlyTheChange(t *testing.T) {
 	const a = `{"path":"a.go","line":10,"severity":"P2","title":"X","body":"x"}`
 	const consult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh.gemini" // Gemini reads a whole diff, so again after a rebase (sdlc-hfol)
 	consulted := func(w *world) int { c, _ := os.ReadFile(w.dir + "/consulted"); return strings.Count(string(c), "\n") }
+	// based is whether the last Claude read through dispatch had base as its --base.
+	based := func(t *testing.T, w *world, base string) {
+		t.Helper()
+		argv, _ := os.ReadFile(w.dir + "/consulted-claude")
+		last := string(argv)[strings.LastIndex(string(argv), "--job pre-push")+len("--job pre-push"):]
+		if !strings.Contains(last, " --base "+base+" ") {
+			t.Errorf("the read's --base is not %s:\n%.300s", base, last)
+		}
+	}
 	// read is a world whose first read, Gemini's among them, has run, its ship, and the last prompt.
 	read := func(t *testing.T) (w *world, ship func() error, prompt func() string) {
 		t.Helper()
@@ -228,6 +238,7 @@ cat "$WORLD/answer"`)
 		if p := prompt(); strings.Contains(p, "This is a later read") {
 			t.Fatalf("a first read was told it is a later one:\n%s", p)
 		}
+		based(t, w, "origin/main")
 		return w, ship, prompt
 	}
 	t.Run("later", func(t *testing.T) {
@@ -241,8 +252,72 @@ cat "$WORLD/answer"`)
 		if p := prompt(); !strings.Contains(p, "The earlier read reached "+first) || !strings.Contains(p, "Earlier finding: a.go:10 X\n") {
 			t.Errorf("a later read lacks the commit or the finding:\n%s", p)
 		}
+		based(t, w, first)
 		if n := consulted(w); n != 1 {
 			t.Errorf("Gemini read a later read's diff: %d reads", n)
+		}
+	})
+	t.Run("nothing changed", func(t *testing.T) {
+		w, ship, prompt := read(t)
+		first := w.git("rev-parse", "HEAD")
+		must(t, os.Remove(w.dir+"/prompt"))
+		_ = ship()
+		if p := prompt(); !strings.Contains(p, "The earlier read reached "+first) {
+			t.Errorf("a later read of no change is not told it is a later one:\n%s", p)
+		}
+		based(t, w, "origin/main") // dispatch refuses a base HEAD does not differ from
+		if argv, _ := os.ReadFile(w.dir + "/consulted-claude"); !strings.Contains(string(argv), "Start from the change:\n  git diff "+first+"..HEAD --\n") {
+			t.Errorf("dispatch points a later read of no change at the whole diff:\n%s", argv)
+		}
+	})
+	t.Run("the PR's review", func(t *testing.T) {
+		for name, tt := range map[string]struct {
+			after func(w *world, state string) // what happens once both reads have run
+			later bool
+		}{
+			"a fix":       {func(w *world, _ string) { w.fixed("cmd/x.go") }, true},
+			"rebased":     {func(w *world, _ string) { w.git("commit", "-q", "--amend", "-m", "fix, rewritten") }, false},
+			"no state":    {func(_ *world, state string) { must(t, os.Remove(state)) }, false},
+			"state broke": {func(_ *world, state string) { must(t, os.WriteFile(state, []byte(`{"Read":`), 0o600)) }, false},
+		} {
+			t.Run(name, func(t *testing.T) {
+				w, ship, prompt := read(t)
+				branch := w.git("branch", "--show-current")
+				w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
+				w.fixed("cmd/y.go")
+				if ship() == nil {
+					t.Fatal("the second read did not leave X open")
+				}
+				second := w.git("rev-parse", "HEAD")
+				w.git("push", "-q", "origin", "HEAD:release") // the PR's own base is not main
+				view := strings.Replace(strings.Replace(pull(9, ""), `"additions":10`, `"additions":102`, 1), `"headRefName":"feat","baseRefName":"main"`, `"headRefName":"`+branch+`","baseRefName":"release"`, 1)
+				view = strings.Replace(view, "{", `{"headRefOid":"@HEAD@",`, 1)
+				w.write("gh/pr-view-"+branch, view)
+				w.write("gh/pr-view-9", view)
+				tt.after(w, w.dir+"/state/sdlc/review/"+branch+".answered")
+				must(t, os.Remove(w.dir+"/prompt"))
+				if strings.Contains(name, "state") { // ship would read again, so the review is asked for by itself
+					w.git("push", "-q", "-f", "origin", "HEAD")
+					if got, err := w.sdlc("", "review", "--pr", "9"); err != nil {
+						t.Fatalf("no PR review: %v\n%s", err, got)
+					}
+				} else if err := ship(); err != nil {
+					t.Fatalf("a third ship refused: %v", err)
+				}
+				p := prompt()
+				if !strings.Contains(p, "The base is origin/release. The branch is "+branch+".") {
+					t.Fatalf("the last read is not the PR's review:\n%s", p)
+				}
+				later := strings.Contains(p, "The earlier read reached "+second) && strings.Contains(p, "Earlier finding: a.go:10 X\n") && strings.Contains(p, "Earlier finding: cmd/z.go:5 W\n")
+				if later != tt.later || strings.Contains(p, "This is a later read") != tt.later {
+					t.Errorf("the PR's review is told of the last read and each finding: %v, want %v:\n%s", later, tt.later, p)
+				}
+				if tt.later {
+					based(t, w, second)
+				} else {
+					based(t, w, "origin/release")
+				}
+			})
 		}
 	})
 	t.Run("gemini again", func(t *testing.T) {
@@ -286,6 +361,7 @@ cat "$WORLD/answer"`)
 		if p := prompt(); p == "" || strings.Contains(p, "This is a later read") {
 			t.Fatalf("after a rebase, no read ran or it was told it is a later one:\n%s", p)
 		}
+		based(t, w, "origin/main")
 		must(t, os.Remove(w.dir+"/prompt"))
 		if err := ship(); err != nil || prompt() != "" { // a rebase does not reset the count
 			t.Errorf("a third ship after a rebase read again or refused: %v", err)

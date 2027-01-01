@@ -89,7 +89,9 @@ func askFree(ctx context.Context, p pr, bench map[string]bool) string {
 // claudeReview has a fresh Claude read p's head checked out in dir ("" is
 // this checkout) (Review), on the model p's rating names, and posts what it
 // finds as one review. It says what it posted, with the review's cost and
-// time, one line, or why it posted nothing, and what the read cost.
+// time, one line, or why it posted nothing, and what the read cost. Where the
+// branch's last pre-push read is known here (Ship.review) and p's head holds
+// its commit, it reads what changed since and checks each earlier finding.
 func claudeReview(ctx context.Context, p pr, dir string) (string, float64) {
 	n := strconv.Itoa(p.Number)
 	if by := reviewedBy(p); by != "" {
@@ -100,7 +102,15 @@ func claudeReview(ctx context.Context, p pr, dir string) (string, float64) {
 		return "#" + n + " is rated " + p.level() + ": no review\n", 0
 	}
 	// the diff against p's own base, so a stacked PR is read without its parent
-	rd, err := Review{Base: "origin/" + p.Base, dir: dir, branch: p.Branch}.read(ctx, model)
+	r := Review{Base: "origin/" + p.Base, dir: dir, branch: p.Branch}
+	var st struct {
+		Read string `json:"Read"`
+		Seen []seen `json:"Seen"`
+	}
+	if readJSON(reviewPath(p.Branch, ".answered"), &st) == nil {
+		r = r.after(ctx, st.Read, st.Seen)
+	}
+	rd, err := r.read(ctx, model)
 	if err != nil {
 		return claudeUnread + err.Error() + "; the next sweep, or sdlc review --pr " + n + ", tries again\n", rd.cost
 	}

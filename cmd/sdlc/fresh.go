@@ -275,6 +275,19 @@ func (r Review) post(ctx context.Context, out io.Writer) int {
 	return 0
 }
 
+// after is r as a later read: of what came after the commit read, which an
+// earlier read reached and found earlier by. It is r, a whole read, when read
+// is "" or not an ancestor of HEAD in r.dir, as after a rebase.
+func (r Review) after(ctx context.Context, read string, earlier []seen) Review {
+	if read == "" {
+		return r
+	}
+	if _, err := commandIn(ctx, r.dir, "git", "merge-base", "--is-ancestor", read, "HEAD"); err == nil {
+		r.since, r.earlier = read, earlier
+	}
+	return r
+}
+
 // laterRead is what a read after the branch's first is told: the commit the
 // last read reached and each earlier finding (A later read, in the skill).
 func (r Review) laterRead() string {
@@ -427,9 +440,16 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 }
 
 // consultArgv is the read through dispatch on model: the pre-push job, with
-// prompt as its task and diff what it reads.
+// prompt as its task and diff what it reads. A later read's base is the commit
+// the last read reached, unless nothing changed since: dispatch refuses a base
+// HEAD does not differ from, so it gets r.Base, and its pointers name the diff.
 func (r Review) consultArgv(model, prompt string, diff readDiff) []string {
-	return slices.Concat([]string{consultScript(), "--job", "pre-push", "--agent", claude.name, "--model", model, "--base", r.Base, "--allowed-tools", reviewTools}, diff.pointers(r.Base), []string{prompt})
+	from := cmp.Or(r.since, r.Base)
+	base := from
+	if diff.empty {
+		base = r.Base
+	}
+	return slices.Concat([]string{consultScript(), "--job", "pre-push", "--agent", claude.name, "--model", model, "--base", base, "--allowed-tools", reviewTools}, diff.pointers(from), []string{prompt})
 }
 
 // diff is what this read reads: the commits since an earlier read, else the
