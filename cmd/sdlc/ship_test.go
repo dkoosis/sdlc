@@ -316,7 +316,7 @@ func TestScenarioShipOpensADraft(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			w.write("gh/pr-view-"+bead+"-gate", strings.Replace(string(view), "{", `{"isDraft":true,`, 1))
+			w.write("gh/pr-view-"+bead+"-gate", strings.Replace(string(view), `"headRefOid":"`, `"isDraft":true,"headRefOid":"old`, 1)) // GitHub may lag on the head
 		}
 		before := len(w.calls())
 		readAnswers(w, 0.12, `{"findings":0}`)

@@ -87,7 +87,7 @@ var waitRules = [...]waitRule{
 		return step{stage: stageBuild, do: "put the command on " + p.Unreplayed + "'s Replay line in backticks with bd update " + p.Unreplayed, why: "#" + n + "'s bead " + p.Unreplayed + " names its replay in prose"}
 	}},
 	onDraft: {sweep: "skip", step: func(_ pr, n string, _ bot, _ string) step {
-		return step{stage: stageBuild, do: "finish #" + n + " and mark it ready: gh pr ready " + n, why: "#" + n + " is a draft"}
+		return step{stage: stageBuild, do: "finish #" + n + " if you hold it, and once you have read it mark it ready: gh pr ready " + n, why: "#" + n + " is a draft"}
 	}},
 	onConflicts: {sweep: "fix", step: func(p pr, n string, _ bot, _ string) step {
 		return step{stage: stageBuild, do: "rebase " + p.Branch + " onto main and push #" + n, why: "#" + n + " conflicts with main"}

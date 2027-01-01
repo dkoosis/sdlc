@@ -282,11 +282,11 @@ func shipped(ctx context.Context, branch string, rated pr) string {
 	if err := ghJSON(ctx, &p, "pr", "view", branch, "--json", prFields); err != nil {
 		return said + "next: not read: " + err.Error() + "; run sdlc\n"
 	}
-	if at, _ := command(ctx, "git", "rev-parse", "HEAD"); p.Head != at { // the old head's checks say nothing of this one
-		return said + "next: GitHub does not show the pushed head yet; run sdlc\n"
-	}
 	if p.Draft { // its lead's to release, not the builder's that shipped it
 		return said + fmt.Sprintf("next: none here: #%d is a draft, held until its lead has read it\n", p.Number)
+	}
+	if at, _ := command(ctx, "git", "rev-parse", "HEAD"); p.Head != at { // the old head's checks say nothing of this one
+		return said + "next: GitHub does not show the pushed head yet; run sdlc\n"
 	}
 	if p.Head == rated.Head && rated.Rating != "" {
 		p.Rating = rated.Rating
