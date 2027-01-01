@@ -980,10 +980,10 @@ var ccType = regexp.MustCompile(`^(feat|fix|docs|refactor|test|chore|perf|build|
 func bareTitle(t string) string { return ccType.ReplaceAllString(t, "") }
 
 // builderTook is the builder's run time and cost in a reason, at its end
-// or before a "; " the sweep adds after it: " (6m20s, $0.46)", and its
-// pre-push review's cost when one ran: " (6m20s, $0.46, review $0.12)".
+// or before a "; " the sweep adds after it: " (6m20s, $0.46)", and the
+// total's parts when a paid read ran: " (6m20s, $0.58: build $0.46, reviews $0.12)" (runCost).
 // The run time ends in s, as a Go duration does, so a bare " (128)" stays.
-var builderTook = regexp.MustCompile(` \(\d[\dhmsµ.]*s(, \$\d+\.\d\d)?(, review \$\d+\.\d\d)?\)(;|$)`)
+var builderTook = regexp.MustCompile(` \(\d[\dhmsµ.]*s(, \$\d+\.\d\d(: build \$\d+\.\d\d, reviews \$\d+\.\d\d)?)?\)(;|$)`)
 
 // heldWhy is a held or failed row's reason whole, but for its builder's
 // run time and cost, and with the home directory written ~.

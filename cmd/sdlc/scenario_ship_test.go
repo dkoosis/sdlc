@@ -1514,6 +1514,9 @@ func TestScenarioShipRunsSpecialists(t *testing.T) {
 	if err == nil || !strings.Contains(got, "load returns the read error") {
 		t.Fatalf("the specialist's P2 did not stop the push: %v\n%s", err, got)
 	}
+	if n := len(regexp.MustCompile(`(?m)^review: \$0\.31 \S+, lintbrush:python: 1 findings$`).FindAllString(got, -1)); n != 1 {
+		t.Errorf("want one closing line, with its cost, for the specialist's read, got %d:\n%s", n, got)
+	}
 	ran, _ := os.ReadFile(w.dir + "/specialists")
 	if lines := strings.Split(strings.TrimSpace(string(ran)), "\n"); len(lines) != 1 || !strings.HasPrefix(lines[0], "python ") ||
 		!strings.Contains(lines[0], "--model sonnet") || !strings.Contains(lines[0], "--max-budget-usd 1.00") {

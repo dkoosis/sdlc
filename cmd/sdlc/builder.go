@@ -54,10 +54,42 @@ func claudeArgv(settings, model string, dollars float64, flags ...string) []stri
 // ran is what one headless run did: narrate's reading of it, its cost, and
 // why it failed.
 type ran struct {
-	took, result string
-	cost         float64
-	capped       bool // it reached its cost cap
-	err          error
+	result string
+	took   time.Duration
+	cost   float64
+	capped bool // it reached its cost cap
+	err    error
+}
+
+// runCost is what a bead's runs took and cost: the builder's own spend, and
+// its reviews', which is every model read but the builder's (reviewCost).
+type runCost struct {
+	took           time.Duration
+	build, reviews float64
+}
+
+func (c runCost) total() float64 { return c.build + c.reviews }
+
+// String is c as a sweep's line ends, one total and its two parts when a read
+// was paid for: " (49m12s, $12.91: build $5.05, reviews $7.86)"; "" when
+// it cost nothing. builderTook matches it.
+func (c runCost) String() string {
+	if c.total() == 0 {
+		return ""
+	}
+	said := fmt.Sprintf(" (%s, $%.2f", c.took.Round(time.Second), c.total())
+	if c.reviews > 0 {
+		said += fmt.Sprintf(": build $%.2f, reviews $%.2f", c.build, c.reviews)
+	}
+	return said + ")"
+}
+
+// on is said with c at its end, unless said gives it already.
+func (c runCost) on(said string) string {
+	if strings.Contains(said, c.String()) {
+		return said
+	}
+	return said + c.String()
 }
 
 // runLogged makes log's folder, creates log and runs argv in dir with prompt
@@ -78,7 +110,9 @@ func runLogged(ctx context.Context, dir, log string, argv []string, prompt strin
 		}
 	}
 	var r ran
-	r.took, r.result, r.cost, r.err = headless(ctx, dir, argv, prompt, into, out)
+	start := time.Now() // not the result's duration_ms: each turn after a background task reports only its own
+	r.result, r.cost, r.err = headless(ctx, dir, argv, prompt, into, out)
+	r.took = time.Since(start)
 	r.capped = hitCostCap(log)
 	if r.cost == 0 { // a run that was stopped printed no result; price what it used
 		r.cost = usageCost(log)
@@ -126,11 +160,9 @@ type event struct {
 }
 
 // narrate prints the first line of each thing the builder says, dimmed, as
-// it says it; tool calls are too many to show. It returns how long it ran
-// and what it cost ("" when it printed no result; an unknown cost is left
-// out and counts 0), its answer, and its cost.
-func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64) {
-	start := time.Now() // not duration_ms: each turn after a background task reports only its own
+// it says it; tool calls are too many to show. It returns its answer and what
+// it cost, by its last result; an unknown cost counts 0.
+func narrate(stream io.Reader, out io.Writer) (result string, cost float64) {
 	sc := bufio.NewScanner(stream)
 	sc.Buffer(nil, 64<<20)
 	for sc.Scan() {
@@ -147,16 +179,13 @@ func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64
 		}
 		if e.Type == "result" {
 			result = e.Result
-			took = " (" + time.Since(start).Round(time.Second).String()
 			if e.Cost != nil {
-				took += fmt.Sprintf(", $%.2f", *e.Cost)
 				cost = *e.Cost
 			}
-			took += ")"
 		}
 	}
 	_, _ = io.Copy(io.Discard, stream) // a line too long to scan must not block the builder
-	return took, result, cost
+	return result, cost
 }
 
 // buildPrompt is what a builder is told: one bead, through to its PR, with
@@ -267,25 +296,26 @@ func fixPrompt(p pr, limits string, tests ...statedTest) (doing, prompt string) 
 
 // runBuilder runs the builder in dir with prompt, narrating it to out and
 // logging it to sweepLog(name) as it arrives, so tail -f shows progress, and
-// returns why it failed, its time and cost as a line gives them, and its
-// cost, its reviews' included. One past s.Minutes, or silent
+// returns why it failed, its time and cost in it, and what it took and cost. One past s.Minutes, or silent
 // for s.Silence, is stopped with what it started; at s.Dollars claude stops
 // itself.
-func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt string) (fail, took string, cost float64) {
+func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt string) (fail string, cost runCost) {
 	if why := s.status.limited(); why != "" {
-		return why, "", 0
+		return why, runCost{}
 	}
 	if why := s.overTotal(s.Dollars); why != "" { // a fix starts a builder too; it is not a run
-		return "not started: " + why, "", 0
+		return "not started: " + why, runCost{}
 	}
-	fail, took, r := s.headlessRun(ctx, out, dir, name, prompt)
+	fail, cost, r := s.headlessRun(ctx, out, dir, name, prompt, runCost{})
 	record(r)
-	return fail, took, r.Cost
+	return fail, cost
 }
 
 // headlessRun is runBuilder but for its record, which it returns for the
-// caller to keep: a triage run's outcome is known only after it.
-func (s Sweep) headlessRun(ctx context.Context, out io.Writer, dir, name, prompt string) (fail, took string, r runRecord) {
+// caller to keep: a triage run's outcome is known only after it. The cost it
+// returns, and gives in fail, is the bead's: before, its earlier run's, and
+// its own; the record holds its own.
+func (s Sweep) headlessRun(ctx context.Context, out io.Writer, dir, name, prompt string, before runCost) (fail string, all runCost, r runRecord) {
 	log := sweepLog(name)
 	r = runRecord{name, "done", 0, time.Now().UTC()}
 	limit := time.Duration(s.Minutes * float64(time.Minute))
@@ -293,7 +323,7 @@ func (s Sweep) headlessRun(ctx context.Context, out io.Writer, dir, name, prompt
 	defer cancel()
 	argv, err := s.builder(ctx)
 	if err != nil {
-		return notBuilt + err.Error(), "", r
+		return notBuilt + err.Error(), before, r
 	}
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
@@ -305,38 +335,36 @@ func (s Sweep) headlessRun(ctx context.Context, out io.Writer, dir, name, prompt
 	}
 	if why := s.status.limited(); why != "" { // hit by another builder while this one was set up
 		r.Outcome = "usage"
-		return why, "", r
+		return why, before, r
 	}
 	run, err := runLogged(ctx, dir, log, argv, prompt, out, wrap)
 	if err != nil {
-		return notBuilt + err.Error(), "", r
+		return notBuilt + err.Error(), before, r
 	}
-	took, cost, err := run.took, run.cost, run.err
-	if r := reviewCost(log); r > 0 {
-		cost += r
-		took = strings.Replace(took, ")", fmt.Sprintf(", review $%.2f)", r), 1)
-	}
-	s.status.spend(cost)
-	r.Cost, r.Time = cost, time.Now().UTC()
+	err = run.err
+	own := runCost{run.took, run.cost, reviewCost(log)}
+	all = runCost{before.took + own.took, before.build + own.build, before.reviews + own.reviews}
+	s.status.spend(own.total())
+	r.Cost, r.Time = own.total(), time.Now().UTC()
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		r.Outcome, fail, took = "limit", atLimit+" ("+limitText(limit)+"), see "+log, ""
+		r.Outcome, fail = "limit", atLimit+" ("+limitText(limit)+"), see "+log+all.String()
 	case err != nil && errors.Is(context.Cause(ctx), errSilent):
-		r.Outcome, fail, took = "silent", wentSilent+" ("+s.Silence.String()+"), see "+log, ""
+		r.Outcome, fail = "silent", wentSilent+" ("+s.Silence.String()+"), see "+log+all.String()
 	case err != nil && hitUsageLimit(log) != "":
 		fail = hitUsageLimit(log)
 		s.status.set(func() { s.status.usage = fail })
 		r.Outcome = "usage"
-		return fail, "", r // it holds the builder's last words
+		return fail, all, r // it holds the builder's last words
 	case run.capped:
-		r.Outcome, fail = "cap", fmt.Sprintf("%s ($%.2f), see %s%s", atCap, s.Dollars, log, took)
+		r.Outcome, fail = "cap", fmt.Sprintf("%s ($%.2f, reviews not counted), see %s%s", atCap, s.Dollars, log, all)
 	case err != nil:
-		r.Outcome, fail = "failed", "the builder failed ("+err.Error()+"), see "+log+took
+		r.Outcome, fail = "failed", "the builder failed ("+err.Error()+"), see "+log+all.String()
 	}
 	if fail != "" {
 		fail += lastWords(log)
 	}
-	return fail, took, r
+	return fail, all, r
 }
 
 // heard is a builder's log, and says when the builder printed anything. spawn
@@ -358,9 +386,9 @@ var errSilent = errors.New(wentSilent)
 // stdin, its output to log as it arrives and what it says narrated to out,
 // and returns what narrate read and why it failed: context.DeadlineExceeded
 // when it ran past ctx's deadline and was stopped.
-func headless(ctx context.Context, dir string, argv []string, prompt string, log, out io.Writer) (took, result string, cost float64, err error) {
-	err = spawn(ctx, dir, argv, prompt, log, func(stream io.Reader) { took, result, cost = narrate(stream, out) })
-	return took, result, cost, err
+func headless(ctx context.Context, dir string, argv []string, prompt string, log, out io.Writer) (result string, cost float64, err error) {
+	err = spawn(ctx, dir, argv, prompt, log, func(stream io.Reader) { result, cost = narrate(stream, out) })
+	return result, cost, err
 }
 
 // spawn runs argv in dir with in on its stdin, logs its output and hands its

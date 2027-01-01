@@ -82,7 +82,7 @@ func TestHeadlessStopsAtLimit(t *testing.T) {
 				wallNow = func() time.Time { return time.Now().Add(tt.slept) }
 				defer func() { wallNow = time.Now }()
 			}
-			_, _, _, err := headless(ctx, "", []string{"claude", "-p"}, "", io.Discard, io.Discard)
+			_, _, err := headless(ctx, "", []string{"claude", "-p"}, "", io.Discard, io.Discard)
 			if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 8*time.Second {
 				t.Errorf("got %v after %s", err, time.Since(start))
 			}

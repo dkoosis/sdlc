@@ -179,7 +179,7 @@ func (r Review) specialistRead(ctx context.Context, s specialist, dollars float6
 		"\nThe diff:\n\n" + diff
 	argv := claudeArgv(settings, model, dollars, "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob")
 	return r.readBy(ctx, reader{name: s.seat(), model: model, ext: ".log", argv: argv, in: prompt, answer: func(stream io.Reader) (string, float64, string) {
-		_, result, cost := narrate(stream, io.Discard)
+		result, cost := narrate(stream, io.Discard)
 		return result, cost, ""
 	}})
 }
@@ -201,14 +201,13 @@ func skillSection(skill, heading string) string {
 // reads before it, shared by as many as can finish at dearest, the most one
 // has cost on this PR. claude checks its cap only after a turn, and the first
 // turn, which sends the whole diff, is most of a read's cost: so a read
-// starts only when what is left covers dearest. It returns by seat what each read that ran cost, the
-// findings of each that finished, the section's lines for each that did
+// starts only when what is left covers dearest. It returns each read that ran,
+// its model its seat, the section's lines for each that did
 // not run or finish, and whether one failed. A read that failed refuses
 // nothing.
-func (r Review) specialistReads(ctx context.Context, ss []specialist, done []string, spent, dearest float64) (costs map[string]float64, found map[string][]finding, notes string, failed bool) {
-	costs, found = map[string]float64{}, map[string][]finding{}
+func (r Review) specialistReads(ctx context.Context, ss []specialist, done []string, spent, dearest float64) (ran []reading, notes string, failed bool) {
 	if len(ss) == 0 {
-		return costs, found, "", false
+		return nil, "", false
 	}
 	var said strings.Builder
 	run := ss[:min(len(ss), specialistsMost)] // the cap is taken before done, so a retry runs no specialist it left out
@@ -226,13 +225,12 @@ func (r Review) specialistReads(ctx context.Context, ss []specialist, done []str
 		g, err := r.specialistRead(ctx, s, left/float64(min(fit, len(run)-i)))
 		if failed = failed || err != nil; err != nil {
 			fmt.Fprintf(&said, "%s did not run, so it refused nothing: %s\n", s.seat(), oneLine(err.Error()))
-		} else {
-			found[s.seat()] = g.findings
 		}
 		if err == nil || g.cost > 0 { // a failed read that cost nothing never ran
-			costs[s.seat()] = g.cost
+			g.model = s.seat()
+			ran = append(ran, g)
 		}
 		spent, dearest = spent+g.cost, max(dearest, g.cost)
 	}
-	return costs, found, said.String(), failed
+	return ran, said.String(), failed
 }
