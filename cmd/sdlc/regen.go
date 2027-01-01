@@ -165,18 +165,35 @@ func regenTargets(ctx context.Context, dir string, files []string) (targets []st
 	if len(files) == 0 {
 		return nil, "", nil
 	}
-	raw, err := command(ctx, "git", append([]string{"-C", dir, "check-attr", "-z", regenAttr, "--"}, files...)...)
+	values, err := attrValues(ctx, dir, regenAttr, files)
 	if err != nil {
 		return nil, "", err
 	}
-	// file, attribute and value, each ended by a NUL
-	for f := strings.Split(raw, "\x00"); len(f) > 3; f = f[3:] {
-		switch t := f[2]; {
+	for i, t := range values {
+		switch {
 		case t == "" || t == "unspecified" || t == "set" || t == "unset": // git's words for no value
-			return nil, f[0], nil
+			return nil, files[i], nil
 		case !slices.Contains(targets, t):
 			targets = append(targets, t)
 		}
 	}
 	return targets, "", nil
+}
+
+// attrValues is the value git gives attr for each of files, in their order;
+// git's own words are set, unset and unspecified. The files are named from dir.
+func attrValues(ctx context.Context, dir, attr string, files []string) ([]string, error) {
+	raw, err := command(ctx, "git", append([]string{"-C", dir, "check-attr", "-z", attr, "--"}, files...)...)
+	if err != nil {
+		return nil, err
+	}
+	var values []string
+	// file, attribute and value, each ended by a NUL
+	for f := strings.Split(raw, "\x00"); len(f) > 3; f = f[3:] {
+		values = append(values, f[2])
+	}
+	if len(values) != len(files) {
+		return nil, fmt.Errorf("git check-attr gave %d values for %d files", len(values), len(files))
+	}
+	return values, nil
 }

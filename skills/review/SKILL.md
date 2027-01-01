@@ -22,7 +22,9 @@ repo; use Read for another), `git grep` (use Grep), and `go`, `make` or a repo's
 scripts (`make check` has already run).
 
 1. The diff: `git diff <base>...HEAD`, with the base you are given, or
-   main. `git log <base>..HEAD` says what it means to do.
+   main. When your prompt gives a `git diff` command, run that one in its
+   place: it leaves out the files git marks generated. `git log <base>..HEAD`
+   says what the branch means to do.
 2. The Review section of `AGENTS.md` at the repo root, read from the file,
    when it has one: it says what to check by what changed. The bead whose
    id begins the branch's name holds the acceptance criteria:
@@ -49,9 +51,9 @@ scripts (`make check` has already run).
 ## A later read
 
 When you are told this is a later read, an earlier read judged the branch up
-to the commit you are given. Step 1's diff is `git diff <commit>..HEAD`; skip
-steps 2 and 3. Judge those lines and what they affect, and leave the rest.
-Read each earlier finding's line at HEAD; print it again, with its title, if
+to the commit you are given. Step 1's diff is `git diff <commit>..HEAD`, or the
+command your prompt gives; skip steps 2 and 3. Judge those lines and what they
+affect, and leave the rest. Read each earlier finding's line at HEAD; print it again, with its title, if
 it still holds, because one you do not print in a file the commits touched
 counts as fixed and no longer stops the push. Judge every clause you are given as usual.
 

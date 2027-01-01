@@ -115,14 +115,16 @@ func TestConsultContract(t *testing.T) {
 	// Claude's task is Review.read's whole prompt: the skill's headings and && must survive the envelope
 	const last = "the last clause && its `TestX`."
 	r := Review{Base: "origin/main", branch: "x", clauses: []string{"ship reviews first.", last}}
-	prompt, err := r.prompt(t.Context())
+	marked := readDiff{span: "origin/main...HEAD", leftOut: []string{"gen.go"}}
+	prompt, err := r.prompt(t.Context(), marked)
 	must(t, err)
 	for _, tt := range []struct {
 		argv  []string
 		wants []string
 	}{
 		{[]string{"--job", "pre-push", "--base", "origin/main"}, nil},
-		{r.consultArgv("haiku", prompt)[1:], []string{"## The output", "This skill's references/findings.md:", "The base is origin/main. The branch is x.", "- " + last, "Take every step before you answer"}},
+		{append(append([]string{"--job", "pre-push", "--base", "origin/main"}, marked.pointers("origin/main")...), marked.said()), []string{marked.said(), "Start from the change:\n  " + marked.command() + "\n"}},
+		{r.consultArgv("haiku", prompt, marked)[1:], []string{"Start from the change:\n  " + marked.command() + "\n", "## The output", "This skill's references/findings.md:", "The base is origin/main. The branch is x.", "- " + last, "Take every step before you answer"}},
 	} {
 		cmd := exec.Command(consult, append(tt.argv, "--dry-run")...)
 		cmd.Dir = dir

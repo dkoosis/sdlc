@@ -1284,9 +1284,13 @@ func TestScenarioShipRefusesBadBodyBeforePushing(t *testing.T) {
 func TestScenarioShipPostsClaudeReview(t *testing.T) {
 	const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] ship posts a review. `TestShip`\n"
 	e := marshalOrPanic(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": `{"path":"cmd/x.go","line":2,"severity":"P2","title":"a wrong sum","body":"x"}`})
-	for name, tt := range map[string]struct{ answer, said string }{
-		"findings":     {string(e) + "\n", "review: $0.03 "},
-		"claude fails": {"", "not reviewed by claude: claude failed (exit status 1)"},
+	for name, tt := range map[string]struct {
+		answer, said string
+		marked       bool // the branch also changes a file marked generated
+	}{
+		"findings":      {string(e) + "\n", "review: $0.03 ", false},
+		"a marked file": {string(e) + "\n", "review: $0.03 ", true},
+		"claude fails":  {"", "not reviewed by claude: claude failed (exit status 1)", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -1295,9 +1299,16 @@ func TestScenarioShipPostsClaudeReview(t *testing.T) {
 				w.write("answer", tt.answer)
 			}
 			w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
-			w.script("claude", noPlugins+`cat > /dev/null
+			w.script("claude", noPlugins+`cat > "$WORLD/prompt"
 cat "$WORLD/answer"`)
 			w.git("switch", "-q", "-c", "feat")
+			if tt.marked {
+				w.write("work/.gitattributes", "gen.md linguist-generated\n")
+				w.write("work/gen.md", "made\n")
+				w.write("work/notes.md", "written\n") // no code, so still rated none before the push
+				w.git("add", "-A")
+				w.git("commit", "-q", "-m", "docs")
+			}
 			head := w.git("rev-parse", "HEAD")
 			view := strings.Replace(pull(10, ""), `"additions":10`, `"additions":101`, 1) // medium
 			w.write("gh/pr-view-feat", strings.Replace(view, "{", `{"headRefOid":"`+head+`",`, 1))
@@ -1314,6 +1325,10 @@ cat "$WORLD/answer"`)
 			}
 			if argv, _ := os.ReadFile(w.dir + "/consulted-claude"); !strings.Contains(string(argv), "--agent claude --model opus") || !strings.Contains(string(posted), `"commit_id":"`+head+`"`) || !strings.Contains(string(posted), "a wrong sum") {
 				t.Errorf("not the model the rating names, or not on the head pushed: %s\n%s", argv, posted)
+			}
+			prompt, _ := os.ReadFile(w.dir + "/prompt")
+			if left := strings.Contains(string(prompt), "left out of this review:\n- gen.md\n") && strings.Contains(string(prompt), "...HEAD -- ':(top,exclude,literal)gen.md'\n"); left != tt.marked {
+				t.Errorf("the PR review left out the marked file: %v, want %v:\n%s", left, tt.marked, prompt)
 			}
 		})
 	}
@@ -1544,6 +1559,87 @@ func TestScenarioShipRunsSpecialists(t *testing.T) {
 	if err != nil || !strings.Contains(out, "\nlintbrush:python via cli, on 10 PRs (#7 to #16): 10 findings, 0 addressed (0%), 10 declined") {
 		t.Errorf("--outcomes does not count lintbrush:python as its own reviewer: %v\n%s", err, out)
 	}
+}
+
+// Each reader of a branch leaves out the files git marks linguist-generated:
+// the pre-push review and the second read are told which and given the git
+// diff command that excludes them, a specialist is given the rest of the diff,
+// and a marked file starts no specialist. With every file marked, all is read
+// (sdlc-bjqt, R26).
+func TestScenarioReviewersSkipGenerated(t *testing.T) {
+	reviewed := func(t *testing.T) (w *world, ship func() (string, error), read func(string) string) {
+		t.Helper()
+		w, bead := specialistWorld(t)
+		w.script("claude", strings.Replace(strings.Replace(lintbrushClaude, "\tname=${name%%.*}\n", "\tname=${name%%.*}\n\tprintf '%s' \"$in\" > \"$WORLD/prompt-$name\"\n", 1),
+			"cat \"$WORLD/answer\"", "case \"$in\" in *'The base is origin/main.'*) printf '%s' \"$in\" > \"$WORLD/prompt\";; esac\ncat \"$WORLD/answer\"", 1))
+		w.write("lintbrush/linters/made.md", "---\nname: made\npaths: [\"made/**\"]\n---\n\nYou review it.\n")
+		w.write(fakeConsult+".gemini", "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$WORLD/second\"\necho '{\"findings\":0}'\n")
+		must(t, os.Chmod(w.dir+"/"+fakeConsult+".gemini", 0o755))
+		ship = func() (string, error) {
+			return w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+		}
+		read = func(name string) string { b, _ := os.ReadFile(w.dir + "/" + name); return string(b) }
+		return w, ship, read
+	}
+	commit := func(w *world, files ...string) {
+		for i := 0; i < len(files); i += 2 {
+			w.write("work/"+files[i], files[i+1])
+		}
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", "files")
+	}
+	const specs = " -- ':(top,exclude,literal)made/it'\\''s a.md' ':(top,exclude,literal)made/set.md'"
+	const left = "left out of this review:\n- made/it's a.md\n- made/set.md\n"
+	t.Run("some marked", func(t *testing.T) {
+		w, ship, read := reviewed(t)
+		commit(w, ".gitattributes", "made/* linguist-generated=true\nmade/set.md linguist-generated\n.gitattributes linguist-generated\noff.py -linguist-generated\nno.py linguist-generated=false\n",
+			"made/it's a.md", "MADE-TRUE\n", "made/set.md", "MADE-SET\n", "off.py", "HAND-OFF\n", "no.py", "HAND-FALSE\n")
+		_, _ = ship() // the specialist's P2 stops it
+		const cmd = "git diff origin/main...HEAD" + specs
+		for _, name := range []string{"prompt", "second"} {
+			if p := read(name); !strings.Contains(p, left) || !strings.Contains(p, "\n"+cmd+"\n") {
+				t.Errorf("%s does not name the marked files as left out, or lacks %q:\n%s", name, cmd, p)
+			}
+		}
+		for _, name := range []string{"consulted-claude", "second"} {
+			if _, after, ok := strings.Cut(read(name), "--pointers"); !ok || !strings.HasPrefix(strings.TrimSpace(after), "Start from the change:\n  "+cmd+"\n  git log ") {
+				t.Errorf("%s: dispatch's --pointers does not name the diff less the marked files:\n%s", name, read(name))
+			}
+		}
+		if p := read("second"); strings.Contains(p, "git diff origin/main...HEAD\n") {
+			t.Errorf("the second read is pointed at the unfiltered diff:\n%s", p)
+		}
+		given := w.must(w.work, "sh", "-c", cmd)
+		for name, diff := range map[string]string{"the command given": given, "the specialist's prompt": read("prompt-python")} {
+			if strings.Contains(diff, "MADE-") || !strings.Contains(diff, "+def load()") || !strings.Contains(diff, "+HAND-OFF") || !strings.Contains(diff, "+HAND-FALSE") || !strings.Contains(diff, "b/.gitattributes") {
+				t.Errorf("%s holds a marked file's lines, or lacks another's:\n%s", name, diff)
+			}
+		}
+		if ran := read("specialists"); !strings.HasPrefix(ran, "python ") || strings.Count(ran, "\n") != 1 {
+			t.Errorf("want python alone run, as made's paths match only marked files:\n%s", ran)
+		}
+		first := w.git("rev-parse", "HEAD")
+		commit(w, "made/set.md", "MADE-AGAIN\n", "load.py", "def load():\n    return 1\n")
+		_, _ = ship()
+		if p := read("prompt"); !strings.Contains(p, "\ngit diff "+first+"..HEAD -- ':(top,exclude,literal)made/set.md'\n") {
+			t.Errorf("a later read is not given its own diff less the marked file:\n%s", p)
+		}
+	})
+	t.Run("all marked", func(t *testing.T) {
+		w, ship, read := reviewed(t)
+		w.write("made.attrs", "* linguist-generated\n")
+		w.git("config", "core.attributesFile", w.dir+"/made.attrs")
+		commit(w, "made/set.md", "MADE-SET\n")
+		_, _ = ship()
+		for _, name := range []string{"prompt", "second", "consulted-claude"} {
+			if p := read(name); p == "" || strings.Contains(p, "left out of this review") || strings.Contains(p, "--pointers") {
+				t.Errorf("%s: no read, or one not of the whole diff:\n%s", name, p)
+			}
+		}
+		if p := read("prompt-made"); !strings.Contains(p, "+MADE-SET") || !strings.Contains(p, "+def load()") {
+			t.Errorf("the specialist was not given the whole diff:\n%s", p)
+		}
+	})
 }
 
 // A P3 counts as fixed on its reader's line once a commit after the read
