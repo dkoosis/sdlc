@@ -131,7 +131,12 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	if err := s.checkWords(ctx, out, ts); err != nil { // before simplify's model call and make check
 		return err
 	}
-	cutLine, cutFrom := simplify(ctx, out, root, branch, s.NoCheck)
+	cutLine, cutFrom, paid := simplify(ctx, out, root, branch, s.NoCheck)
+	defer func() { // a ship that stops says what its reads cost too, for the sweep (reviewCost)
+		if err != nil {
+			_ = write(out, paid)
+		}
+	}()
 	// someone edited since the check above; a cut is applied only on a clean tree, so none is on the branch
 	if _, err := command(ctx, "git", "diff", "--quiet", "HEAD"); err != nil && cutFrom == "" {
 		return errEdited
@@ -186,6 +191,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		return errors.New("not shipped: a golden file adds a line its bead does not quote: quote it on the bead for dk's yes, or ship again with --despite '<path>: <line>: <why it stands>'")
 	}
 	section, reviewed, refused := s.review(ctx, branch, clauses, words.String())
+	paid += reviewed
 	if cutLine != "" {
 		section += cutLine + "\n"
 	}
@@ -194,7 +200,6 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	}
 	section += "shipped by dk-sdlc " + version + "\n"
 	if refused {
-		_ = write(out, reviewed)
 		return errors.New("not shipped: fix each in a commit, or ship again with --despite '<finding title or clause>: <why it stands>' for each you decline")
 	}
 	var body string
@@ -252,7 +257,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	if body == "" {
 		p.Body = open[0].Body
 	}
-	said += labelForDK(ctx, branch, p) + reviewed
+	said += labelForDK(ctx, branch, p) + paid
 	switch {
 	case err != nil:
 		said += "not rated: " + err.Error() + "; sdlc merge rates it\n"

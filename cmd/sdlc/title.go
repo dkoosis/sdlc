@@ -222,13 +222,23 @@ func askJSON(ctx context.Context, model, prompt string, v any) (float64, error) 
 	}
 	// a cold read uses no nugs: mnemd's hooks show it none (sdlc-c1g7)
 	argv = slices.Concat([]string{"env", "MNEMD_SHOW=off"}, argv, []string{"--tools", ""})
+	log, err := os.CreateTemp("", "sdlc-ask-")
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = log.Close(); _ = os.Remove(log.Name()) }()
 	var cost float64
 	var answer string
 	// a model with no tools sometimes writes a tool call as its answer: it is
 	// asked once more, told it has none (sdlc health 2026-12-13)
 	for _, p := range []string{prompt, prompt + "\n\n" + noToolsRetry} {
 		var spent float64
-		_, answer, spent, err = headless(ctx, "", argv, p, io.Discard, io.Discard)
+		_, _ = log.Seek(0, io.SeekStart) // the log holds this run alone
+		_ = log.Truncate(0)
+		answer, spent, err = headless(ctx, "", argv, p, log, io.Discard)
+		if err != nil && spent == 0 { // a stopped claude printed no result; price what it used
+			spent = usageCost(log.Name())
+		}
 		cost += spent
 		switch {
 		case errors.Is(err, context.DeadlineExceeded):

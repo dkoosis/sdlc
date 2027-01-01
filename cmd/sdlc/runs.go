@@ -137,7 +137,8 @@ func usageCost(log string) float64 {
 
 // reviewCost is what the reviews ship ran for a builder cost, read from
 // the builder's log: each line of a tool's result that is a whole closing
-// line (reading.String) or a cold read's (readTitle). What the
+// line of a read (reading.String), the simplify step (simplify) or a cold
+// read (readTitle). What the
 // builder says, and a file it reads that quotes one, are not counted.
 func reviewCost(log string) float64 {
 	data, _ := os.ReadFile(log)
@@ -159,13 +160,13 @@ func reviewCost(log string) float64 {
 func reviewSpent(text string) float64 {
 	var sum float64
 	for _, m := range reviewLine.FindAllStringSubmatch(text, -1) {
-		c, _ := strconv.ParseFloat(m[1]+m[2], 64) // one of the two is empty
+		c, _ := strconv.ParseFloat(m[1]+m[2]+m[3], 64) // all but one are empty
 		sum += c
 	}
 	return sum
 }
 
-var reviewLine = regexp.MustCompile(`(?m)^(?:review: \$([0-9]+\.[0-9]{2}) \S+, \S+: [0-9]+ findings(?:, posted on #[0-9]+)?|cold read: \$([0-9]+\.[0-9]{2}), \S+: .*)$`)
+var reviewLine = regexp.MustCompile(`(?m)^(?:review: \$([0-9]+\.[0-9]{2})(?: \S+)?, .+: (?:[0-9]+ findings(?:, posted on #[0-9]+)?|did not finish|not posted)|simplify: \$([0-9]+\.[0-9]{2}) \S+, \S+: .+|cold read: \$([0-9]+\.[0-9]{2}), \S+: .*)$`)
 
 // outcomeRescued is the runs file's record of a rescue: a step a person or
 // session took to get a bead the sweep started to merge (sdlc-4o2t.4).

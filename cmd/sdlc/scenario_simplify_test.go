@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -49,6 +50,9 @@ esac`)
 		}
 		if b := body(w); !strings.Contains(b, "## Pre-push review\n") || !strings.Contains(b, "\nsimplify opus, $0.41: cut 37 of 40 added lines\n") {
 			t.Errorf("the Pre-push review section lacks the simplify line:\n%s", b)
+		}
+		if !regexp.MustCompile(`(?m)^simplify: \$0\.41 \S+, opus: cut 37 lines$`).MatchString(got) {
+			t.Errorf("no closing line gives the run's cost:\n%s", got)
 		}
 		if argv, _ := os.ReadFile(w.dir + "/simplify-argv"); !strings.Contains(string(argv), "--model opus") || !strings.Contains(string(argv), "--max-budget-usd 1.00") {
 			t.Errorf("the simplify claude is not opus capped at $1: %s", argv)
@@ -184,10 +188,14 @@ esac`)
 		}
 	})
 	t.Run("a claude that exits 1 leaves the branch as it was", func(t *testing.T) {
-		w := cutWorld(t, 40, "true", helperless+`; echo x > cmd/y.go; echo mine > "$WORLD/work/mine.txt"; exit 1`)
+		w := cutWorld(t, 40, "true", helperless+`; echo x > cmd/y.go; echo mine > "$WORLD/work/mine.txt"; echo '{"type":"result","total_cost_usd":0.2}'; exit 1`)
 		head := w.git("rev-parse", "HEAD")
-		if got, err := w.sdlc("Ships slim.\n", "ship", "--closes", "none", "--title", "feat: ship slims"); err != nil {
+		got, err := w.sdlc("Ships slim.\n", "ship", "--closes", "none", "--title", "feat: ship slims")
+		if err != nil {
 			t.Fatalf("%v\n%s", err, got)
+		}
+		if !regexp.MustCompile(`(?m)^simplify: \$0\.20 \S+, opus: did not finish$`).MatchString(got) {
+			t.Errorf("no closing line gives what the failed run cost:\n%s", got)
 		}
 		if _, err := os.Stat(w.work + "/cmd/y.go"); w.git("rev-parse", "HEAD") != head || w.git("status", "--porcelain", "--untracked-files=no") != "" || err == nil {
 			t.Error("a failed simplify run changed the branch")

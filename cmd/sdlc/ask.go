@@ -71,8 +71,12 @@ func askFree(ctx context.Context, p pr, bench map[string]bool) string {
 		return ""
 	case b.name == claude.name:
 		var said string
+		var cost float64
 		if !bench[b.name] { // a spent week: its read would only fail
-			said, _ = claudeReview(ctx, p, "") // its line carries the cost, for a sweep's builder (reviewCost)
+			said, cost = claudeReview(ctx, p, "") // its line carries the cost, for a sweep's builder (reviewCost)
+		}
+		if cost > 0 && !reviewLine.MatchString(said) {
+			said += fmt.Sprintf("review: $%.2f, %s: not posted\n", cost, claude.name)
 		}
 		return said
 	}

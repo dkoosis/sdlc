@@ -474,6 +474,43 @@ const capped = `printf '%s\n' '{"type":"assistant","message":{"content":[{"type"
 exit 1
 `
 
+// reviewed is a fake claude's tool result that holds the closing line of a
+// review sdlc ship ran for it.
+const reviewed = `echo '{"type":"user","message":{"content":[{"type":"tool_result","content":"review: $3.00 2m0s, opus: 0 findings"}]}}'
+`
+
+// A bead's line gives one total of its builder and every model read run for
+// it, then the two parts; another PR's body in the log adds nothing, and a
+// bead with no paid read has the one cost (sdlc-z5y1).
+func TestScenarioSweepTotalsABead(t *testing.T) {
+	result := func(text string) string {
+		return string(marshalOrPanic(map[string]any{"type": "user", "message": map[string]any{"content": []any{map[string]any{"type": "tool_result", "content": text}}}})) + "\n"
+	}
+	reads := result("cold read: $0.06, fable: not flagged") +
+		result("simplify: $1.63 3m2s, opus: cut 12 lines\nreview: $0.50 2m0s, gemini: 1 findings\nreview: $0.81 1m4s, lintbrush:dbt: 0 findings\nreview: $4.92 5m0s, opus: 0 findings")
+	otherPR := result("## Pre-push review\n\ngemini, $0.50: 1 findings, 0 fixed, 0 declined, via cli\nsimplify opus, $0.51: cut 3 of 40 added lines")
+	for name, tt := range map[string]struct{ log, want string }{
+		"every read":             {reads, `s, \$12\.97: build \$5\.05, reviews \$7\.92\)`},
+		"and another PR's body":  {reads + otherPR, `s, \$12\.97: build \$5\.05, reviews \$7\.92\)`},
+		"no paid read":           {"", `s, \$5\.05\)`},
+		"only another PR's body": {otherPR, `s, \$5\.05\)`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.write("gh/pr-list-built", `[{"number":8,"state":"OPEN","headRefName":"`+bead+`-it"}]`)
+			w.write("gh/pr-view-8", pull(8, ""))
+			w.write("log", tt.log+`{"type":"result","subtype":"success","total_cost_usd":5.05}`+"\n")
+			w.script("claude", noPlugins+`cp "$WORLD/gh/pr-list-built" "$WORLD/gh/pr-list-open"; cp "$WORLD/gh/pr-list-built" "$WORLD/gh/pr-list-all"
+cat "$WORLD/log"`)
+			got, err := w.sdlc("", "sweep")
+			if err != nil || !regexp.MustCompile(`(?m)`+bead+` Build it: opus: shipped as #8 \([0-9ms]+`+tt.want+`$`).MatchString(got) {
+				t.Errorf("want the bead's line to end %s: %v\n%s", tt.want, err, got)
+			}
+		})
+	}
+}
+
 // A builder that ends with committed work, no PR and most of its cap spent,
 // stopped by the cap or not, gets one run told only to check and ship the
 // branch, capped at $2 or --dollars and counted under --total-dollars. A
@@ -500,15 +537,21 @@ printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"
 		notes         []string // on the bead
 	}{
 		"stopped by its cap": {"echo x >> main.go\n" + capped, ships, nil, "2.00",
-			[]string{": opus: shipped as #8 (", "$1.50)"}, []string{noted}},
+			[]string{": opus: shipped as #8 (", "s, $6.30)\n"}, []string{noted}},
+		"stopped by its cap after a review": {"echo x >> main.go\n" + reviewed + capped, reviewed + ships, nil, "2.00",
+			[]string{": opus: shipped as #8 (", "s, $12.30: build $6.30, reviews $6.00)\n"}, []string{noted}},
+		"stopped by its cap after a review, little committed": {reviewed + capped, ships, nil, "",
+			[]string{": opus: stopped at its cost cap ($5.00, reviews not counted), see ", ".log (", "s, $7.80: build $4.80, reviews $3.00); it last said: Tests pass."}, nil},
+		"reviews cost more than half its cap, its build less": {commits + reviewed + strings.Replace(done, "4.74", "2.5", 1), ships, nil, "",
+			[]string{": opus: no PR opened, see ", "s, $5.50: build $2.50, reviews $3.00)\n"}, nil},
 		"near its cap, --dollars under 2": {commits + strings.Replace(done, "4.74", "1.4", 1), ships, []string{"--dollars", "1.5"}, "1.50",
 			[]string{": opus: shipped as #8 ("}, nil},
 		"stopped by its cap, not shipped": {"echo x >> main.go\n" + capped, noPR, nil, "2.00",
-			[]string{": opus: stopped at its cost cap ($5.00), see ", "; its ship run failed: it opened no PR, see ", "A clause is not met."}, []string{noted, failed}},
+			[]string{": opus: stopped at its cost cap ($5.00, reviews not counted), see ", "; its ship run failed: it opened no PR, see ", "A clause is not met. (", "s, $6.30)"}, []string{noted, failed}},
 		"the ship run stopped by its cap": {commits + done, "echo half >> main.go\n" + capped, nil, "2.00",
-			[]string{"; its ship run failed: stopped at its cost cap ($2.00), see "}, []string{failed}},
+			[]string{"; its ship run failed: stopped at its cost cap ($2.00, reviews not counted), see "}, []string{failed}},
 		"the ship run stopped by its cap once its PR opened": {commits + done, strings.SplitAfter(ships, "pr-list-all\"\n")[0] + capped, nil, "2.00",
-			[]string{": opus: shipped as #8; its ship run stopped at its cost cap ($2.00), see "}, nil},
+			[]string{": opus: shipped as #8; its ship run stopped at its cost cap ($2.00, reviews not counted), see "}, nil},
 		"its cost counts under --total-dollars": {commits + done, ships, []string{"--total-dollars", "11"}, "2.00",
 			[]string{"shipped as #8", "no bead built: $4.76 left under --total-dollars, less than one builder's $5.00 cap"}, nil},
 		"too little left under --total-dollars": {commits + done, ships, []string{"--total-dollars", "6"}, "",

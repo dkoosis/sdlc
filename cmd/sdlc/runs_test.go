@@ -12,16 +12,36 @@ import (
 // printed, each closing line once; the builder quoting one is not, nor a
 // source file it reads that quotes one.
 func TestReviewCost(t *testing.T) {
-	log := filepath.Join(t.TempDir(), "log")
-	lines := []string{
-		`{"type":"user","message":{"content":[{"type":"tool_result","content":"P1 a.go:2 t\n  b\nreview: $0.12 1m2s, sonnet: 1 findings\nsdlc: not shipped"}]}}`,
-		`{"type":"assistant","message":{"content":[{"type":"text","text":"The review said review: $0.12 1m2s, so I fix it."}]}}`,
-		`{"type":"user","message":{"content":[{"type":"tool_result","content":[{"type":"text","text":"cold read: $0.05, fable: not flagged\nreview: $0.30 2m0s, sonnet: 0 findings\nreview: $0.10 5s, haiku: 2 findings, posted on #9\nnot posted, claude's review: HTTP 502\nreview: $0.20, posted nothing\nhttps://github.com/o/r/pull/9"}]}]}}`,
-		`{"type":"user","message":{"content":[{"type":"tool_result","content":"  82\t// form, review: $0.12 1m2s, which the sweep finds\ncmd/sdlc/fresh.go:83:// review: $0.12 1m2s, sonnet: 1 findings"}]}}`,
-	}
-	must(t, os.WriteFile(log, []byte(strings.Join(lines, "\n")+"\n"), 0o644))
-	if got := strconv.FormatFloat(reviewCost(log), 'f', 2, 64); got != "0.57" {
-		t.Errorf("got $%s, want $0.57", got)
+	for name, tt := range map[string]struct{ typ, text, want string }{
+		"claude's review":        {"user", "P1 a.go:2 t\n  b\nreview: $0.12 1m2s, sonnet: 1 findings\nsdlc: not shipped", "0.12"},
+		"second reader":          {"user", "review: $0.50 2m0s, second-reader: 0 findings", "0.50"},
+		"specialist":             {"user", "review: $0.81 1m4s, lintbrush:dbt: 0 findings", "0.81"},
+		"simplify":               {"user", "simplify: $0.55 3m2s, opus: cut 12 lines\nsimplify: opus reads the 40 code lines the branch adds", "0.55"},
+		"simplify stopped":       {"user", "simplify: $0.40 10m0s, opus: did not finish", "0.40"},
+		"a read that failed":     {"user", "not reviewed: stopped at the time limit (10m0s), see x.log\nreview: $0.30 10m0s, opus: did not finish", "0.30"},
+		"a PR's review":          {"user", "review: $0.10 5s, haiku: 2 findings, posted on #9\nhttps://github.com/o/r/pull/9", "0.10"},
+		"a PR's review unposted": {"user", "not posted, claude's review: HTTP 502\nreview: $0.20, claude: not posted\nreview: $0.20, posted nothing", "0.20"},
+		"cold read":              {"user", "cold read: $0.05, fable: not flagged", "0.05"},
+		"several":                {"user", "simplify: $0.55 3m2s, opus: cut 12 lines\nreview: $0.50 2m0s, gemini: 0 findings\nreview: $0.30 2m0s, sonnet: 0 findings", "1.35"},
+		"what the builder says":  {"assistant", "review: $0.12 1m2s, sonnet: 1 findings", "0.00"},
+		"a file that quotes one": {"user", "  82\t// form, review: $0.12 1m2s, which the sweep finds\ncmd/sdlc/fresh.go:83:// review: $0.12 1m2s, sonnet: 1 findings", "0.00"},
+		"a PR's body":            {"user", "gemini, $0.50: 2 findings, 0 fixed, 0 declined, via cli\nsimplify opus, $0.51: cut 3 of 40 added lines", "0.00"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			log := filepath.Join(t.TempDir(), "log")
+			// a tool's result is a string or a list of parts
+			for _, content := range []any{tt.text, []map[string]any{{"type": "text", "text": tt.text}}} {
+				part := map[string]any{"type": "tool_result", "content": content}
+				if tt.typ == "assistant" {
+					part = map[string]any{"type": "text", "text": tt.text}
+				}
+				line := marshalOrPanic(map[string]any{"type": tt.typ, "message": map[string]any{"content": []any{part}}})
+				must(t, os.WriteFile(log, append(line, '\n'), 0o644))
+				if got := strconv.FormatFloat(reviewCost(log), 'f', 2, 64); got != tt.want {
+					t.Errorf("%s: got $%s, want $%s", line, got, tt.want)
+				}
+			}
+		})
 	}
 }
 
