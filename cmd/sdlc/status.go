@@ -722,7 +722,7 @@ func uncheckedCuts(all []bead) []string {
 	var out []string
 	for i := range all {
 		b := all[i]
-		if !needsDK(b) || b.Status == statusClosed {
+		if !needsDK(b) || b.Status == statusClosed || slices.Contains(b.Labels, objectionLabel) { // an objection's title holds its check's name, and recommends nothing
 			continue
 		}
 		_, rec, _ := strings.Cut(strings.ToLower(b.Description), "recommend")
