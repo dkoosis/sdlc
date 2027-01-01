@@ -244,8 +244,8 @@ func TestJobHostContract(t *testing.T) {
 	if !strings.HasSuffix(j.plist, label+".plist") || j.exit == "" || j.stderr == "" {
 		t.Errorf("read %+v from:\n%s", j, raw)
 	}
-	if p := jobPeriod(ctx, j.plist); p != 15*time.Minute && p != 168*time.Hour { // 15m once install.sh has loaded the one job, 168h before
-		t.Errorf("period %v from %s, want 15m or 168h", p, j.plist)
+	if p := jobPeriod(ctx, j.plist); p <= 0 { // how often it runs is this Mac's setting, which dk changes
+		t.Errorf("no period read from %s", j.plist)
 	}
 }
 
