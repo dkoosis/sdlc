@@ -1008,7 +1008,7 @@ func prefixes(ctx context.Context, dirs []string) map[string]string {
 	found := make([]string, len(dirs))
 	var wg sync.WaitGroup
 	for i, dir := range dirs {
-		wg.Go(func() { found[i] = issuePrefix(ctx, dir) })
+		wg.Go(func() { found[i], _ = issuePrefix(ctx, dir) })
 	}
 	wg.Wait()
 	homes := map[string]string{}

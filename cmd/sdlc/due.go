@@ -256,9 +256,9 @@ func owedIn(ctx context.Context, dir string, now time.Time) ([]owed, string) {
 		return found, name + " · stalled beads not read: GitHub did not answer"
 	}
 	// a bead of this repo can ship from another, by a Closes line (sdlc-qzd0)
-	elsewhere, err := searchElsewhereIn(ghCtx, dir, "is:open")
+	elsewhere, err := searchElsewhereIn(ctx, dir, "is:open", sourceWait)
 	if err != nil {
-		return found, name + " · stalled beads not read: GitHub did not answer"
+		return found, name + " · stalled beads not read: " + err.Error()
 	}
 	var left []owed
 	for i := range quiet {

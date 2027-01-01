@@ -18,7 +18,7 @@ func TestIssuePrefixReadsConfigFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", t.TempDir()) // no bd to ask
-	if got := issuePrefix(context.Background(), dir); got != "mn" {
-		t.Errorf("issuePrefix = %q, want mn", got)
+	if got, err := issuePrefix(context.Background(), dir); got != "mn" || err != nil {
+		t.Errorf("issuePrefix = %q, %v; want mn", got, err)
 	}
 }

@@ -113,8 +113,9 @@ func TestMergedForContract(t *testing.T) {
 	}
 }
 
-// The sweep's merged list and its search of other repos each have all of
-// mergedWait: a list that takes most of it leaves the search its own time, and
+// The sweep's merged list, its search of other repos and the bd lookup before
+// that search each have all of mergedWait, and a stop line says which of bd
+// and GitHub did not answer (sdlc-5jww): a list that takes most of it leaves the search its own time, and
 // a read that runs out still stops the build, named, though the other answered
 // (sdlc-da2v). It calls closeMergedBeads, not run(), as only the variable
 // shortens the wait. The gh here is an injected delay; TestBeadPRContract
@@ -123,11 +124,14 @@ func TestMergedReadsEachHaveTheirOwnWait(t *testing.T) {
 	for name, tt := range map[string]struct {
 		wait         time.Duration
 		list, search string // seconds each takes
+		prefix       string // seconds bd takes to give the issue prefix
 		want         string // "" for a read that succeeds
 	}{
-		"a slow list, then the search": {5 * time.Second, "3", "3", ""},
-		"a list that never answers":    {2 * time.Second, "20", "0", "merged PRs unavailable, so a bead they closed may still show open: no answer in 2s"},
-		"a search that never answers":  {2 * time.Second, "0", "20", "merged PRs in other repos unavailable, so a bead they closed may still show open: no answer in 2s"},
+		"a slow list, then the search": {5 * time.Second, "3", "3", "0", ""},
+		"a list that never answers":    {2 * time.Second, "20", "0", "0", "merged PRs unavailable, so a bead they closed may still show open: GitHub: no answer in 2s"},
+		"a search that never answers":  {2 * time.Second, "0", "20", "0", "merged PRs in other repos unavailable, so a bead they closed may still show open: GitHub: no answer in 2s"},
+		"a slow bd, then the search":   {5 * time.Second, "0", "3", "3", ""},
+		"a bd that never answers":      {2 * time.Second, "0", "0", "20", "merged PRs in other repos unavailable, so a bead they closed may still show open: bd config get issue_prefix: no answer in 2s"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			shorten(t, &mergedWait, tt.wait)
@@ -136,7 +140,7 @@ func TestMergedReadsEachHaveTheirOwnWait(t *testing.T) {
 			t.Cleanup(func() { ghRetries = retries })
 			bin := t.TempDir()
 			must(t, linkFake(bin, "gh", `case "$1 $2" in "pr list") s=`+tt.list+`;; *) s=`+tt.search+`;; esac; [ $s = 20 ] && exec sleep 20; sleep $s; echo '[]'`))
-			must(t, linkFake(bin, "bd", `echo '[]'`))
+			must(t, linkFake(bin, "bd", `[ "$1" = config ] && { [ `+tt.prefix+` = 20 ] && exec sleep 20; sleep `+tt.prefix+`; }; echo '[]'`))
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			t.Chdir(t.TempDir())
 			_, _, err := closeMergedBeads(t.Context(), "")

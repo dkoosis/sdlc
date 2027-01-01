@@ -287,14 +287,12 @@ func searchPRsIn[T any](ctx context.Context, dir, q, fields string) ([]T, error)
 // built beads already in review elsewhere (sdlc-khxw). With an error it
 // still gives the PRs that one of its two searches found.
 func elsewherePRs(ctx context.Context, wait time.Duration) ([]pr, error) {
-	gh, cancel := within(ctx, wait)
-	defer cancel()
-	prs, err := searchElsewhereIn(gh, "", "is:open")
+	prs, err := searchElsewhereIn(ctx, "", "is:open", wait)
 	for i := range prs {
 		prs[i].State = prOpen
 	}
 	if err != nil {
-		return prs, errors.New("PRs in other repos unavailable: " + why(gh, err))
+		return prs, fmt.Errorf("PRs in other repos unavailable: %w", err)
 	}
 	return prs, nil
 }
@@ -303,13 +301,17 @@ func elsewherePRs(ctx context.Context, wait time.Duration) ([]pr, error) {
 // from .beads/config.yaml, where bd keeps it, because a bd call waits on the
 // beads database's lock behind every other bd call of a sweep and took 9s
 // of the 3s sourceWait, so the read of other repos' PRs never got to ask
-// GitHub. When the file has none, bd says.
-func issuePrefix(ctx context.Context, dir string) string {
+// GitHub. When the file has none, bd says. The error is only for a bd that
+// gave no answer in ctx's time; one that fails otherwise gives no prefix.
+func issuePrefix(ctx context.Context, dir string) (string, error) {
 	if v := configPrefix(dir); v != "" {
-		return v
+		return v, nil
 	}
-	prefix, _ := commandIn(ctx, dir, "bd", "config", "get", "issue_prefix")
-	return prefix
+	prefix, err := commandIn(ctx, dir, "bd", "config", "get", "issue_prefix")
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return "", errors.New("bd config get issue_prefix: " + why(ctx, err))
+	}
+	return prefix, nil
 }
 
 // configPrefix is the bead prefix the .beads/config.yaml of the repo at dir
@@ -333,15 +335,25 @@ func configPrefix(dir string) string {
 // close a bead of that repo's prefix, every page: the owner's repos merge
 // hundreds of PRs in 14 days, and few close the repo's beads. With no
 // prefix read, it is those closing any bead. GitHub's search has no "or"
-// across the two, so they are two searches, run side by side.
-func searchElsewhereIn(ctx context.Context, dir, state string) ([]pr, error) {
+// across the two, so they are two searches, run side by side. The prefix's
+// bd lookup and GitHub each have all of wait, and the error says which of the
+// two did not answer (sdlc-5jww).
+func searchElsewhereIn(ctx context.Context, dir, state string, wait time.Duration) ([]pr, error) {
+	bd, cancelBD := within(ctx, wait)
+	defer cancelBD()
+	prefix, err := issuePrefix(bd, dir)
+	if err != nil {
+		return nil, err
+	}
+	gh, cancel := withinGitHub(ctx, wait)
+	defer cancel()
 	closing := `"Closes:"`
-	if prefix := issuePrefix(ctx, dir); prefix != "" {
+	if prefix != "" {
 		closing = `"Closes: ` + prefix + `-"`
 	}
 	search := func(where string) ([]pr, error) {
 		// the fields a Closes line, prFor and busyEpics read
-		return searchPRsIn[pr](ctx, dir, `is:pr `+state+` `+where+` `+closing, "number isDraft title body url headRefName headRefOid baseRefName mergedAt")
+		return searchPRsIn[pr](gh, dir, `is:pr `+state+` `+where+` `+closing, "number isDraft title body url headRefName headRefOid baseRefName mergedAt")
 	}
 	var foreign []pr
 	var ferr error
@@ -354,7 +366,10 @@ func searchElsewhereIn(ctx context.Context, dir, state string) ([]pr, error) {
 	for i := range prs {
 		prs[i].Elsewhere, prs[i].Foreign = true, i >= own
 	}
-	return prs, cmp.Or(err, ferr)
+	if err = cmp.Or(err, ferr); err != nil {
+		return prs, errors.New(why(gh, err))
+	}
+	return prs, nil
 }
 
 // readThreads reads the review threads of the PR the banner would name to
@@ -478,14 +493,12 @@ func mergedPRs(ctx context.Context, wait time.Duration) ([]pr, string) {
 	wg.Go(func() {
 		// a bead of this repo shipped from another closes when that PR merges
 		// on GitHub, where nothing closes it (sdlc-qzd0)
-		gh, cancel := within(ctx, wait)
-		defer cancel()
 		var err error
-		if elsewhere, err = searchElsewhereIn(gh, "", "is:merged "+since); err != nil {
-			elsewhereNote = "merged PRs in other repos unavailable, so a bead they closed may still show open: " + why(gh, err)
+		if elsewhere, err = searchElsewhereIn(ctx, "", "is:merged "+since, wait); err != nil {
+			elsewhereNote = "merged PRs in other repos unavailable, so a bead they closed may still show open: " + err.Error()
 		}
 	})
-	gh, cancel := within(ctx, wait)
+	gh, cancel := withinGitHub(ctx, wait)
 	defer cancel()
 	// 1000 is the most a GitHub search returns
 	err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--search", since, "--limit", "1000", "--json", "number,body,baseRefName,mergedAt,headRefName,headRefOid")
@@ -519,6 +532,12 @@ type mergedPR struct {
 // wait.
 func within(ctx context.Context, wait time.Duration) (context.Context, context.CancelFunc) {
 	return context.WithTimeoutCause(ctx, wait, errors.New("no answer in "+wait.String()))
+}
+
+// withinGitHub is within for a read of GitHub, and why then says it was
+// GitHub that did not answer.
+func withinGitHub(ctx context.Context, wait time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeoutCause(ctx, wait, errors.New("GitHub: no answer in "+wait.String()))
 }
 
 // mergedFindings is one line for each PR merged in the 14 days before now
