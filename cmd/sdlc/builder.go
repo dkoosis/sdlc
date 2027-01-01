@@ -110,7 +110,7 @@ func sdlcOnly(ctx context.Context, also ...string) (string, error) {
 
 // triageTools is what a triage run may use: read anything, change beads,
 // and read git and GitHub; Edit, Write and git push are denied besides.
-var triageTools = []string{"Read", "Grep", "Glob", "Bash(bd:*)", "Bash(sdlc status:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git diff:*)", "Bash(git status:*)", "Bash(gh pr view:*)"}
+var triageTools = []string{"Read", "Grep", "Glob", "Bash(bd:*)", "Bash(sdlc status:*)", "Bash(sdlc object:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git diff:*)", "Bash(git status:*)", "Bash(gh pr view:*)"}
 
 // event is a line of the builder's output: an assistant event carries what
 // it says between tool calls, and the last, the result, its answer and
@@ -188,6 +188,7 @@ func buildPrompt(b bead, stopped, terms, limits string, tests ...statedTest) str
 		"5. If it has no code left to write and waits only on an action outside this repo, such as a vault pass or dk's tick, build nothing; defer it to the day that action is due, so no builder is launched on it before then: bd defer " + b.ID + " --until <YYYY-MM-DD> --reason \"<what it waits on>\". A claim in the reason that something does not exist follows step 4's rule.\n" +
 		followUpStep(b.ID) +
 		faultStep(b.ID) +
+		objectStep(b.ID) +
 		"Leave no uncommitted changes.\n" + terms
 }
 
@@ -235,6 +236,7 @@ func shipPrompt(b bead, limits string, tests ...statedTest) string {
 		"1. Read the bead and its comments, bd show " + b.ID + ", and the work, git diff origin/main...HEAD. Build nothing new. If the work does not meet the acceptance criteria, or waits on a decision from dk, ship nothing: say in your last message what is missing, and stop.\n" +
 		"2. Write the PR's title and body with /sdlc:ship, and open the PR with the body on stdin: sdlc ship --closes " + b.ID + " --title '<title>'. The work is committed, so --commit is only for a fix you stage. Run no test but those of a fix (" + testRun(tests) + "). Do not merge the PR. " + shipGate + "\n" +
 		faultStep(b.ID) +
+		objectStep(b.ID) +
 		"Leave no uncommitted changes."
 }
 
@@ -247,7 +249,7 @@ func fixPrompt(p pr, limits string, tests ...statedTest) (doing, prompt string) 
 	n := strconv.Itoa(p.Number)
 	title := strings.ReplaceAll(p.Title, "'", `'\''`)
 	checkedOut := " (" + p.Title + "). Its branch, " + p.Branch + ", is checked out. No one is watching, so ask no questions.\n" + limits
-	tail := " Do not merge the PR. " + shipGate + "\nLeave no uncommitted changes."
+	tail := " Do not merge the PR. " + shipGate + "\n" + objectStep("PR #"+n) + "Leave no uncommitted changes."
 	switch {
 	case p.Mergeable == conflicting:
 		return "rebasing it onto main", "Rebase PR #" + n + checkedOut +
@@ -713,5 +715,6 @@ func checkPrompt(e bead) string {
 		"4. If every criterion is met, look for proof that what the epic built has run for real at least once since its merge: its own record after the merge, such as a log or ledger row, a file it wrote, a report line or a hook firing in a transcript; work run on demand, such as a CLI verb or a skill, counts once a real use, not a test, shows in such a record. Name who or what reads its output: a person (dk, Bruce, Trixi) or a program (a report, a hook, another phase). \"Nothing reads it\" or \"it landed nothing\" is a reason to ask why, never by itself to close or cut.\n" +
 		"   If it has run: when SPEC.md does not hold the epic's requirements yet, open them as a PR to SPEC.md, worded as the epic words them, written and opened with /sdlc:ship; then close it, its note naming the record that shows it ran and who or what reads its output: bd close " + e.ID + " --reason \"…\".\n" +
 		"   If it has not run: leave it open with one dated comment, the day the check should run again: bd comments add " + e.ID + " \"" + keptPrefix + "<YYYY-MM-DD>: <what has not run, and when it will>\".\n" +
+		objectStep(e.ID) +
 		"Leave no uncommitted changes."
 }

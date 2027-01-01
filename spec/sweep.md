@@ -48,6 +48,12 @@ So that: "dk's attention": dk never rebases a builder's PR.
 
 So that: "lands as meant": a builder in a non-Go repo runs that repo's tests while it works, not a `go test` that cannot run there. Check: `TestBuildPrompt` and a fix-prompt test, with and without a Tests section.
 
+**R103.** (adds) `sdlc object '<check>' --on <bead or PR> --why '<reason>'` MUST record that a check, gate or rule does not fit the case at hand, as a comment on the check's one open bead in the repo, labelled `needs-dk` and `objection`, which it files when there is none and whose title holds the count. The sweep's prompts and Bruce's skill MUST say when to use it, that the work goes on after it, and that a check whose breach cannot be undone (secrets, real rows in git, sharing, deleting) is not open to it. It lifts no refusal, and nothing MUST wait on an objection or check that one was filed (source: dk: the bead sdlc-1j1x; the wording: mine).
+
+So that: "lands as meant": an agent neither stops at a check that does not fit nor satisfies it on paper, and dk sees which checks are paperwork.
+
+Check: `sdlc status` lists the objection bead as waiting on dk while the work it came from goes on; `TestScenarioObject` and `TestPromptsSayWhenToObject`.
+
 **R50.** `sdlc sweep <id>`, given an epic's id, MUST give its steps only to that epic's beads and their PRs, the epic's own check included, and stop when none is left; given a bead's id, only to that bead and its PR. Without an id it MUST work as R18 says. A sweep of one epic stopped and started again MUST NOT build a second time a bead it already shipped (source: dk: 406cd527bb93; dk: 171d5ed9fac0).
 
 So that: "dk's attention": dk hands over an epic, not each bead.

@@ -53,6 +53,12 @@ happening" runs Status alone.
    alert until dk named an owner for each feed. One placeholder owner lets
    the alert ship and a name can replace it any day, so Bruce sets the
    placeholder and asks nothing.
+   Leave each bead labelled `objection` open for dk: agents filed on it that
+   a check did not fit their case. When a check, gate or rule does not fit
+   yours, say so too, rather than satisfy it on paper:
+   `sdlc object '<the check, as it names itself>' --on <bead or PR> --why '<why>'`,
+   then go on as the goal directs. Obey a check whose breach cannot be
+   undone: secrets, real rows in git, sharing, deleting.
    Ask every question that is dk's at once, each as a needs-dk bead under
    the bead it holds, with the options and your recommendation:
    `bd create "<question>" --parent <bead> --labels needs-dk --description "<options; I recommend …>"`.
