@@ -2802,33 +2802,43 @@ func ciOnPRs(ctx context.Context) bool {
 }
 
 // onEveryPR says whether workflow b has a pull_request trigger, as a name
-// in on's list or a key under on with no paths or paths-ignore filter
-// beneath it. A filter on another trigger, as push, does not count.
+// in on's list or a key under on with no filter beneath it that leaves out a
+// PR to main or a push to one. A filter on another trigger, as push, does not
+// count. One written inline, as {paths: …}, is not read: it counts as a filter.
 func onEveryPR(b []byte) bool {
 	lines := strings.Split(string(b), "\n")
 	for i, l := range lines {
-		if onList.MatchString(l) {
+		if onList.MatchString(l) && !inlineFilter.MatchString(l) {
 			return true
 		}
 		if !onKey.MatchString(l) {
 			continue
 		}
 		indent := len(l) - len(strings.TrimLeft(l, " \t-"))
-		filtered := false
+		var beneath strings.Builder
 		for _, under := range lines[i+1:] {
-			if strings.TrimSpace(under) == "" {
+			if text := strings.TrimSpace(under); text == "" || text[0] == '#' {
 				continue
 			}
 			if len(under)-len(strings.TrimLeft(under, " \t")) <= indent {
 				break
 			}
-			filtered = filtered || pathFilter.MatchString(under)
+			beneath.WriteString(under + "\n")
 		}
-		if !filtered {
+		if !leavesOutPRs(beneath.String()) {
 			return true
 		}
 	}
 	return false
+}
+
+// leavesOutPRs says whether the keys beneath a pull_request trigger keep the
+// workflow off some PR to main: a paths or branches-ignore filter, branches
+// without main or a wildcard, or types without synchronize, a push to the PR.
+func leavesOutPRs(keys string) bool {
+	return skipFilter.MatchString(keys) ||
+		branchFilter.MatchString(keys) && !mainOrAny.MatchString(keys) ||
+		typeFilter.MatchString(keys) && !strings.Contains(keys, "synchronize")
 }
 
 var (
@@ -2836,8 +2846,14 @@ var (
 	onList = regexp.MustCompile(`^on:.*\bpull_request\b`)
 	// onKey finds a pull_request trigger as a key, or a list item, under on.
 	onKey = regexp.MustCompile(`^\s+-?\s*pull_request(?:_target)?\s*:?\s*$`)
-	// pathFilter finds a trigger's paths or paths-ignore filter.
-	pathFilter = regexp.MustCompile(`^\s+paths(?:-ignore)?\s*:`)
+	// inlineFilter finds a pull_request trigger with its filters on on's line.
+	inlineFilter = regexp.MustCompile(`\bpull_request\s*:\s*\{`)
+	// skipFilter, branchFilter and typeFilter find a trigger's filters, and
+	// mainOrAny a branch list that takes in main.
+	skipFilter   = regexp.MustCompile(`(?m)^\s+(?:paths|paths-ignore|branches-ignore)\s*:`)
+	branchFilter = regexp.MustCompile(`(?m)^\s+branches\s*:`)
+	typeFilter   = regexp.MustCompile(`(?m)^\s+types\s*:`)
+	mainOrAny    = regexp.MustCompile(`\bmain\b|\*`)
 )
 
 // reopenTries is how often restartCI asks GitHub to reopen a PR it closed,

@@ -79,6 +79,13 @@ func TestChecksEveryPR(t *testing.T) {
 		{"needs is a step's word, not the job's key", pr + "jobs:\n  check:\n    steps:\n      - with:\n          needs: x\n", false},
 		{"a secrets scan", pr + "jobs:\n  gitleaks:\n    steps:\n      - run: gitleaks\n", false},
 		{"filtered by paths", "on:\n  pull_request:\n    paths: ['src/**']\n" + step, false},
+		{"filtered by paths after a comment", "on:\n  pull_request:\n# docs\n    paths: ['src/**']\n" + step, false},
+		{"filtered by paths inline", "on: {pull_request: {paths: ['src/**']}}\n" + step, false},
+		{"filtered by paths inline under on", "on:\n  pull_request: {paths: ['src/**']}\n" + step, false},
+		{"on another branch's PRs", "on:\n  pull_request:\n    branches: [release]\n" + step, false},
+		{"on main's PRs", "on:\n  pull_request:\n    branches:\n      - main\n" + step, true},
+		{"on a label", "on:\n  pull_request:\n    types: [labeled]\n" + step, false},
+		{"on each push and a label", "on:\n  pull_request:\n    types: [opened, synchronize, labeled]\n" + step, true},
 		{"on push alone", "on:\n  push:\n" + step, false},
 		{"no jobs", pr, false},
 	} {
