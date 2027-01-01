@@ -68,10 +68,6 @@ type runCost struct {
 	build, reviews float64
 }
 
-func (c runCost) plus(o runCost) runCost {
-	return runCost{c.took + o.took, c.build + o.build, c.reviews + o.reviews}
-}
-
 func (c runCost) total() float64 { return c.build + c.reviews }
 
 // String is c as a sweep's line ends, one total and its two parts when a read
@@ -345,7 +341,7 @@ func (s Sweep) headlessRun(ctx context.Context, out io.Writer, dir, name, prompt
 	}
 	err = run.err
 	own := runCost{run.took, run.cost, reviewCost(log)}
-	all = before.plus(own)
+	all = runCost{before.took + own.took, before.build + own.build, before.reviews + own.reviews}
 	s.status.spend(own.total())
 	r.Cost, r.Time = own.total(), time.Now().UTC()
 	switch {
