@@ -622,7 +622,8 @@ func isHeld(b bead) bool { return b.Status != statusClosed && slices.Contains(b.
 const heldNote = "Held:"
 
 // heldReasons is the reason the newest heldNote comment gives, by id, for
-// each bead of all that has one, or why they were not read. It reads
+// each bead of all that has one, "" for a bead whose comments give none, or
+// why they were not read. It reads
 // bd export, about 1s for every comment in a repo, where bd show takes 1s a
 // bead; with nothing held it reads nothing.
 func heldReasons(ctx context.Context, all []bead) (reasons map[string]string, late string) {
@@ -643,6 +644,9 @@ func heldReasons(ctx context.Context, all []bead) (reasons map[string]string, la
 			return nil, "not read: bd export: " + err.Error()
 		}
 		slices.SortStableFunc(b.Comments, func(x, y comment) int { return strings.Compare(x.CreatedAt, y.CreatedAt) })
+		if len(b.Comments) > 0 {
+			reasons[b.ID] = "" // a comment may say why in other words (sdlc-lqpy)
+		}
 		for _, c := range b.Comments {
 			if r, ok := strings.CutPrefix(strings.TrimSpace(c.Text), heldNote); ok && strings.TrimSpace(r) != "" {
 				reasons[b.ID] = firstLine(r, 120)
@@ -654,14 +658,15 @@ func heldReasons(ctx context.Context, all []bead) (reasons map[string]string, la
 
 // heldLines is a line for each of heldBeads: its recorded reason, and the
 // open needs-dk bead under it that holds it; with neither, how to lift the
-// hold, unless late says the reasons were not read. A parent's line also
+// hold, or for a bead with comments how to read them, unless late says the
+// reasons were not read. A parent's line also
 // names a question filed under a held child, whose own line it stands for.
 func heldLines(all []bead, reasons map[string]string, late string) []string {
 	held := heldBeads(all)
 	out := make([]string, 0, len(held))
 	for i := range held {
 		b := &held[i]
-		reason := reasons[b.ID]
+		reason, commented := reasons[b.ID]
 		line := cmp.Or(reason, "labelled "+hold)
 		if q := heldQuestion(all, b.ID, isHeld, map[string]bool{}); q >= 0 {
 			if reason != "" {
@@ -670,6 +675,8 @@ func heldLines(all []bead, reasons map[string]string, late string) []string {
 			line += " until dk closes " + all[q].ID + " " + all[q].Title
 		} else if reason == "" && late != "" {
 			line += ", its reason " + late
+		} else if reason == "" && commented {
+			line += ", and no comment on it gives a " + heldNote + " reason; read why before removing the label: bd comments " + b.ID
 		} else if reason == "" {
 			line += ", with no open question for dk under it; remove the label: bd label remove " + b.ID + " " + hold
 		}
