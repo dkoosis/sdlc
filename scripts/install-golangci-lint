@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# scripts/install-golangci-lint — in CI, install the latest golangci-lint and
+# put it on the PATH of the job's later steps.
+set -euo pipefail
+bin="$(go env GOPATH)/bin"
+curl -sSfL --retry 3 https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh \
+  | sh -s -- -b "$bin"
+echo "$bin" >> "$GITHUB_PATH"
