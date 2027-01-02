@@ -312,7 +312,7 @@ func TestScenariosRunOnPRsAndDaily(t *testing.T) {
 		t.Error("make audit's parts are not the ones check.yml runs: make check fuzz vuln, and the race job")
 	}
 	_, race, _ := strings.Cut(check, "\n  race:\n")
-	if !strings.HasPrefix(race, "    needs: check\n    if: always() && needs.check.outputs.full == 'true'\n") ||
+	if !strings.HasPrefix(race, "    needs: check\n    if: ${{ !cancelled() && needs.check.outputs.full == 'true' }}\n") ||
 		!strings.Contains(race, "- run: make race SHARD=${{ matrix.shard }}/${{ strategy.job-total }}\n") ||
 		!strings.Contains(check, "full: ${{ github.event_name == 'workflow_dispatch' || steps.gate.outputs.full == 'true' }}") {
 		t.Errorf("check.yml has no race job that runs make race in shares on a full audit:\n%s", race)

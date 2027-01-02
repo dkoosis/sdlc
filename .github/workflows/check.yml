@@ -115,10 +115,10 @@ jobs:
 
   # make audit's race tests, split across six runners: one took up to 30 minutes
   # over them, its timeout (sdlc-m33n). They run when the check job's gate asks for
-  # the full audit, whether or not that job passed.
+  # the full audit, whether or not that job passed, and stop when the run is cancelled.
   race:
     needs: check
-    if: always() && needs.check.outputs.full == 'true'
+    if: ${{ !cancelled() && needs.check.outputs.full == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
