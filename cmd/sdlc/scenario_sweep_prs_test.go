@@ -692,6 +692,42 @@ func TestScenarioSweepAsksCopilot(t *testing.T) {
 	}
 }
 
+// GitHub can accept a review request and not record it. The sweep says so in
+// place of "asked copilot", waits on copilot from its own ask, asking no one
+// twice, and once 20 minutes have passed asks the next bot in turn (sdlc-sf2z).
+func TestScenarioSweepPassesOverDroppedRequest(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	w.write("gh/drops-requests", "")
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	w.write("gh/pr-view-5", strings.Replace(pullMedium(5, ""), "{", `{"url":"https://github.com/o/r/pull/5",`, 1))
+	asks := w.dir + "/state/sdlc/asks.tsv"
+	for _, tt := range []struct {
+		name, want      string
+		copilots, cubic int
+	}{
+		{"dropped", "#5 feat: x: GitHub dropped the review request to copilot: sdlc passes over it after ", 1, 0},
+		{"10 minutes on", "#5 feat: x: ", 1, 0},
+		{"21 minutes on", "#5 feat: x: asked cubic: ", 1, 1},
+	} {
+		if m, err := strconv.Atoi(strings.Fields(tt.name)[0]); err == nil { // the ask, moved back
+			if data, _ := os.ReadFile(asks); !strings.HasPrefix(string(data), "https://github.com/o/r/pull/5\tcopilot\t") {
+				t.Fatalf("the ask is not recorded: %q", data)
+			}
+			w.write("state/sdlc/asks.tsv", "https://github.com/o/r/pull/5\tcopilot\t"+time.Now().Add(-time.Duration(m)*time.Minute).UTC().Format(time.RFC3339)+"\n")
+		}
+		got, err := w.sdlc("", "sweep", "-t", "0")
+		if err != nil || !strings.HasPrefix(got, tt.want) || strings.Contains(got, "asked copilot:") {
+			t.Fatalf("%s: got %v\n%s\nwant %q", tt.name, err, got, tt.want)
+		}
+		c := w.calls()
+		if a, b := strings.Count(c, "pr edit 5 --add-reviewer @copilot"), strings.Count(c, "pr comment 5 --body "+cubic.ask); a != tt.copilots || b != tt.cubic {
+			t.Errorf("%s: copilot asked %d times, want %d; cubic %d, want %d; calls:\n%s", tt.name, a, tt.copilots, b, tt.cubic, c)
+		}
+	}
+}
+
 // A silent Copilot is passed over like the other bots: PR #5, Copilot's
 // turn, requested three hours ago with no review, gets the turn of the bots
 // left asked by the sweep, and nothing is benched; the ask's time is the

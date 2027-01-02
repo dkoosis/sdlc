@@ -52,7 +52,8 @@ type pr struct {
 	// Rules is the rules the diff changes, "" for none (rules, rules.go).
 	Rules string `json:"-"`
 	// Requested is when a bot asked by review request was last requested,
-	// from the PR's timeline (requested, review.go); zero when unread.
+	// from the PR's timeline or sdlc's record (requested, review.go); zero
+	// when neither says.
 	Requested time.Time `json:"-"`
 	// Behind is how many commits main has that the head lacks (readPR,
 	// merge.go); 0 when the banner lists PRs, which does not ask.

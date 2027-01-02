@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -22,6 +24,32 @@ func silences(p pr, now time.Time) []string {
 		}
 	}
 	return out
+}
+
+// recordAsk adds to asksFile that b was asked to review p at at. It appends
+// one line in one write, so two sweeps' asks do not mix.
+func recordAsk(p pr, b bot, at time.Time) error {
+	if err := os.MkdirAll(stateDir(), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(asksFile(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(p.URL + "\t" + b.name + "\t" + at.UTC().Format(time.RFC3339) + "\n")
+	return errors.Join(err, f.Close())
+}
+
+// recordedAsk is when asksFile says b was last asked to review p, or zero.
+func recordedAsk(p pr, b bot) (last time.Time) {
+	for _, f := range readLines(asksFile()) {
+		if len(f) == 3 && f[0] == p.URL && f[1] == b.name {
+			if at, err := time.Parse(time.RFC3339, f[2]); err == nil {
+				last = at
+			}
+		}
+	}
+	return last
 }
 
 // benchStamp is how a bench's end is written when it is a time, not a day:

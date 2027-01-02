@@ -41,6 +41,12 @@ func benchFile() string {
 	return filepath.Join(stateDir(), "benched.tsv")
 }
 
+// asksFile holds each review request GitHub did not show once sdlc made it,
+// "PR URL<TAB>bot<TAB>time" each (recordAsk).
+func asksFile() string {
+	return filepath.Join(stateDir(), "asks.tsv")
+}
+
 // stateDir is where sdlc keeps its state: the bench, the logs.
 func stateDir() string {
 	dir := os.Getenv("XDG_STATE_HOME")
