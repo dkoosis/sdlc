@@ -159,13 +159,16 @@ func TestScenarioShipAsksBot(t *testing.T) {
 	const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] ship asks a bot. `TestShip`\n"
 	askCubic, askCopilot := "pr comment 10 --body "+cubic.ask, "pr edit 10 --add-reviewer @copilot"
 	for name, tt := range map[string]struct{ rotation, owner, said, ask, not string }{
-		"a bare name":              {"cubic\ncopilot\n", "o", "\nasked cubic: ", askCubic, askCopilot},
+		"a bare name": {"cubic\ncopilot\n", "o", "\nasked cubic: ", askCubic, askCopilot},
+		// a push keeps the time of an ask GitHub dropped, 21 minutes ago here (sdlc-sf2z)
+		"a dropped ask overdue":    {"copilot\ncubic\n", "dropped", "\nasked cubic: ", askCubic, askCopilot},
 		"the owner its line names": {"cubic octocat\ncopilot\n", "Octocat", "\nasked cubic: ", askCubic, askCopilot},
 		"another owner":            {"cubic octocat\ncopilot\n", "o", "\nasked copilot: ", askCopilot, askCubic},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			w.write("state/sdlc/rotation", tt.rotation)
+			w.write("state/sdlc/asks.tsv", "https://github.com/dropped/r/pull/10\tcopilot\t"+time.Now().Add(-overdue-time.Minute).UTC().Format(time.RFC3339)+"\n")
 			_, bead := w.epic()
 			w.bd("update", bead, "--acceptance", "ship asks a bot.")
 			w.git("switch", "-q", "-c", "feat")

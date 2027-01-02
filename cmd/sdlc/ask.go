@@ -31,7 +31,7 @@ func rateHead(ctx context.Context, branch string) (pr, error) {
 		var p pr
 		err := ghJSON(poll, &p, "pr", "view", branch, "--json", prFields)
 		if err == nil && p.Head == head {
-			p = rated(ctx, p)
+			p = rateRequested(ctx, p, rated) // a dropped ask keeps its time over a push (requested)
 			if threads, err := prThreads(ctx, strconv.Itoa(p.Number)); err == nil {
 				writeGate(ctx, p, threads) // a PR rated none has its gate success now
 			}
@@ -111,7 +111,7 @@ func askOn(ctx context.Context, p pr, b bot) (string, error) {
 	if unread != "" {
 		return asked + "; GitHub did not say whether it took the request: " + unread, nil
 	}
-	return "GitHub dropped the review request to " + b.name + ": the next reviewer in turn gets it after " + now.Add(overdue).Format("15:04") + " unless " + b.name + " reviews", nil
+	return "GitHub dropped the review request to " + b.name + ": sdlc passes over it after " + now.Add(overdue).Format("15:04") + " unless it reviews", nil
 }
 
 // requestShown is whether GitHub shows b as asked on PR n, read up to three

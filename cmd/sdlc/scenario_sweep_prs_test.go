@@ -707,7 +707,7 @@ func TestScenarioSweepPassesOverDroppedRequest(t *testing.T) {
 		name, want      string
 		copilots, cubic int
 	}{
-		{"dropped", "#5 feat: x: GitHub dropped the review request to copilot: the next reviewer in turn gets it after ", 1, 0},
+		{"dropped", "#5 feat: x: GitHub dropped the review request to copilot: sdlc passes over it after ", 1, 0},
 		{"10 minutes on", "#5 feat: x: ", 1, 0},
 		{"21 minutes on", "#5 feat: x: asked cubic: ", 1, 1},
 	} {
