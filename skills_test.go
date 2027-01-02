@@ -298,13 +298,24 @@ func TestScenariosRunOnPRsAndDaily(t *testing.T) {
 	// Only the schedule and a manual run reach the audit step; the contract
 	// tests run there each day, and the skip-unchanged gate picks make vuln
 	// alone over make audit.
-	_, audit, ok := strings.Cut(wf, "- name: make audit # daily and on demand; a PR gets make check and the scenarios\n")
+	_, audit, ok := strings.Cut(wf, "- name: make audit but its race tests # daily and on demand; the race job runs those\n")
 	if !ok {
 		t.Fatal("check.yml has no make audit step")
 	}
 	audit, _, _ = strings.Cut(audit, "\n      - ")
 	if got, _, _ := strings.Cut(audit, "\n"); strings.TrimSpace(got) != "if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'" {
 		t.Errorf("check.yml runs make audit on more than the schedule and by hand:\n%s", got)
+	}
+	// The race tests are make audit's one part the step leaves out: the race job
+	// runs them in shares, when the gate asks for the full audit.
+	if !strings.Contains(string(mk), "\naudit: check race fuzz vuln ##") {
+		t.Error("make audit's parts are not the ones check.yml runs: make check fuzz vuln, and the race job")
+	}
+	_, race, _ := strings.Cut(check, "\n  race:\n")
+	if !strings.HasPrefix(race, "    needs: check\n    if: always() && needs.check.outputs.full == 'true'\n") ||
+		!strings.Contains(race, "- run: make race SHARD=${{ matrix.shard }}/${{ strategy.job-total }}\n") ||
+		!strings.Contains(check, "full: ${{ github.event_name == 'workflow_dispatch' || steps.gate.outputs.full == 'true' }}") {
+		t.Errorf("check.yml has no race job that runs make race in shares on a full audit:\n%s", race)
 	}
 	// The audit runs the gh contract tests against the real GitHub, verbose, so
 	// its log shows each PASS, and fails naming the secret when the token is
@@ -342,13 +353,13 @@ esac`,
 		want, not                 []string
 		ok                        bool
 	}{
-		{"no token", "", "", "true", []string{"set the repo secret GH_CONTRACT_TOKEN", "make audit SDLC_GH=\n"}, nil, false},
-		{"a contract test fails", "t", "fail", "true", []string{"make audit SDLC_GH=\n"}, nil, false},
-		{"both skip", "t", "skip", "true", []string{"TestBeadPRContract did not pass", "TestMergedForContract did not pass", "TestOwnerTypeContract did not pass", "make audit SDLC_GH=\n"}, nil, false},
-		{"both pass", "t", "", "true", []string{"--- PASS: TestMergedForContract", "go SDLC_GH=" + filepath.Join(bin, "gh") + " test -count=1 -v -run ^(TestBeadPRContract|TestMergedForContract|TestOwnerTypeContract)$ ./cmd/sdlc\n", "make audit SDLC_GH=\n"}, []string{"make vuln"}, true},
+		{"no token", "", "", "true", []string{"set the repo secret GH_CONTRACT_TOKEN", "make check fuzz vuln SDLC_GH=\n"}, nil, false},
+		{"a contract test fails", "t", "fail", "true", []string{"make check fuzz vuln SDLC_GH=\n"}, nil, false},
+		{"both skip", "t", "skip", "true", []string{"TestBeadPRContract did not pass", "TestMergedForContract did not pass", "TestOwnerTypeContract did not pass", "make check fuzz vuln SDLC_GH=\n"}, nil, false},
+		{"both pass", "t", "", "true", []string{"--- PASS: TestMergedForContract", "go SDLC_GH=" + filepath.Join(bin, "gh") + " test -count=1 -v -run ^(TestBeadPRContract|TestMergedForContract|TestOwnerTypeContract)$ ./cmd/sdlc\n", "make check fuzz vuln SDLC_GH=\n"}, []string{"make vuln"}, true},
 		// main unchanged: the contract tests still run, then make vuln alone.
-		{"unchanged main", "t", "", "false", []string{"go SDLC_GH=" + filepath.Join(bin, "gh") + " test ", "make vuln SDLC_GH=\n"}, []string{"make audit"}, true},
-		{"unchanged main, a contract test fails", "t", "fail", "false", []string{"make vuln SDLC_GH=\n"}, []string{"make audit"}, false},
+		{"unchanged main", "t", "", "false", []string{"go SDLC_GH=" + filepath.Join(bin, "gh") + " test ", "make vuln SDLC_GH=\n"}, []string{"make check"}, true},
+		{"unchanged main, a contract test fails", "t", "fail", "false", []string{"make vuln SDLC_GH=\n"}, []string{"make check"}, false},
 	} {
 		cmd := exec.Command("bash", "-c", script)
 		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GH_TOKEN="+tc.token, "SDLC_GH=", "GO_DOES="+tc.goDoes, "FULL="+tc.full)

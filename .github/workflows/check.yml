@@ -26,6 +26,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      full: ${{ github.event_name == 'workflow_dispatch' || steps.gate.outputs.full == 'true' }} # the race job reads it
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,10 +93,10 @@ jobs:
       # Their search reads dk's other repos, which github.token cannot, so the token
       # is a repo secret; without it the audit fails and names it (sdlc-jg91.11).
       # They run every scheduled day, even when main is unchanged, since GitHub can
-      # change when this repo has not. make audit (make vuln alone when the gate
-      # says main is unchanged) runs whatever they return, without SDLC_GH so they
+      # change when this repo has not. make audit's other parts (make vuln alone when
+      # the gate says main is unchanged) run whatever they return, without SDLC_GH so they
       # do not run twice more, and the step fails at the end.
-      - name: make audit # daily and on demand; a PR gets make check and the scenarios
+      - name: make audit but its race tests # daily and on demand; the race job runs those
         if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ secrets.GH_CONTRACT_TOKEN }}
@@ -112,8 +114,38 @@ jobs:
               grep -q -- "--- PASS: $t " <<<"$out" || { echo "::error::$t did not pass"; contract=1; }
             done
           fi
-          if [ "$FULL" = true ]; then make audit; else make vuln; fi # unchanged main: vuln only
+          if [ "$FULL" = true ]; then make check fuzz vuln; else make vuln; fi # unchanged main: vuln only
           exit "$contract"
+
+  # make audit's race tests, split across six runners: one took up to 30 minutes
+  # over them, its timeout (sdlc-m33n). They run when the check job's gate asks for
+  # the full audit, whether or not that job passed.
+  race:
+    needs: check
+    if: always() && needs.check.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false # one run shows every test that fails
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          check-latest: true
+      - name: golangci-lint (latest) # a ship test runs the real one
+        run: |
+          set -euo pipefail
+          curl -sSfL --retry 3 https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh \
+            | sh -s -- -b "$(go env GOPATH)/bin"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: bd # the scenarios run the real one
+        run: bash scripts/install-bd
+      - run: make race SHARD=${{ matrix.shard }}/${{ strategy.job-total }}
 
   # A PR that changes code runs the scenarios too (no race, to keep it short),
   # so one that changes their output fails its own CI, not main overnight (R40).

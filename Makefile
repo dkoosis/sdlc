@@ -83,9 +83,10 @@ scenarios: ## Every test, the scenarios too, no race (21 minutes on one CI runne
 # Every test, the scenarios too, under the race detector, uncached. go test's default
 # 10m timeout panics when several worktrees run this at once (sdlc-74o): the scenarios
 # queue for the machine's test slots.
-race: ## Every test, the scenarios too, under the race detector (about 18 minutes on a CI runner)
-	@echo "=== race: the scenarios take about 18 minutes on a CI runner (longer beside other runs) and print nothing until done ==="
-	$(HEAVY) go test -race -count=1 -timeout 30m ./...
+race: ## Every test, the scenarios too, under the race detector (up to 30 minutes on one CI runner; SHARD=I/N runs a share)
+	@echo "=== race: the scenarios take up to 30 minutes on one CI runner (longer beside other runs) and print nothing until done ==="
+	@run=$$(bash scripts/shard '$(SHARD)'); \
+	$(HEAVY) go test -race -count=1 -timeout 30m -run "$$run" ./...
 
 # Runs each Fuzz function it finds, FUZZTIME apiece.
 FUZZTIME ?= 10s
@@ -121,7 +122,7 @@ deadcode: ## Fail on any function unreachable from main (deadcode, pinned)
 vuln: ## Scan for known vulnerabilities (govulncheck, pinned)
 	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VER) ./...
 
-audit: check race fuzz vuln ## Exhaustive gate: check (nilcheck, deadcode and dupe with it) + race + fuzz + vuln
+audit: check race fuzz vuln ## Exhaustive gate: check (nilcheck, deadcode and dupe with it) + race + fuzz + vuln; CI runs race in its own jobs
 	@echo "=== audit pass ==="
 
 build: ## Build .bin/sdlc, which bin/sdlc runs (version-stamped)
