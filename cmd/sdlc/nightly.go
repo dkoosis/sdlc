@@ -314,14 +314,35 @@ func blamedPRs(prs []string) string {
 // (sdlc-cfuf). A defect a change outside the repo made after the merge, or
 // systems the diff did not touch acting together, was no review's to catch
 // (cc-plugins' fix #630, four systems each sending a morning message, and
-// #639, a skill gone stale when Hermes's settings changed). A read that
-// fails sets none aside, and says so; only a verdict of seen false sets one
-// aside.
+// #639, a skill gone stale when Hermes's settings changed). It asks about
+// judgeAtOnce at a time, so a night of many stays within askJSON's dollar a
+// read. A read that fails sets none of its own aside, and says so; only a
+// verdict of seen false sets one aside.
 func (h Health) unseen(ctx context.Context, es []escape, byNum map[int]pr) (map[escape]string, string) {
 	merges, err := squashMerges(ctx)
 	if err != nil {
 		return nil, "; not judged: " + oneLine(err.Error())
 	}
+	out := map[escape]string{}
+	var total float64
+	var failed strings.Builder
+	for batch := range slices.Chunk(es, judgeAtOnce) {
+		cost, err := judgeEscapes(ctx, batch, byNum, merges, out)
+		total += cost
+		if err != nil {
+			fmt.Fprintf(&failed, "; %d of %d not judged: %s", len(batch), len(es), oneLine(err.Error()))
+		}
+	}
+	return out, fmt.Sprintf(" (judged, $%.2f)", total) + failed.String()
+}
+
+// judgeAtOnce is how many escapes one read judges. Each puts up to 11,000
+// characters in the prompt.
+const judgeAtOnce = 20
+
+// judgeEscapes runs one of unseen's reads, on es, adds to out each escape it
+// judges no reviewer could have seen, with why, and returns what it cost.
+func judgeEscapes(ctx context.Context, es []escape, byNum map[int]pr, merges map[string]string, out map[escape]string) (float64, error) {
 	var prompt strings.Builder
 	for _, e := range es {
 		f, p := byNum[e.fix], byNum[e.pr]
@@ -340,15 +361,14 @@ func (h Health) unseen(ctx context.Context, es []escape, byNum map[int]pr) (map[
 	}
 	cost, err := askJSON(ctx, epicCheckModel, escapeJudgePrompt+prompt.String(), &verdicts)
 	if err != nil {
-		return nil, fmt.Sprintf("; not judged ($%.2f): %s", cost, oneLine(err.Error()))
+		return cost, err
 	}
-	out := map[escape]string{}
 	for _, v := range verdicts {
 		if e := (escape{v.Fix, v.PR}); v.Seen != nil && !*v.Seen && slices.Contains(es, e) {
 			out[e] = cmp.Or(oneLine(v.Why), "the model's verdict")
 		}
 	}
-	return out, fmt.Sprintf(" (judged, $%.2f)", cost)
+	return cost, nil
 }
 
 // escapeJudgePrompt asks whether a reviewer could have seen each escape's

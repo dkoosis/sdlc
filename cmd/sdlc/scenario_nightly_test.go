@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -152,6 +153,48 @@ exec `+bdPath+` "$@"`)
 	out = night()
 	if strings.Contains(out, "filed under") || strings.Contains(out, "blames #1") || strings.Contains(out, "#5 on #4") {
 		t.Errorf("a second night filed again or read an escape twice:\n%s", out)
+	}
+}
+
+// A night of more escapes than one read can judge within its dollar asks about
+// them 20 at a time, and a read that fails costs only its own escapes their
+// verdict: of the 21 PRs fix #30 blames, the 20 read are set aside and the
+// one whose read failed is filed. One read of a whole busy night's escapes
+// failed, and all of them were filed.
+func TestScenarioHealthJudgesManyEscapes(t *testing.T) {
+	w := newWorld(t)
+	merged := time.Now().UTC().Add(-2 * time.Hour).Format(time.RFC3339)
+	prs := []string{`{"number":30,"title":"fix: all","mergedAt":"` + time.Now().UTC().Add(-time.Hour).Format(time.RFC3339) + `"}`}
+	var verdicts []string
+	for _, v := range []string{"1", "2"} {
+		for i := 1; i <= 21; i++ {
+			n := strconv.Itoa(i)
+			w.write("work/f"+n+".go", "package main\n\nfunc F"+n+"() int {\n\treturn "+v+"\n}\n")
+			if v == "2" { // fix #30 changes every file in one commit
+				continue
+			}
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "feat: f"+n+" (#"+n+")")
+			prs = append(prs, `{"number":`+n+`,"title":"feat: f`+n+`","mergedAt":"`+merged+`","reviews":[{"author":{"login":"cubic-dev-ai"},"body":"ok"}]}`)
+			verdicts = append(verdicts, `{\"fix\":30,\"pr\":`+n+`,\"seen\":false,\"why\":\"a setting changed\"}`)
+		}
+	}
+	w.git("commit", "-q", "-am", "fix: all (#30)")
+	w.git("push", "-q", "origin", "main")
+	w.write("gh/pr-list-merged", "["+strings.Join(prs, ",")+"]")
+	w.script("claude", noPlugins+`p=$(cat); case "$p" in *"You judge review escapes"*)
+[ "$(printf '%s\n' "$p" | grep -c '^It blames #')" = 20 ] || { echo '{"type":"result","subtype":"error_max_budget_usd","is_error":true,"total_cost_usd":1.30}'; exit 1; }
+printf '%s\n' '{"type":"result","total_cost_usd":0.02,"result":"[`+strings.Join(verdicts, ",")+`]"}';; esac`)
+
+	out, err := w.run(w.work, "", sdlcBin, "health", "--root", w.dir+"/projects", "--tournaments", w.work)
+	if err != nil {
+		t.Fatalf("sdlc health --tournaments: %v\n%s", err, out)
+	}
+	if n := strings.Count(out, "a setting changed"); n != 20 || !strings.Contains(out, "(judged, $1.32); 1 of 21 not judged: claude: ") {
+		t.Errorf("%d escapes set aside, not the 20 read, or the failed read not told:\n%s", n, out)
+	}
+	if filed := w.bd("list", "--title-contains", "Review escape: fix #30 blames #", "--json"); strings.Count(filed, `"title"`) != 1 || !strings.Contains(filed, "reviewed by cubic") {
+		t.Errorf("the one escape not judged did not file one bead naming one PR:\n%s", filed)
 	}
 }
 
