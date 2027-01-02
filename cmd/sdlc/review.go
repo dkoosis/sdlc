@@ -289,7 +289,7 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 
 // askedAt is whether bot b has been asked to review p, and when it was last
 // asked: by its comment, a new ask starting its wait anew, or for a bot asked
-// by review request, by the request's time (requested), when it was read.
+// by review request, by the request's time (requested), when it is known.
 func askedAt(p pr, b bot) (bool, time.Time) {
 	if b.ask == "" {
 		return !p.Requested.IsZero(), p.Requested
@@ -310,12 +310,16 @@ const requestedQuery = `query($owner: String!, $repo: String!, $n: Int!) {
 }`
 
 // requested is p with the time a bot asked by review request, as Copilot
-// is, was last requested on it, read from its timeline when it has been
-// asked and no bot has reviewed. When gh cannot say, p is unchanged, and
-// the bot is waited on.
+// is, was last requested on it, when no bot has reviewed: read from its
+// timeline when GitHub shows the request, else from sdlc's own record of an
+// ask GitHub dropped (recordedAsk). With neither, p is unchanged.
 func requested(ctx context.Context, p pr) pr {
-	i := slices.IndexFunc(bots, func(b bot) bool { return b.ask == "" && b.asked(p) })
+	i := slices.IndexFunc(bots, func(b bot) bool { return b.ask == "" })
 	if i < 0 || reviewedBy(p) != "" {
+		return p
+	}
+	p.Requested = recordedAsk(p, bots[i])
+	if !bots[i].asked(p) {
 		return p
 	}
 	gh, cancel := context.WithTimeout(ctx, sourceWait)

@@ -2432,10 +2432,11 @@ step:
 			stuck()
 			goto step
 		}
-		if _, err := command(ctx, "gh", b.askArgs(n)...); err != nil {
+		line, err := askOn(ctx, p, b)
+		if err != nil {
 			return said("failed", "not asked: "+err.Error())
 		}
-		return said("waiting", "asked "+b.name+": "+p.weight())
+		return said("waiting", line)
 	case sweepWait:
 		// GitHub may not yet say whether it conflicts while CI runs (onUnknown)
 		switch w, _, _ := waitsOn(p, threads, bench); {

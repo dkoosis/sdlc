@@ -136,6 +136,7 @@ func TestScenarioShipCommits(t *testing.T) {
 	}
 	w.write("work/left.txt", "x\n")
 	w.write("gh/pr-view-"+bead+"-commit", strings.Replace(strings.Replace(pullMedium(9, ""), `"headRefName":"feat"`, `"headRefName":"`+bead+`-commit"`, 1), "{", `{"headRefOid":"@HEAD@",`, 1))
+	w.write("gh/pr-view-9", pullMedium(9, "")) // where GitHub shows the request ship makes
 	got, err = w.sdlc(shape, "ship", "--commit", msg, "--closes", bead, "--title", "feat: ship commits")
 	if err != nil || !strings.Contains(w.calls(), "pr create --head "+bead+"-commit") {
 		t.Fatalf("got %v\n%s", err, got)

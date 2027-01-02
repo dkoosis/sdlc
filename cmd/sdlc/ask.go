@@ -80,10 +80,61 @@ func askFree(ctx context.Context, p pr, bench map[string]bool) string {
 		}
 		return said
 	}
-	if _, err := command(ctx, "gh", b.askArgs(strconv.Itoa(p.Number))...); err != nil {
+	said, err := askOn(ctx, p, b)
+	if err != nil {
 		return "not asked " + b.name + ": " + err.Error() + "\n"
 	}
-	return "asked " + b.name + ": " + p.weight() + "\n"
+	return said + "\n"
+}
+
+// askOn asks b to review p and says so. GitHub can accept a review request
+// and drop it, with no event to date the ask by (sdlc-sf2z), so one it does
+// not show afterwards is dated by sdlc's own record (recordAsk), and b is
+// passed over once overdue like any silent bot.
+func askOn(ctx context.Context, p pr, b bot) (string, error) {
+	n := strconv.Itoa(p.Number)
+	if _, err := command(ctx, "gh", b.askArgs(n)...); err != nil {
+		return "", err
+	}
+	asked := "asked " + b.name + ": " + p.weight()
+	if b.ask != "" {
+		return asked, nil
+	}
+	now := time.Now()
+	shown, unread := requestShown(ctx, n, b)
+	if shown {
+		return asked, nil
+	}
+	if err := recordAsk(p, b, now); err != nil {
+		return "", fmt.Errorf("GitHub does not show the review request to %s, and the time of the ask is not recorded: %w", b.name, err)
+	}
+	if unread != "" {
+		return asked + "; GitHub did not say whether it took the request: " + unread, nil
+	}
+	return "GitHub dropped the review request to " + b.name + ": the next reviewer in turn gets it after " + now.Add(overdue).Format("15:04") + " unless " + b.name + " reviews", nil
+}
+
+// requestShown is whether GitHub shows b as asked on PR n, read up to three
+// times a second apart, as a read can lag the request, and why the last read
+// failed, if it did.
+func requestShown(ctx context.Context, n string, b bot) (shown bool, unread string) {
+	for try := range 3 {
+		if try > 0 {
+			select {
+			case <-ctx.Done():
+				return false, ctx.Err().Error()
+			case <-time.After(time.Second):
+			}
+		}
+		var p pr
+		unread = ""
+		if err := ghJSON(ctx, &p, "pr", "view", n, "--json", "reviewRequests,reviews"); err != nil {
+			unread = err.Error()
+		} else if b.asked(p) {
+			return true, ""
+		}
+	}
+	return false, unread
 }
 
 // claudeReview has a fresh Claude read p's head checked out in dir ("" is
